@@ -1,0 +1,946 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product item available in the El Pirata CBA storefront",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique product identifier",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the product",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "price": {
+          "type": "number",
+          "description": "Current unit price in ARS"
+        },
+        "originalPrice": {
+          "type": "number",
+          "description": "Optional previous price before discount"
+        },
+        "wholesaleNote": {
+          "type": "string",
+          "description": "Optional wholesale pricing note",
+          "maxLength": 300
+        },
+        "currency": {
+          "type": "string",
+          "description": "Price currency code",
+          "enum": ["$", "ARS", "USD"]
+        },
+        "installments": {
+          "type": "object",
+          "description": "Installments plan metadata"
+        },
+        "image": {
+          "type": "string",
+          "description": "Primary product image URL or compact JPEG data URL",
+          "minLength": 1,
+          "maxLength": 300000
+        },
+        "additionalImages": {
+          "type": "array",
+          "description": "Bounded list (max 10) of secondary image URLs"
+        },
+        "videoUrl": {
+          "type": "string",
+          "description": "Optional product video URL",
+          "maxLength": 300000
+        },
+        "category": {
+          "type": "string",
+          "description": "Category ID slug",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryLabel": {
+          "type": "string",
+          "description": "Human-readable category name",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "condition": {
+          "type": "string",
+          "description": "Item condition label",
+          "enum": ["Nuevo", "Importado Directo"]
+        },
+        "soldQuantity": {
+          "type": "number",
+          "description": "Total units sold"
+        },
+        "rating": {
+          "type": "number",
+          "description": "Average review rating (0-5)"
+        },
+        "reviewCount": {
+          "type": "number",
+          "description": "Total customer reviews"
+        },
+        "isFull": {
+          "type": "boolean",
+          "description": "Immediate local dispatch availability in Córdoba"
+        },
+        "freeShipping": {
+          "type": "boolean",
+          "description": "Whether shipping is free"
+        },
+        "shippingEstimation": {
+          "type": "string",
+          "description": "Estimated delivery timeframe label",
+          "maxLength": 200
+        },
+        "offerBadgeColor": {
+          "type": "string",
+          "description": "Optional custom hex color for the % OFF badge",
+          "maxLength": 32
+        },
+        "freeShippingBadgeColor": {
+          "type": "string",
+          "description": "Optional custom hex color for the free shipping label",
+          "maxLength": 32
+        },
+        "isBestSeller": {
+          "type": "boolean",
+          "description": "Best seller highlight flag"
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether product is visible in storefront"
+        },
+        "variants": {
+          "type": "array",
+          "description": "Bounded list (max 20) of variant labels"
+        },
+        "stock": {
+          "type": "number",
+          "description": "Available inventory units"
+        },
+        "seller": {
+          "type": "object",
+          "description": "Seller metadata object"
+        },
+        "specs": {
+          "type": "array",
+          "description": "Bounded list (max 30) of specification name/value maps"
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed product description",
+          "maxLength": 5000
+        },
+        "seoMetaDescription": {
+          "type": "string",
+          "description": "SEO meta description for search engines",
+          "maxLength": 320
+        },
+        "seoTags": {
+          "type": "array",
+          "description": "Bounded list (max 20) of SEO keywords/tags"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "price",
+        "currency",
+        "installments",
+        "image",
+        "category",
+        "categoryLabel",
+        "condition",
+        "soldQuantity",
+        "rating",
+        "reviewCount",
+        "isFull",
+        "freeShipping",
+        "shippingEstimation",
+        "isActive",
+        "stock",
+        "seller",
+        "specs",
+        "description",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductReview": {
+      "title": "ProductReview",
+      "description": "Customer review and 1-5 star rating for a specific product",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Review ID matching author userId (one review per user per product)",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "description": "Target product document ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Author Firebase UID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "author": {
+          "type": "string",
+          "description": "Public display name without PII",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "rating": {
+          "type": "number",
+          "description": "Integer rating from 1 to 5 stars"
+        },
+        "title": {
+          "type": "string",
+          "description": "Optional short review headline",
+          "maxLength": 100
+        },
+        "comment": {
+          "type": "string",
+          "description": "Short customer review comment",
+          "minLength": 3,
+          "maxLength": 400
+        },
+        "helpfulCount": {
+          "type": "number",
+          "description": "Helpful votes counter"
+        },
+        "dateLabel": {
+          "type": "string",
+          "description": "Localized short display date",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether review is publicly visible on storefront"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "productId",
+        "userId",
+        "author",
+        "rating",
+        "title",
+        "comment",
+        "helpfulCount",
+        "dateLabel",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Storefront catalog category entry",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "order": {
+          "type": "number"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "label", "order", "isPublic", "createdAt", "updatedAt"]
+    },
+    "CategoryBanner": {
+      "title": "CategoryBanner",
+      "description": "Banner, carousel, style, and subcategory configuration for a specific category",
+      "type": "object",
+      "properties": {
+        "categoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "showHeroBanner": {
+          "type": "boolean"
+        },
+        "heroKicker": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "heroTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "heroDescription": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "heroBackgroundImage": {
+          "type": "string",
+          "maxLength": 300000
+        },
+        "heroSlides": {
+          "type": "array"
+        },
+        "showFloatingCarousel": {
+          "type": "boolean"
+        },
+        "floatingSlides": {
+          "type": "array"
+        },
+        "styleConfig": {
+          "type": "object"
+        },
+        "showBrandFilter": {
+          "type": "boolean"
+        },
+        "showFiltersButton": {
+          "type": "boolean"
+        },
+        "showQuickFilters": {
+          "type": "boolean"
+        },
+        "quickFilters": {
+          "type": "array"
+        },
+        "showSubcategories": {
+          "type": "boolean"
+        },
+        "subcategoriesTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "subcategoriesSubtitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "showCategorySubtitle": {
+          "type": "boolean"
+        },
+        "surfaceTheme": {
+          "type": "string",
+          "enum": ["sky", "neutral", "warm", "none"]
+        },
+        "subcategories": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "categoryId",
+        "isPublic",
+        "enabled",
+        "showHeroBanner",
+        "heroKicker",
+        "heroTitle",
+        "heroDescription",
+        "heroBackgroundImage",
+        "styleConfig",
+        "showBrandFilter",
+        "showFiltersButton",
+        "showQuickFilters",
+        "quickFilters",
+        "showSubcategories",
+        "subcategoriesTitle",
+        "subcategoriesSubtitle",
+        "showCategorySubtitle",
+        "surfaceTheme",
+        "subcategories",
+        "updatedAt"
+      ]
+    },
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Shared storefront configuration document (heroBanner, promoBanner, seo, settings)",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["heroBanner", "promoBanner", "seo", "settings"]
+        },
+        "data": {
+          "type": "object",
+          "description": "Normalized configuration payload map"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "data", "updatedAt"]
+    },
+    "UploadedImage": {
+      "title": "UploadedImage",
+      "description": "Admin gallery image metadata and compact asset reference",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 450000
+        },
+        "uploadedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "dataUrl", "uploadedAt", "ownerUid", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private customer profile containing PII and notification preferences",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "documentId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "addressReference": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "province": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "postalCode": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "accountType": {
+          "type": "string",
+          "enum": ["cliente", "mayorista"]
+        },
+        "businessName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "emailNotifications": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "email",
+        "postalCode",
+        "accountType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Per-user synchronized shopping cart, favorites, compare list, price alerts, and theme",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cart": {
+          "type": "array"
+        },
+        "favorites": {
+          "type": "array"
+        },
+        "priceAlerts": {
+          "type": "object"
+        },
+        "compareIds": {
+          "type": "array"
+        },
+        "postalCode": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "cart",
+        "favorites",
+        "priceAlerts",
+        "compareIds",
+        "postalCode",
+        "theme",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer purchase order tracked across customer devices and admin dashboard",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "items": {
+          "type": "array"
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "shippingCost": {
+          "type": "number"
+        },
+        "shippingZone": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "total": {
+          "type": "number"
+        },
+        "shippingAddress": {
+          "type": "object"
+        },
+        "customerEmail": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "customerPhone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "paymentMethod": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["Pendiente", "Abonado", "En revisión", "Rechazado", "Reembolsado"]
+        },
+        "paymentReference": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "paymentUrl": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "carrierName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "dispatchNotes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAtLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Pendiente",
+            "En preparación",
+            "Enviado",
+            "Entregado",
+            "Cancelado",
+            "Preparando envío",
+            "En camino"
+          ]
+        },
+        "trackingNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "items",
+        "total",
+        "shippingAddress",
+        "paymentMethod",
+        "createdAtLabel",
+        "status",
+        "trackingNumber",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator UID allowlist record",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "AdminIntegration": {
+      "title": "AdminIntegration",
+      "description": "Restricted admin-only external provider integration configuration (Resend/SendGrid email credentials)",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["email"]
+        },
+        "providerPreference": {
+          "type": "string",
+          "enum": ["auto", "resend", "sendgrid"]
+        },
+        "resendApiKey": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "sendgridApiKey": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "fromAddress": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "replyTo": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "lastVerifiedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "lastVerifiedProvider": {
+          "type": "string",
+          "enum": ["resend", "sendgrid", "preview", "none"]
+        },
+        "lastVerifiedDetail": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "providerPreference", "fromAddress", "updatedByUid", "updatedAt"]
+    },
+    "ProductQuestion": {
+      "title": "ProductQuestion",
+      "description": "Public marketplace question and seller answer associated with a catalog product",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique question document ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "description": "Target product document ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productTitle": {
+          "type": "string",
+          "description": "Snapshot title of the product for seller inbox context",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "userId": {
+          "type": "string",
+          "description": "Firebase UID of the buyer who asked the question",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "askerName": {
+          "type": "string",
+          "description": "Non-PII display name of the buyer",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "question": {
+          "type": "string",
+          "description": "Buyer question text",
+          "minLength": 5,
+          "maxLength": 400
+        },
+        "answer": {
+          "type": "string",
+          "description": "Seller reply text (empty string when pending)",
+          "maxLength": 1000
+        },
+        "answeredByName": {
+          "type": "string",
+          "description": "Non-PII display name of the seller or store representative",
+          "maxLength": 80
+        },
+        "dateLabel": {
+          "type": "string",
+          "description": "Localized short display date when asked",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "answerDateLabel": {
+          "type": "string",
+          "description": "Localized short display date when answered",
+          "maxLength": 64
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether question is visible in the public product modal"
+        },
+        "notifyByEmail": {
+          "type": "boolean",
+          "description": "Whether the buyer opted in for an email alert when answered"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        },
+        "answeredAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp when the seller answered"
+        }
+      },
+      "required": [
+        "id",
+        "productId",
+        "productTitle",
+        "userId",
+        "askerName",
+        "question",
+        "answer",
+        "answeredByName",
+        "dateLabel",
+        "answerDateLabel",
+        "isPublic",
+        "notifyByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Public storefront catalog products (active items readable publicly; admin full CRUD)"
+    },
+    "/products/{productId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProductReview" },
+      "description": "Public customer reviews per product; signed-in users can create/edit/delete their own review"
+    },
+    "/productQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/ProductQuestion" },
+      "description": "Marketplace Q&A per product; signed-in users can ask and admins reply, moderate visibility, and trigger email alerts"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Storefront categories synchronized across devices"
+    },
+    "/categoryBanners/{categoryId}": {
+      "schema": { "$ref": "#/entities/CategoryBanner" },
+      "description": "Per-category banner, floating carousel, style, and subcategories settings"
+    },
+    "/storeConfig/{configId}": {
+      "schema": { "$ref": "#/entities/StoreConfig" },
+      "description": "Shared storefront settings docs: heroBanner, promoBanner, seo, settings"
+    },
+    "/uploadedImages/{imageId}": {
+      "schema": { "$ref": "#/entities/UploadedImage" },
+      "description": "Admin image gallery assets and metadata"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User PII profile and notification preferences isolated per user"
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "User synchronized cart, favorites, compare list, price alerts, postalCode, and theme"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer checkout orders synchronized between user devices and admin dashboard"
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin UID registry"
+    },
+    "/adminIntegrations/{integrationId}": {
+      "schema": { "$ref": "#/entities/AdminIntegration" },
+      "description": "Admin-only persisted credentials and sender configuration for external providers (email)"
+    }
+  }
+}

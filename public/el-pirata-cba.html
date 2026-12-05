@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>El Pirata CBA — Catálogo HTML Independiente</title>
+    <meta
+      name="description"
+      content="Catálogo HTML independiente de El Pirata CBA: artículos importados de China en Córdoba con precios minoristas y mayoristas."
+    />
+    <style>
+      :root {
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --surface-muted: #f1f5f9;
+        --text: #0f172a;
+        --text-muted: #475569;
+        --border: #e2e8f0;
+        --brand: #0284c7;
+        --brand-dark: #0369a1;
+        --accent: #ea580c;
+        --accent-dark: #c2410c;
+        --flash: #ffe600;
+        --success: #059669;
+      }
+
+      html.dark {
+        --bg: #020617;
+        --surface: #0f172a;
+        --surface-muted: #1e293b;
+        --text: #f8fafc;
+        --text-muted: #94a3b8;
+        --border: #1e293b;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      .container {
+        width: 100%;
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 0 16px;
+      }
+
+      .topbar {
+        background: var(--surface);
+        border-bottom: 2px solid var(--brand);
+        position: sticky;
+        top: 0;
+        z-index: 20;
+      }
+
+      .topbar-inner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 0;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 800;
+        font-size: 1.125rem;
+        letter-spacing: -0.02em;
+      }
+
+      .brand-mark {
+        width: 38px;
+        height: 38px;
+        border-radius: 6px;
+        object-fit: cover;
+        border: 1px solid var(--border);
+      }
+
+      .brand-sub {
+        display: block;
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: var(--accent);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: 1;
+        justify-content: flex-end;
+        min-width: 240px;
+      }
+
+      .search-input {
+        width: 100%;
+        max-width: 340px;
+        padding: 9px 12px;
+        border-radius: 4px;
+        border: 1px solid var(--border);
+        background: var(--surface-muted);
+        color: var(--text);
+        font-size: 0.875rem;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 9px 14px;
+        border-radius: 4px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-weight: 700;
+        font-size: 0.8rem;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .btn-primary {
+        background: var(--brand);
+        border-color: var(--brand);
+        color: #ffffff;
+      }
+
+      .btn-primary:hover {
+        background: var(--brand-dark);
+      }
+
+      .btn-accent {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
+      }
+
+      .btn-accent:hover {
+        background: var(--accent-dark);
+      }
+
+      .hero {
+        background: linear-gradient(120deg, #0369a1 0%, #0284c7 52%, #ea580c 100%);
+        color: #ffffff;
+        padding: 36px 0;
+        margin-bottom: 24px;
+      }
+
+      .hero-grid {
+        display: grid;
+        grid-template-columns: 1.4fr 1fr;
+        gap: 24px;
+        align-items: center;
+      }
+
+      .hero-badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 3px;
+        background: #f97316;
+        font-size: 0.72rem;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        margin-bottom: 10px;
+      }
+
+      .hero h1 {
+        margin: 0 0 10px;
+        font-size: clamp(1.6rem, 3vw, 2.5rem);
+        font-weight: 900;
+        line-height: 1.12;
+      }
+
+      .hero p {
+        margin: 0 0 18px;
+        color: #e0f2fe;
+        max-width: 560px;
+      }
+
+      .hero-card {
+        background: rgba(15, 23, 42, 0.25);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        border-radius: 8px;
+        padding: 18px;
+      }
+
+      .hero-card h2 {
+        margin: 0 0 8px;
+        font-size: 1rem;
+      }
+
+      .hero-card ul {
+        margin: 0;
+        padding-left: 18px;
+        font-size: 0.875rem;
+      }
+
+      .categories {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 20px;
+      }
+
+      .cat-btn {
+        padding: 8px 13px;
+        border-radius: 4px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .cat-btn.active {
+        background: var(--brand);
+        border-color: var(--brand);
+        color: #ffffff;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+        gap: 16px;
+        margin-bottom: 36px;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .card-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .tag {
+        display: inline-block;
+        padding: 3px 8px;
+        border-radius: 3px;
+        font-size: 0.7rem;
+        font-weight: 800;
+        text-transform: uppercase;
+      }
+
+      .tag-cat {
+        background: var(--surface-muted);
+        color: var(--brand);
+      }
+
+      .tag-off {
+        background: var(--flash);
+        color: #0f172a;
+      }
+
+      .card h3 {
+        margin: 0;
+        font-size: 0.95rem;
+        line-height: 1.35;
+      }
+
+      .price-old {
+        font-size: 0.78rem;
+        color: var(--text-muted);
+        text-decoration: line-through;
+      }
+
+      .price-now {
+        font-size: 1.35rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .meta {
+        font-size: 0.78rem;
+        color: var(--success);
+        font-weight: 700;
+      }
+
+      .wholesale {
+        font-size: 0.75rem;
+        color: var(--text-muted);
+      }
+
+      footer {
+        border-top: 1px solid var(--border);
+        background: var(--surface);
+        padding: 20px 0;
+        font-size: 0.8rem;
+        color: var(--text-muted);
+      }
+
+      .footer-inner {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      @media (max-width: 768px) {
+        .hero-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a href="/" class="brand">
+          <img
+            src="/assets/aistudio/1794456050777_22d370c3.jpg"
+            alt="El Pirata CBA"
+            class="brand-mark"
+            onerror="this.style.display='none'"
+          />
+          <span>
+            EL PIRATA CBA
+            <span class="brand-sub">Importación directa · Córdoba</span>
+          </span>
+        </a>
+
+        <div class="toolbar">
+          <input
+            id="searchInput"
+            type="search"
+            class="search-input"
+            placeholder="Filtrar productos..."
+            aria-label="Filtrar productos"
+          />
+          <button id="themeBtn" type="button" class="btn">Modo oscuro</button>
+          <a href="/" class="btn btn-primary">Ir a la tienda</a>
+        </div>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <span class="hero-badge">IMPORTACIÓN DIRECTA · MINORISTA Y MAYORISTA</span>
+          <h1>EL PIRATA CBA: DE TODO UN POCO</h1>
+          <p>
+            Electrónica, herramientas, hogar, iluminación LED, mochilas y tecnología con despacho
+            inmediato desde Córdoba a todo el país.
+          </p>
+          <a href="#catalogo" class="btn btn-accent">Explorar catálogo</a>
+        </div>
+        <div class="hero-card">
+          <h2>Beneficios de compra directa</h2>
+          <ul>
+            <li>Stock permanente en Córdoba capital</li>
+            <li>Cuotas sin interés y precios especiales por bulto</li>
+            <li>Envíos rápidos a toda la Argentina (CP 5000+)</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <main id="catalogo" class="container">
+      <div id="categoriesBar" class="categories" role="tablist" aria-label="Categorías"></div>
+      <div id="productsGrid" class="grid"></div>
+    </main>
+
+    <footer>
+      <div class="container footer-inner">
+        <span>El Pirata CBA · Importaciones directas desde Córdoba, Argentina.</span>
+        <span id="summaryText"></span>
+      </div>
+    </footer>
+
+    <script>
+      const CATEGORIES = [
+        { id: 'all', label: 'Todo' },
+        { id: 'electronica', label: 'Electrónica y Gadgets' },
+        { id: 'hogar', label: 'Hogar y Cocina' },
+        { id: 'herramientas', label: 'Herramientas' },
+        { id: 'iluminacion', label: 'Iluminación LED' },
+        { id: 'moda', label: 'Moda y Viaje' },
+        { id: 'gaming', label: 'Gaming' }
+      ];
+
+      const PRODUCTS = [
+        {
+          id: 'PIR-1001',
+          category: 'electronica',
+          categoryLabel: 'Electrónica y Gadgets',
+          title: 'Smartphone Nexus Ultra Titanio 256GB 12GB RAM 5G',
+          price: 989900,
+          originalPrice: 1249900,
+          installments: '6 cuotas sin interés de $ 164.983',
+          wholesale: 'Precio por bulto (3+ u.): 10% OFF'
+        },
+        {
+          id: 'PIR-1002',
+          category: 'herramientas',
+          categoryLabel: 'Herramientas',
+          title: 'Taladro Atornillador Inalámbrico Brushless 20V + 2 Baterías',
+          price: 164900,
+          originalPrice: 215000,
+          installments: '6 cuotas sin interés de $ 27.483',
+          wholesale: 'Pack x5 cajas: 15% OFF mayorista'
+        },
+        {
+          id: 'PIR-1003',
+          category: 'iluminacion',
+          categoryLabel: 'Iluminación LED',
+          title: 'Reflector LED Solar Exterior 200W + Panel + Control Remoto',
+          price: 49900,
+          originalPrice: 68500,
+          installments: '3 cuotas sin interés de $ 16.633',
+          wholesale: 'Llevando 6+ unidades: 18% OFF'
+        },
+        {
+          id: 'PIR-1004',
+          category: 'moda',
+          categoryLabel: 'Moda y Viaje',
+          title: 'Mochila Antirrobo Impermeable Ejecutiva Con Puerto USB 15.6"',
+          price: 42900,
+          originalPrice: 58000,
+          installments: '3 cuotas sin interés de $ 14.300',
+          wholesale: 'Pack x10 u. para comercios: 20% OFF'
+        },
+        {
+          id: 'PIR-1005',
+          category: 'hogar',
+          categoryLabel: 'Hogar y Cocina',
+          title: 'Cafetera Espresso Automática Acero Inox 15 Bares',
+          price: 389900,
+          originalPrice: 495000,
+          installments: '6 cuotas sin interés de $ 64.983',
+          wholesale: 'Garantía directa y repuestos en stock'
+        },
+        {
+          id: 'PIR-1006',
+          category: 'electronica',
+          categoryLabel: 'Electrónica y Gadgets',
+          title: 'Auriculares Inalámbricos Sonic Elite ANC 40h',
+          price: 129900,
+          originalPrice: 175000,
+          installments: '6 cuotas sin interés de $ 21.650',
+          wholesale: 'Llevando 4+ u.: 12% OFF mayorista'
+        },
+        {
+          id: 'PIR-1007',
+          category: 'electronica',
+          categoryLabel: 'Electrónica y Gadgets',
+          title: 'Smartwatch Deportivo Pro AMOLED 1.43" Sumergible GPS',
+          price: 78500,
+          originalPrice: 105000,
+          installments: '3 cuotas sin interés de $ 26.166',
+          wholesale: 'Pack revendedor x5 u.: 15% OFF'
+        },
+        {
+          id: 'PIR-1008',
+          category: 'gaming',
+          categoryLabel: 'Gaming',
+          title: 'Notebook Ultrabook Slim 14" Core i7 16GB RAM SSD 1TB',
+          price: 1349000,
+          originalPrice: 1620000,
+          installments: '6 cuotas sin interés de $ 224.833',
+          wholesale: 'Facturación A o B disponible'
+        }
+      ];
+
+      let activeCategory = 'all';
+      let query = '';
+
+      const formatARS = (n) =>
+        '$ ' + new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 }).format(n);
+
+      const categoriesBar = document.getElementById('categoriesBar');
+      const productsGrid = document.getElementById('productsGrid');
+      const searchInput = document.getElementById('searchInput');
+      const summaryText = document.getElementById('summaryText');
+      const themeBtn = document.getElementById('themeBtn');
+
+      function renderCategories() {
+        categoriesBar.innerHTML = '';
+        CATEGORIES.forEach((cat) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'cat-btn' + (activeCategory === cat.id ? ' active' : '');
+          btn.textContent = cat.label;
+          btn.addEventListener('click', () => {
+            activeCategory = cat.id;
+            renderCategories();
+            renderProducts();
+          });
+          categoriesBar.appendChild(btn);
+        });
+      }
+
+      function renderProducts() {
+        const clean = query.trim().toLowerCase();
+        const filtered = PRODUCTS.filter((item) => {
+          const byCat = activeCategory === 'all' || item.category === activeCategory;
+          const byQuery =
+            !clean ||
+            item.title.toLowerCase().includes(clean) ||
+            item.categoryLabel.toLowerCase().includes(clean);
+          return byCat && byQuery;
+        });
+
+        productsGrid.innerHTML = '';
+        if (filtered.length === 0) {
+          productsGrid.innerHTML =
+            '<p style="grid-column:1/-1;color:var(--text-muted)">No se encontraron artículos para esa búsqueda.</p>';
+        } else {
+          filtered.forEach((item) => {
+            const disc = Math.round(((item.originalPrice - item.price) / item.originalPrice) * 100);
+            const card = document.createElement('article');
+            card.className = 'card';
+            card.innerHTML = `
+              <div>
+                <div class="card-top">
+                  <span class="tag tag-cat">${item.categoryLabel}</span>
+                  <span class="tag tag-off">${disc}% OFF</span>
+                </div>
+                <h3 style="margin-top:10px">${item.title}</h3>
+              </div>
+              <div>
+                <div class="price-old">${formatARS(item.originalPrice)}</div>
+                <div class="price-now">${formatARS(item.price)}</div>
+                <div class="meta">${item.installments} · Envío gratis</div>
+                <div class="wholesale">${item.wholesale}</div>
+              </div>
+            `;
+            productsGrid.appendChild(card);
+          });
+        }
+        summaryText.textContent = filtered.length + ' artículos visibles';
+      }
+
+      searchInput.addEventListener('input', (e) => {
+        query = e.target.value;
+        renderProducts();
+      });
+
+      themeBtn.addEventListener('click', () => {
+        const isDark = document.documentElement.classList.toggle('dark');
+        themeBtn.textContent = isDark ? 'Modo claro' : 'Modo oscuro';
+      });
+
+      renderCategories();
+      renderProducts();
+    </script>
+  </body>
+</html>

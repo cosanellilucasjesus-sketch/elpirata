@@ -1,0 +1,6 @@
+{
+  "name": "Mercado Libre Experience & Prompt Optimizer",
+  "description": "Plataforma e-commerce completa estilo Mercado Libre con catálogo interactivo, filtros, carrito, checkout, preguntas al vendedor y optimizador de prompts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

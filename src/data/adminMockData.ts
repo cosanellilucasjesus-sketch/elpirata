@@ -1,4 +1,4 @@
-import { Order } from '../types';
+import { Order, ProductCardBackgroundConfig } from '../types';
 import { INITIAL_PRODUCTS } from './products';
 import {
   DEFAULT_ORDER_EMAIL_TEMPLATES,
@@ -178,6 +178,8 @@ export interface StoreSettings {
   };
   emailTemplates?: OrderEmailTemplatesMap;
   businessInfo?: PirataBusinessInfo;
+  productCardBackground?: ProductCardBackgroundConfig;
+  cardStylesVersion?: string;
 }
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
@@ -198,6 +200,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   },
   emailTemplates: DEFAULT_ORDER_EMAIL_TEMPLATES,
   businessInfo: DEFAULT_PIRATA_BUSINESS_INFO,
+  cardStylesVersion: 'v2',
 };
 
 export interface SeoSettings {

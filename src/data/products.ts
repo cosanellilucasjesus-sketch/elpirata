@@ -1,4 +1,5 @@
 import { Product, Review, Question } from '../types';
+import { migrateProductsWithThematicTextures } from '../utils/productTextureMigration';
 
 export const BUSINESS_CATEGORIES = [
   { id: 'all', label: 'Todo' },
@@ -10,7 +11,7 @@ export const BUSINESS_CATEGORIES = [
   { id: 'gaming', label: 'Gaming y Tiempo Libre' },
 ];
 
-export const INITIAL_PRODUCTS: Product[] = [
+const RAW_INITIAL_PRODUCTS: Product[] = [
   {
     id: 'PIR-1001',
     title: 'Smartphone Nexus Ultra Titanio 256GB 12GB RAM Cámara 200MP 5G Dual SIM',
@@ -365,6 +366,9 @@ Ideal tanto para uso personal como para reventa en tu local comercial (consultá
     description: `Chasis metálico ultraliviano, ideal para trabajo remoto, estudio, diseño o entretenimiento fluido.`,
   },
 ];
+
+export const INITIAL_PRODUCTS: Product[] =
+  migrateProductsWithThematicTextures(RAW_INITIAL_PRODUCTS).products;
 
 export const SAMPLE_REVIEWS: Record<string, Review[]> = {
   'PIR-1002': [

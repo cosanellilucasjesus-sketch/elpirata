@@ -1,4 +1,17 @@
 import type { CSSProperties } from 'react';
+import precatTreasureMapPhoto from '../assets/images/precat_treasure_map_1796615409068.jpg';
+import precatShipPlanksPhoto from '../assets/images/precat_ship_planks_1796615409397.jpg';
+import precatOceanWavesPhoto from '../assets/images/precat_ocean_waves_1796615410599.jpg';
+import precatCompassRosePhoto from '../assets/images/precat_compass_rose_1796615411633.jpg';
+import precatSkullDoubloonsPhoto from '../assets/images/precat_skull_doubloons_1796615412330.jpg';
+import precatGoldAnchorPhoto from '../assets/images/precat_gold_anchor_1796615413296.jpg';
+import texCarraraMarblePhoto from '../assets/images/texture_carrara_marble_1796514771418.jpg';
+import texObsidianMarblePhoto from '../assets/images/texture_obsidian_gold_marble_1796514773348.jpg';
+import texTerrazzoPhoto from '../assets/images/texture_modern_terrazzo_1796516408459.jpg';
+import texTravertinePhoto from '../assets/images/texture_concrete_travertine_1796514773070.jpg';
+import texBrushedTitaniumPhoto from '../assets/images/texture_brushed_titanium_1796514784238.jpg';
+import texWovenLinenPhoto from '../assets/images/texture_woven_linen_1796514772967.jpg';
+import texCarpentryWoodPhoto from '../assets/images/texture_carpentry_wood_1796515767156.jpg';
 import {
   getRelativeLuminance,
   hexToRgba,
@@ -946,7 +959,7 @@ function buildRealisticMarbleSvg(
       `<defs>
         <filter id='mc' x='0' y='0' width='240' height='120' filterUnits='userSpaceOnUse'>
           <feTurbulence type='fractalNoise' baseFrequency='0.032 0.042' numOctaves='3' seed='${recipe.seed}' stitchTiles='stitch' result='n'/>
-          <feColorMatrix type='matrix' values='0 0 0 0 ${rNorm}  0 0 0 0 ${gNorm}  0 0 0 0 ${bNorm}  0 0 0 0.09 0' in='n'/>
+          <feColorMatrix type='matrix' values='0 0 0 0 ${rNorm}  0 0 0 0 ${gNorm}  0 0 0 0 ${bNorm}  0 0 0 0.14 0' in='n'/>
         </filter>
         <filter id='vw' x='0' y='0' width='240' height='120' filterUnits='userSpaceOnUse'>
           <feTurbulence type='turbulence' baseFrequency='0.025 0.038' numOctaves='3' seed='${recipe.seed + 9}' stitchTiles='stitch' result='t'/>
@@ -954,7 +967,6 @@ function buildRealisticMarbleSvg(
         </filter>
         <g id='mv'>${basePaths}</g>
       </defs>
-      <rect width='240' height='120' fill='${baseColor}'/>
       <rect width='240' height='120' filter='url(#mc)'/>
       <g filter='url(#vw)'>
         <use href='#mv' x='-240'/>
@@ -1196,6 +1208,17 @@ function buildPirateSvgMarkup(
           48,
           48,
           `<defs>
+            <filter id='hemp' x='-10%' y='-10%' width='120%' height='120%'>
+              <feTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='2' seed='15' result='hp'/>
+              <feColorMatrix type='matrix' values='0 0 0 0 0.48  0 0 0 0 0.36  0 0 0 0 0.22  0 0 0 0.28 0' in='hp' result='grain'/>
+              <feMerge>
+                <feMergeNode in='SourceGraphic'/>
+                <feMergeNode in='grain'/>
+              </feMerge>
+            </filter>
+            <filter id='rsh' x='-20%' y='-20%' width='140%' height='140%'>
+              <feGaussianBlur stdDeviation='1.1'/>
+            </filter>
             <linearGradient id='rpA' x1='0' y1='0' x2='1' y2='1'>
               <stop offset='0%' stop-color='${hi}'/>
               <stop offset='45%' stop-color='${mid}'/>
@@ -1207,24 +1230,26 @@ function buildPirateSvgMarkup(
               <stop offset='100%' stop-color='${deep}'/>
             </linearGradient>
             <radialGradient id='knot' cx='35%' cy='30%' r='70%'>
-              <stop offset='0%' stop-color='#FFFFFF' stop-opacity='0.85'/>
+              <stop offset='0%' stop-color='#FFFFFF' stop-opacity='0.9'/>
               <stop offset='45%' stop-color='${hiSoft}'/>
               <stop offset='100%' stop-color='${deep}'/>
             </radialGradient>
           </defs>
-          <path d='M0 2 L48 50 M48 2 L0 50' stroke='${deep}' stroke-width='5.2' stroke-opacity='0.28'/>
-          <path d='M0 0 L48 48' stroke='url(#rpB)' stroke-width='4.2'/>
-          <path d='M0 0 L48 48' stroke='${deep}' stroke-width='4.2' stroke-dasharray='2.5 3.5' stroke-opacity='0.45'/>
-          <path d='M0 0 L48 48' stroke='#FFFFFF' stroke-width='1.1' stroke-dasharray='2.5 3.5' stroke-dashoffset='1.5' stroke-opacity='0.45'/>
-          <path d='M48 0 L0 48' stroke='url(#rpA)' stroke-width='4.2'/>
-          <path d='M48 0 L0 48' stroke='${deep}' stroke-width='4.2' stroke-dasharray='2.5 3.5' stroke-opacity='0.45'/>
-          <path d='M48 0 L0 48' stroke='#FFFFFF' stroke-width='1.1' stroke-dasharray='2.5 3.5' stroke-dashoffset='1.5' stroke-opacity='0.45'/>
-          <circle cx='24' cy='24.8' r='5.4' fill='${deep}' fill-opacity='0.35'/>
-          <circle cx='24' cy='24' r='4.8' fill='url(#knot)' stroke='${deep}' stroke-width='0.9'/>
-          <circle cx='0' cy='0' r='4.5' fill='url(#knot)' stroke='${deep}' stroke-width='0.9'/>
-          <circle cx='48' cy='0' r='4.5' fill='url(#knot)' stroke='${deep}' stroke-width='0.9'/>
-          <circle cx='0' cy='48' r='4.5' fill='url(#knot)' stroke='${deep}' stroke-width='0.9'/>
-          <circle cx='48' cy='48' r='4.5' fill='url(#knot)' stroke='${deep}' stroke-width='0.9'/>`
+          <path d='M0 2.5 L48 50.5 M48 2.5 L0 50.5' stroke='${deep}' stroke-width='5.8' stroke-opacity='0.24' filter='url(#rsh)'/>
+          <g filter='url(#hemp)'>
+            <path d='M0 0 L48 48' stroke='url(#rpB)' stroke-width='4.4'/>
+            <path d='M0 0 L48 48' stroke='${deep}' stroke-width='4.4' stroke-dasharray='2.5 3.5' stroke-opacity='0.48'/>
+            <path d='M0 0 L48 48' stroke='#FFFFFF' stroke-width='1.15' stroke-dasharray='2.5 3.5' stroke-dashoffset='1.5' stroke-opacity='0.46'/>
+            <path d='M48 0 L0 48' stroke='url(#rpA)' stroke-width='4.4'/>
+            <path d='M48 0 L0 48' stroke='${deep}' stroke-width='4.4' stroke-dasharray='2.5 3.5' stroke-opacity='0.48'/>
+            <path d='M48 0 L0 48' stroke='#FFFFFF' stroke-width='1.15' stroke-dasharray='2.5 3.5' stroke-dashoffset='1.5' stroke-opacity='0.46'/>
+          </g>
+          <circle cx='24.4' cy='25.4' r='5.6' fill='${deep}' fill-opacity='0.32' filter='url(#rsh)'/>
+          <circle cx='24' cy='24' r='4.9' fill='url(#knot)' stroke='${deep}' stroke-width='0.9'/>
+          <circle cx='0' cy='0' r='4.6' fill='url(#knot)' stroke='${deep}' stroke-width='0.9'/>
+          <circle cx='48' cy='0' r='4.6' fill='url(#knot)' stroke='${deep}' stroke-width='0.9'/>
+          <circle cx='0' cy='48' r='4.6' fill='url(#knot)' stroke='${deep}' stroke-width='0.9'/>
+          <circle cx='48' cy='48' r='4.6' fill='url(#knot)' stroke='${deep}' stroke-width='0.9'/>`
         ),
       };
     case 'corsair-stripes':
@@ -1235,19 +1260,21 @@ function buildPirateSvgMarkup(
           48,
           `<defs>
             <filter id='canvas' x='0' y='0' width='100%' height='100%'>
-              <feTurbulence type='fractalNoise' baseFrequency='0.42' numOctaves='2' seed='7' result='cv'/>
-              <feColorMatrix type='matrix' values='0 0 0 0 0.2  0 0 0 0 0.25  0 0 0 0 0.3  0 0 0 0.22 0' in='cv'/>
+              <feTurbulence type='fractalNoise' baseFrequency='0.42 0.48' numOctaves='3' seed='7' result='cv'/>
+              <feColorMatrix type='matrix' values='0 0 0 0 0.22  0 0 0 0 0.26  0 0 0 0 0.30  0 0 0 0.28 0' in='cv'/>
             </filter>
             <linearGradient id='sail' x1='0' y1='0' x2='1' y2='1'>
-              <stop offset='0%' stop-color='${hiSoft}' stop-opacity='0.48'/>
-              <stop offset='50%' stop-color='${mid}' stop-opacity='0.52'/>
-              <stop offset='100%' stop-color='${sh}' stop-opacity='0.44'/>
+              <stop offset='0%' stop-color='${hiSoft}' stop-opacity='0.46'/>
+              <stop offset='50%' stop-color='${mid}' stop-opacity='0.54'/>
+              <stop offset='100%' stop-color='${sh}' stop-opacity='0.46'/>
             </linearGradient>
           </defs>
           <path d='M-12 36 L36 -12 L48 0 L0 48 Z M12 60 L60 12 L48 0 L0 48 Z' fill='url(#sail)'/>
           <rect width='48' height='48' filter='url(#canvas)'/>
-          <path d='M-12 36 L36 -12 M0 48 L48 0' stroke='#FFFFFF' stroke-width='1' stroke-opacity='0.35'/>
-          <path d='M-9 39 L39 -9 M3 51 L51 3' stroke='${deep}' stroke-width='1.1' stroke-dasharray='3.5 2.5' stroke-opacity='0.72'/>`
+          <path d='M0 12 H48 M0 36 H48' stroke='#FFFFFF' stroke-width='0.45' stroke-opacity='0.22'/>
+          <path d='M12 0 V48 M36 0 V48' stroke='${deep}' stroke-width='0.4' stroke-opacity='0.14'/>
+          <path d='M-12 36 L36 -12 M0 48 L48 0' stroke='#FFFFFF' stroke-width='1.1' stroke-opacity='0.4'/>
+          <path d='M-9 39 L39 -9 M3 51 L51 3' stroke='${deep}' stroke-width='1.15' stroke-dasharray='3.5 2.5' stroke-opacity='0.74'/>`
         ),
       };
 
@@ -1814,12 +1841,19 @@ function buildPirateSvgMarkup(
         svg: wrapSvg(
           24,
           24,
-          `<polygon points='12,0 24,12 12,12' fill='${hi}' fill-opacity='0.72'/>
-          <polygon points='12,0 0,12 12,12' fill='#FFFFFF' fill-opacity='0.65'/>
-          <polygon points='24,12 12,24 12,12' fill='${deep}' fill-opacity='0.74'/>
-          <polygon points='0,12 12,24 12,12' fill='${sh}' fill-opacity='0.6'/>
-          <path d='M0 0 L24 24 M24 0 L0 24' stroke='${deep}' stroke-width='0.75' stroke-opacity='0.65'/>
-          <circle cx='12' cy='12' r='1.1' fill='#FFFFFF' fill-opacity='0.8'/>`
+          `<defs>
+            <filter id='mgrain' x='0' y='0' width='100%' height='100%'>
+              <feTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='2' seed='3' result='mg'/>
+              <feColorMatrix type='matrix' values='0 0 0 0 0.15  0 0 0 0 0.18  0 0 0 0 0.22  0 0 0 0.16 0' in='mg'/>
+            </filter>
+          </defs>
+          <polygon points='12,0 24,12 12,12' fill='${hi}' fill-opacity='0.76'/>
+          <polygon points='12,0 0,12 12,12' fill='#FFFFFF' fill-opacity='0.68'/>
+          <polygon points='24,12 12,24 12,12' fill='${deep}' fill-opacity='0.78'/>
+          <polygon points='0,12 12,24 12,12' fill='${sh}' fill-opacity='0.64'/>
+          <rect width='24' height='24' filter='url(#mgrain)'/>
+          <path d='M0 0 L24 24 M24 0 L0 24' stroke='${deep}' stroke-width='0.75' stroke-opacity='0.68'/>
+          <circle cx='12' cy='12' r='1.2' fill='#FFFFFF' fill-opacity='0.88'/>`
         ),
       };
     case 'celestial-stars':
@@ -1831,17 +1865,20 @@ function buildPirateSvgMarkup(
           `<defs>
             <radialGradient id='glow' cx='50%' cy='50%' r='50%'>
               <stop offset='0%' stop-color='#FFFFFF' stop-opacity='0.95'/>
-              <stop offset='35%' stop-color='${hi}' stop-opacity='0.6'/>
+              <stop offset='35%' stop-color='${hi}' stop-opacity='0.58'/>
               <stop offset='100%' stop-color='${mid}' stop-opacity='0'/>
             </radialGradient>
+            <filter id='bokeh' x='-20%' y='-20%' width='140%' height='140%'>
+              <feGaussianBlur stdDeviation='1.6'/>
+            </filter>
           </defs>
-          <circle cx='22' cy='23' r='13' fill='url(#glow)'/>
+          <circle cx='22' cy='23' r='14' fill='url(#glow)' filter='url(#bokeh)'/>
           <path d='M22 12 L24.2 20.8 L33 23 L24.2 25.2 L22 34 L19.8 25.2 L11 23 L19.8 20.8 Z' fill='#FFFFFF' stroke='${mid}' stroke-width='0.6'/>
-          <circle cx='64' cy='50' r='10' fill='url(#glow)'/>
+          <circle cx='64' cy='50' r='11' fill='url(#glow)' filter='url(#bokeh)'/>
           <path d='M64 42 L65.6 48.4 L72 50 L65.6 51.6 L64 58 L62.4 51.6 L56 50 L62.4 48.4 Z' fill='#FFFFFF' stroke='${mid}' stroke-width='0.5'/>
-          <circle cx='60' cy='16' r='2' fill='#FFFFFF' opacity='0.85'/>
-          <circle cx='18' cy='58' r='2.2' fill='${hi}' opacity='0.8'/>
-          <circle cx='46' cy='35' r='1.4' fill='#FFFFFF' opacity='0.75'/>`
+          <circle cx='60' cy='16' r='2.4' fill='#FFFFFF' opacity='0.75' filter='url(#bokeh)'/>
+          <circle cx='18' cy='58' r='2.5' fill='${hi}' opacity='0.72' filter='url(#bokeh)'/>
+          <circle cx='46' cy='35' r='1.4' fill='#FFFFFF' opacity='0.78'/>`
         ),
       };
     case 'monogram-mesh':
@@ -1853,13 +1890,13 @@ function buildPirateSvgMarkup(
           48,
           `<defs>
             <filter id='saffiano' x='0' y='0' width='100%' height='100%'>
-              <feTurbulence type='fractalNoise' baseFrequency='0.48' numOctaves='2' seed='14' result='sf'/>
-              <feColorMatrix type='matrix' values='0 0 0 0 0.25  0 0 0 0 0.22  0 0 0 0 0.20  0 0 0 0.24 0' in='sf'/>
+              <feTurbulence type='fractalNoise' baseFrequency='0.48' numOctaves='3' seed='14' result='sf'/>
+              <feColorMatrix type='matrix' values='0 0 0 0 0.25  0 0 0 0 0.22  0 0 0 0 0.20  0 0 0 0.30 0' in='sf'/>
             </filter>
           </defs>
           <rect width='48' height='48' filter='url(#saffiano)'/>
           <path d='M0 24 L24 0 L48 24 L24 48 Z' fill='${hiSoft}' fill-opacity='0.18' stroke='${deep}' stroke-width='1.2' stroke-opacity='0.72'/>
-          <rect x='14' y='14' width='20' height='20' rx='4' fill='${mid}' fill-opacity='0.22' stroke='#FFFFFF' stroke-width='0.9' stroke-opacity='0.5'/>
+          <rect x='14' y='14' width='20' height='20' rx='4' fill='${mid}' fill-opacity='0.22' stroke='#FFFFFF' stroke-width='0.9' stroke-opacity='0.52'/>
           <rect x='14' y='14' width='20' height='20' rx='4' stroke='${deep}' stroke-width='0.9' stroke-opacity='0.72'/>
           <circle cx='24' cy='24' r='2.5' fill='#FFFFFF' stroke='${deep}' stroke-width='0.8'/>`
         ),
@@ -1887,6 +1924,53 @@ export function resolvePirateTextureInkColor(
   const cleanBg = sanitizeHexColor(bgHex);
   const isDarkBg = cleanBg ? getRelativeLuminance(cleanBg) < 0.38 : false;
   return isDarkBg ? preset.defaultDarkColor : preset.defaultLightColor;
+}
+
+const DARK_MARBLE_IDS = new Set<MarbleCarouselTexture>([
+  'marble-black-gold',
+  'marble-chocolate-emperador',
+  'marble-cobalt-blue',
+  'marble-crimson-ruby',
+  'marble-copper-rust',
+]);
+
+function toRgbaString(hex: string, alpha: number): string {
+  const [r, g, b] = parseRgb(hex);
+  const clamped = Math.max(0, Math.min(1, alpha));
+  return `rgba(${r}, ${g}, ${b}, ${clamped.toFixed(2)})`;
+}
+
+function buildHerringboneOverlaySvg(p: TonePalette): string {
+  const svg = wrapSvg(
+    48,
+    48,
+    `<defs>
+      <linearGradient id='hbL' x1='0' y1='0' x2='1' y2='1'>
+        <stop offset='0%' stop-color='#FFFFFF' stop-opacity='0.24'/>
+        <stop offset='50%' stop-color='${p.mid}' stop-opacity='0.14'/>
+        <stop offset='100%' stop-color='${p.deep}' stop-opacity='0.28'/>
+      </linearGradient>
+      <linearGradient id='hbR' x1='1' y1='0' x2='0' y2='1'>
+        <stop offset='0%' stop-color='${p.mid}' stop-opacity='0.18'/>
+        <stop offset='100%' stop-color='${p.deep}' stop-opacity='0.34'/>
+      </linearGradient>
+    </defs>
+    <polygon points='0,12 12,0 12,12 0,24' fill='url(#hbL)'/>
+    <polygon points='12,0 24,12 24,24 12,12' fill='url(#hbR)'/>
+    <polygon points='24,12 36,0 36,12 24,24' fill='url(#hbL)'/>
+    <polygon points='36,0 48,12 48,24 36,12' fill='url(#hbR)'/>
+    <polygon points='0,24 12,12 12,24 0,36' fill='url(#hbL)'/>
+    <polygon points='12,12 24,24 24,36 12,24' fill='url(#hbR)'/>
+    <polygon points='24,24 36,12 36,24 24,36' fill='url(#hbL)'/>
+    <polygon points='36,12 48,24 48,36 36,24' fill='url(#hbR)'/>
+    <polygon points='0,36 12,24 12,36 0,48' fill='url(#hbL)'/>
+    <polygon points='12,24 24,36 24,48 12,36' fill='url(#hbR)'/>
+    <polygon points='24,36 36,24 36,36 24,48' fill='url(#hbL)'/>
+    <polygon points='36,24 48,36 48,48 36,36' fill='url(#hbR)'/>
+    <path d='M0 12 L12 0 L24 12 L36 0 L48 12 M0 24 L12 12 L24 24 L36 12 L48 24 M0 36 L12 24 L24 36 L36 24 L48 36 M0 48 L12 36 L24 48 L36 36 L48 48' stroke='${p.deep}' stroke-width='1.1' stroke-opacity='0.62'/>
+    <path d='M12 0 V48 M24 0 V48 M36 0 V48 M0 0 V48' stroke='${p.deep}' stroke-width='1' stroke-opacity='0.52'/>`
+  );
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
 export function buildPirateTextureStyle(params: {
@@ -1930,6 +2014,162 @@ export function buildPirateTextureStyle(params: {
   const hasCustomColor = Boolean(sanitizeHexColor(params.color));
   const isMarble = texture in MARBLE_RECIPES;
   const palette = buildTonePalette(baseHex, isDarkBg);
+
+  if (isMarble) {
+    const recipe = MARBLE_RECIPES[texture as MarbleCarouselTexture];
+    const marbleBaseHex = hasCustomColor ? baseHex : recipe.baseColor;
+    const isDarkStone = hasCustomColor
+      ? getRelativeLuminance(marbleBaseHex) < 0.32
+      : DARK_MARBLE_IDS.has(texture as MarbleCarouselTexture);
+    const stonePhoto = isDarkStone
+      ? texObsidianMarblePhoto
+      : texCarraraMarblePhoto;
+    const { svg, size } = buildRealisticMarbleSvg(
+      texture as MarbleCarouselTexture,
+      palette,
+      hasCustomColor,
+      baseHex,
+      rawPct / 100
+    );
+    const tintWash = `linear-gradient(135deg, ${toRgbaString(
+      marbleBaseHex,
+      isDarkStone ? 0.72 : 0.68
+    )} 0%, ${toRgbaString(
+      hasCustomColor ? palette.mid : recipe.cloud,
+      isDarkStone ? 0.62 : 0.56
+    )} 100%)`;
+
+    return {
+      backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(
+        svg
+      )}"), ${tintWash}, url("${stonePhoto}")`,
+      backgroundRepeat: 'repeat, no-repeat, no-repeat',
+      backgroundSize: `${size}, 100% 100%, cover`,
+      backgroundPosition: 'center, center, center',
+      opacity: Number(colorAlpha.toFixed(3)),
+    };
+  }
+
+  const customTintLayer = hasCustomColor
+    ? `linear-gradient(180deg, ${toRgbaString(baseHex, 0.28)}, ${toRgbaString(
+        baseHex,
+        0.22
+      )}), `
+    : '';
+  const customTintRepeat = hasCustomColor ? 'no-repeat, ' : '';
+  const customTintSize = hasCustomColor ? '100% 100%, ' : '';
+  const customTintPos = hasCustomColor ? 'center, ' : '';
+  const studioHarmonyVeil =
+    'linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0) 48%, rgba(15,23,42,0.12) 100%)';
+
+  const photoBackdropMap: Partial<
+    Record<
+      Exclude<CategoryCarouselTexture, 'none'>,
+      {
+        photo: string;
+        repeat: string;
+        size: string;
+        position: string;
+        filter: string;
+      }
+    >
+  > = {
+    'treasure-map': {
+      photo: precatTreasureMapPhoto,
+      repeat: 'repeat-x',
+      size: 'auto 100%',
+      position: 'center',
+      filter: 'saturate(0.92) contrast(0.96)',
+    },
+    'ship-planks': {
+      photo: precatShipPlanksPhoto,
+      repeat: 'repeat-x',
+      size: 'auto 116%',
+      position: 'center',
+      filter: 'saturate(0.9) contrast(0.95)',
+    },
+    'ocean-waves': {
+      photo: precatOceanWavesPhoto,
+      repeat: 'repeat-x',
+      size: 'auto 106%',
+      position: 'center',
+      filter: 'saturate(0.9) contrast(0.95)',
+    },
+    'compass-rose': {
+      photo: precatCompassRosePhoto,
+      repeat: 'repeat',
+      size: 'auto 100%',
+      position: 'center',
+      filter: 'saturate(0.92) contrast(0.95)',
+    },
+    'skull-doubloons': {
+      photo: precatSkullDoubloonsPhoto,
+      repeat: 'repeat',
+      size: 'auto 100%',
+      position: 'center',
+      filter: 'saturate(0.9) contrast(0.95)',
+    },
+    'gold-anchor': {
+      photo: precatGoldAnchorPhoto,
+      repeat: 'repeat',
+      size: 'auto 100%',
+      position: 'center',
+      filter: 'saturate(0.92) contrast(0.95)',
+    },
+    'terrazzo-chips': {
+      photo: texTerrazzoPhoto,
+      repeat: 'no-repeat',
+      size: 'cover',
+      position: 'center 76%',
+      filter: 'saturate(0.94) contrast(0.96)',
+    },
+    'travertine-grain': {
+      photo: texTravertinePhoto,
+      repeat: 'no-repeat',
+      size: 'cover',
+      position: 'center 82%',
+      filter: 'saturate(0.92) contrast(0.96)',
+    },
+    'brushed-metal': {
+      photo: texBrushedTitaniumPhoto,
+      repeat: 'no-repeat',
+      size: 'cover',
+      position: 'center',
+      filter: 'contrast(0.94) brightness(1.04)',
+    },
+    'fine-linen': {
+      photo: texWovenLinenPhoto,
+      repeat: 'no-repeat',
+      size: 'cover',
+      position: 'center',
+      filter: 'saturate(0.9) contrast(0.94)',
+    },
+  };
+
+  if (texture === 'herringbone') {
+    const parquetJoints = buildHerringboneOverlaySvg(palette);
+    return {
+      backgroundImage: `${customTintLayer}${studioHarmonyVeil}, ${parquetJoints}, url("${texCarpentryWoodPhoto}")`,
+      backgroundRepeat: `${customTintRepeat}no-repeat, repeat, no-repeat`,
+      backgroundSize: `${customTintSize}100% 100%, 48px 48px, cover`,
+      backgroundPosition: `${customTintPos}center, center, center`,
+      filter: 'saturate(0.92) contrast(0.96)',
+      opacity: finalOpacity,
+    };
+  }
+
+  const photoPreset = photoBackdropMap[texture];
+  if (photoPreset) {
+    return {
+      backgroundImage: `${customTintLayer}${studioHarmonyVeil}, url("${photoPreset.photo}")`,
+      backgroundRepeat: `${customTintRepeat}no-repeat, ${photoPreset.repeat}`,
+      backgroundSize: `${customTintSize}100% 100%, ${photoPreset.size}`,
+      backgroundPosition: `${customTintPos}center, ${photoPreset.position}`,
+      filter: photoPreset.filter,
+      opacity: finalOpacity,
+    };
+  }
+
   const { svg, size } = buildPirateSvgMarkup(
     texture,
     palette,
@@ -1941,7 +2181,7 @@ export function buildPirateTextureStyle(params: {
     backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`,
     backgroundRepeat: 'repeat',
     backgroundSize: size,
-    opacity: isMarble ? Number(colorAlpha.toFixed(3)) : finalOpacity,
+    opacity: finalOpacity,
   };
 }
 

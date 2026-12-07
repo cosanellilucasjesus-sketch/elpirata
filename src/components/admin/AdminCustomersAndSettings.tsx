@@ -19,6 +19,9 @@ import {
   ExternalLink,
   ChevronLeft,
   ChevronRight,
+  Palette,
+  Sparkles,
+  Zap,
 } from 'lucide-react';
 import {
   AdminCustomer,
@@ -26,6 +29,12 @@ import {
   DEFAULT_SHIPPING_ZONES,
   ShippingZoneConfig,
 } from '../../data/adminMockData';
+import { Product, ProductCardBackgroundConfig, UploadedImage } from '../../types';
+import { INITIAL_PRODUCTS } from '../../data/products';
+import { ProductCardCustomizerEditor } from '../ProductCardCustomizerModal';
+import { extractFlashBannerPalette } from '../../config/productCardCustomization';
+import type { PromoBannerGridConfig } from '../PromoBannerGrid';
+import type { HeroBannerSettings } from '../../config/heroBannerConfig';
 import { mergeShippingZones } from '../../utils/shippingCalculator';
 import { workerFetchJson } from '../../utils/backgroundWorker';
 
@@ -261,12 +270,29 @@ interface AdminSettingsViewProps {
   settings: StoreSettings;
   onSaveSettings: (next: StoreSettings) => void;
   onOpenEmailCredentials?: () => void;
+  previewProduct?: Product;
+  uploadedImages?: UploadedImage[];
+  promoBannerConfig?: PromoBannerGridConfig;
+  heroBannerSettings?: HeroBannerSettings;
+  catalogCount?: number;
+  onApplyCardPaletteRetroactively?: (
+    config: ProductCardBackgroundConfig | undefined,
+    options: { scope: 'full' | 'border-only' }
+  ) => Promise<{ updatedCount: number; totalScanned: number }>;
+  showToast?: (msg: string) => void;
 }
 
 export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   settings,
   onSaveSettings,
   onOpenEmailCredentials,
+  previewProduct,
+  uploadedImages = [],
+  promoBannerConfig,
+  heroBannerSettings,
+  catalogCount,
+  onApplyCardPaletteRetroactively,
+  showToast,
 }) => {
   const [form, setForm] = useState<StoreSettings>(() => ({
     ...settings,
@@ -285,6 +311,20 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+
+  const [retroScope, setRetroScope] = useState<'full' | 'border-only'>(() =>
+    settings.productCardBackground?.cardBorderColor &&
+    !settings.productCardBackground?.cardBgColor
+      ? 'border-only'
+      : 'full'
+  );
+  const [isApplyingRetroactive, setIsApplyingRetroactive] = useState(false);
+  const [retroFeedback, setRetroFeedback] = useState<string | null>(null);
+
+  const flashBannerPalette = useMemo(
+    () => extractFlashBannerPalette(promoBannerConfig, heroBannerSettings),
+    [promoBannerConfig, heroBannerSettings]
+  );
 
   useEffect(() => {
     setForm({
@@ -910,6 +950,139 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               />
             </div>
           </div>
+        </section>
+
+        {/* Global HD Product Card Background & Flash Palette Appearance */}
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <div className="flex items-center gap-2">
+              <Palette className="w-4 h-4 text-[#0EA5E9]" />
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Estilo Visual y Paleta de Tarjetas (Predeterminado y Retroactivo)
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Elegí la paleta de color/bordes sincronizada con el banner Ofertas Relámpago, texturas temáticas, vidrio cristalizado o arte personalizado.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <ProductCardCustomizerEditor
+            value={form.productCardBackground}
+            previewProduct={previewProduct || INITIAL_PRODUCTS[0]}
+            uploadedImages={uploadedImages}
+            flashBannerPalette={flashBannerPalette}
+            onChange={(next: ProductCardBackgroundConfig | undefined) => {
+              setRetroFeedback(null);
+              setForm((f) => ({ ...f, productCardBackground: next }));
+              if (next?.cardBorderColor && !next?.cardBgColor) {
+                setRetroScope('border-only');
+              } else if (next?.cardBgColor) {
+                setRetroScope('full');
+              }
+            }}
+          />
+
+          {onApplyCardPaletteRetroactively && (
+            <div className="p-4 rounded-xl bg-gradient-to-r from-amber-50/90 via-white to-sky-50/70 dark:from-slate-800/80 dark:via-slate-900 dark:to-slate-800/70 border border-amber-300/70 dark:border-amber-500/30 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-[#EA580C] fill-[#FFE600] shrink-0" />
+                    <span>Actualización retroactiva del catálogo completo</span>
+                  </p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    Aplicá esta paleta de colores/bordes a todos los productos ya publicados{typeof catalogCount === 'number' ? ` (${catalogCount} artículos)` : ''} y guardala como predeterminada para los nuevos.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <select
+                    aria-label="Modo de actualización retroactiva"
+                    value={retroScope}
+                    onChange={(e) =>
+                      setRetroScope(e.target.value as 'full' | 'border-only')
+                    }
+                    className="px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-[11px] font-bold text-slate-800 dark:text-slate-100 cursor-pointer"
+                  >
+                    <option value="full">Aplicar estilo, fondo y borde</option>
+                    <option value="border-only">Solo unificar borde (conservar texturas)</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={isApplyingRetroactive}
+                    onClick={async () => {
+                      if (isApplyingRetroactive) return;
+                      setIsApplyingRetroactive(true);
+                      setRetroFeedback(null);
+                      try {
+                        const targetConfig: ProductCardBackgroundConfig =
+                          form.productCardBackground || {
+                            mode: retroScope === 'full' ? 'clean' : 'default',
+                            palettePresetId: 'flash-banner-sync',
+                            ...(retroScope === 'full'
+                              ? {
+                                  cardBgColor: flashBannerPalette.bgColor,
+                                  cardBgColorEnd: flashBannerPalette.bgColorEnd,
+                                }
+                              : {}),
+                            cardBorderColor: flashBannerPalette.borderColor,
+                          };
+                        if (!form.productCardBackground) {
+                          setForm((f) => ({
+                            ...f,
+                            productCardBackground: targetConfig,
+                          }));
+                        }
+                        const res = await onApplyCardPaletteRetroactively(
+                          targetConfig,
+                          { scope: retroScope }
+                        );
+                        if (!isSettingsMountedRef.current) return;
+                        const msg =
+                          res.updatedCount > 0
+                            ? `Paleta aplicada retroactivamente en ${res.updatedCount} de ${res.totalScanned} productos`
+                            : `Los ${res.totalScanned} productos del catálogo ya tienen este diseño aplicado`;
+                        setRetroFeedback(msg);
+                        showToast?.(msg);
+                      } catch {
+                        if (isSettingsMountedRef.current) {
+                          setRetroFeedback(
+                            'No se pudo completar la actualización retroactiva. Revisá tu conexión e intentá nuevamente.'
+                          );
+                        }
+                      } finally {
+                        if (isSettingsMountedRef.current) {
+                          setIsApplyingRetroactive(false);
+                        }
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-950 hover:bg-slate-800 dark:bg-[#FFE600] dark:hover:bg-amber-300 text-white dark:text-slate-950 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 shadow-xs"
+                  >
+                    {isApplyingRetroactive ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5 text-[#FFE600] dark:text-[#EA580C]" />
+                    )}
+                    <span>
+                      {isApplyingRetroactive
+                        ? 'Actualizando catálogo...'
+                        : 'Aplicar a todo el catálogo'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {retroFeedback && (
+                <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>{retroFeedback}</span>
+                </p>
+              )}
+            </div>
+          )}
         </section>
 
         <div className="flex justify-end">

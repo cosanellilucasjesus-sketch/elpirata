@@ -40,10 +40,20 @@ import {
   KeyRound,
   MessageSquare,
   LayoutGrid,
+  Palette,
+  Zap,
 } from 'lucide-react';
 import { OptimizedImage } from './OptimizedImage';
+import { ProductCardCustomizerEditor } from './ProductCardCustomizerModal';
+import {
+  extractFlashBannerPalette,
+  normalizeProductCardBackground,
+  resolveCardBackgroundVisual,
+  resolveThematicCardBackgroundForProduct,
+} from '../config/productCardCustomization';
 import {
   Product,
+  ProductCardBackgroundConfig,
   CategoryItem,
   UploadedImage,
   Order,
@@ -225,6 +235,13 @@ interface AdminDashboardProps {
   hasMoreImages?: boolean;
   isLoadingMoreImages?: boolean;
   onLoadMoreImages?: () => void;
+  onMigrateCategoryTextures?: (
+    overwriteExisting?: boolean
+  ) => Promise<{ migratedCount: number; totalScanned: number }> | { migratedCount: number; totalScanned: number };
+  onApplyCardPaletteRetroactively?: (
+    config: ProductCardBackgroundConfig | undefined,
+    options: { scope: 'full' | 'border-only' }
+  ) => Promise<{ updatedCount: number; totalScanned: number }> | { updatedCount: number; totalScanned: number };
 }
 
 interface BatchRow {
@@ -319,7 +336,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   hasMoreImages = false,
   isLoadingMoreImages = false,
   onLoadMoreImages,
+  onMigrateCategoryTextures,
+  onApplyCardPaletteRetroactively,
 }) => {
+  const [isMigratingTextures, setIsMigratingTextures] = useState(false);
+  const flashBannerPalette = useMemo(
+    () => extractFlashBannerPalette(promoBannerConfig, heroBannerSettings),
+    [promoBannerConfig, heroBannerSettings]
+  );
   const [fallbackCategoryBannersMap, setFallbackCategoryBannersMap] =
     useState<CategoryBannersMap>(() => loadCategoryBannersMap());
   const effectiveCategoryBannersMap =
@@ -926,6 +950,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [prodFreeShipping, setProdFreeShipping] = useState(true);
   const [prodOfferBadgeColor, setProdOfferBadgeColor] = useState('');
   const [prodFreeShippingBadgeColor, setProdFreeShippingBadgeColor] = useState('');
+  const [prodCardBackground, setProdCardBackground] = useState<
+    ProductCardBackgroundConfig | undefined
+  >(undefined);
   const [prodIsActive, setProdIsActive] = useState(true);
   const [prodVariants, setProdVariants] = useState<string[]>([]);
   const [variantInput, setVariantInput] = useState('');
@@ -971,6 +998,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setProdFreeShipping(true);
     setProdOfferBadgeColor('');
     setProdFreeShippingBadgeColor('');
+    setProdCardBackground(undefined);
     setProdIsActive(true);
     setProdVariants([]);
     setVariantInput('');
@@ -1002,6 +1030,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setProdFreeShipping(product.freeShipping);
     setProdOfferBadgeColor(product.offerBadgeColor || '');
     setProdFreeShippingBadgeColor(product.freeShippingBadgeColor || '');
+    setProdCardBackground(product.cardBackground);
     setProdIsActive(product.isActive !== false);
     setProdVariants(product.variants || []);
     setProdImage(product.image);
@@ -1437,8 +1466,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         else specs.unshift(specEntry);
       }
 
+      const targetProductId = existing
+        ? existing.id
+        : `PIR-${Math.floor(1100 + Math.random() * 8800)}`;
+
       const productPayload: Product = {
-        id: existing ? existing.id : `PIR-${Math.floor(1100 + Math.random() * 8800)}`,
+        id: targetProductId,
         title: prodTitle.trim(),
         price: numericPrice,
         originalPrice:
@@ -1488,6 +1521,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           'Artículo importado directamente por El Pirata CBA. Disponible para venta minorista y mayorista.',
         seoMetaDescription: prodSeoMetaDescription.trim() || undefined,
         seoTags: prodSeoTags.map((t) => t.trim()).filter(Boolean),
+        cardBackground:
+          prodCardBackground ??
+          (() => {
+            const storeBg = normalizeProductCardBackground(
+              storeSettings.productCardBackground
+            );
+            if (storeBg?.cardBgColor) {
+              return storeBg;
+            }
+            const thematic = resolveThematicCardBackgroundForProduct({
+              id: targetProductId,
+              category: prodCategory,
+              categoryLabel,
+              title: prodTitle.trim(),
+              description: prodDescription.trim(),
+            });
+            const isDark = resolveCardBackgroundVisual(thematic).resolvedTone === 'dark';
+            return {
+              ...thematic,
+              palettePresetId: storeBg?.palettePresetId || 'flash-amber-soft',
+              cardBorderColor:
+                storeBg?.cardBorderColor || (isDark ? '#FACC1566' : '#FDE68A'),
+            };
+          })(),
       };
 
       if (existing) {
@@ -1567,8 +1624,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ) ||
       selectableCategories[0];
 
+    const generatedId = `PIR-${Math.floor(1100 + Math.random() * 8800)}-${Math.floor(Math.random() * 99)}`;
+
     return {
-      id: `PIR-${Math.floor(1100 + Math.random() * 8800)}-${Math.floor(Math.random() * 99)}`,
+      id: generatedId,
       title: fields.title.trim(),
       price: fields.price,
       wholesaleNote: fields.wholesaleNote?.trim() || undefined,
@@ -1603,6 +1662,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       specs: [{ name: 'Origen', value: 'Importación directa de China' }],
       description:
         'Artículo cargado al catálogo de El Pirata CBA. Venta minorista y mayorista con envíos desde Córdoba.',
+      cardBackground: (() => {
+        const storeBg = normalizeProductCardBackground(
+          storeSettings.productCardBackground
+        );
+        if (storeBg?.cardBgColor) {
+          return storeBg;
+        }
+        const thematic = resolveThematicCardBackgroundForProduct({
+          id: generatedId,
+          category: catMatch?.id || 'electronica',
+          categoryLabel: catMatch?.label || 'Electrónica y Gadgets',
+          title: fields.title.trim(),
+        });
+        const isDark = resolveCardBackgroundVisual(thematic).resolvedTone === 'dark';
+        return {
+          ...thematic,
+          palettePresetId: storeBg?.palettePresetId || 'flash-amber-soft',
+          cardBorderColor:
+            storeBg?.cardBorderColor || (isDark ? '#FACC1566' : '#FDE68A'),
+        };
+      })(),
     };
   };
 
@@ -2297,17 +2377,61 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       ))}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onResetCatalog();
-                        showToast('Catálogo inicial restaurado');
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Restaurar ejemplo</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {onMigrateCategoryTextures && (
+                        <button
+                          type="button"
+                          disabled={isMigratingTextures}
+                          onClick={async () => {
+                            if (isMigratingTextures) return;
+                            setIsMigratingTextures(true);
+                            try {
+                              const res = await onMigrateCategoryTextures(true);
+                              if (res.migratedCount > 0) {
+                                showToast(
+                                  `Estilos dinámicos (texturas HD, vidrio y diseños modernos) aplicados en ${res.migratedCount} productos`
+                                );
+                              } else {
+                                showToast('Todas las tarjetas ya tenían su diseño dinámico asignado');
+                              }
+                            } finally {
+                              if (isDashboardMountedRef.current) {
+                                setIsMigratingTextures(false);
+                              }
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/30 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/40 disabled:opacity-60 transition-colors cursor-pointer"
+                        >
+                          {isMigratingTextures ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Palette className="w-3.5 h-3.5" />
+                          )}
+                          <span>Aplicar diseños por categoría</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('settings')}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-600/50 bg-amber-50/80 dark:bg-amber-950/30 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
+                      >
+                        <Zap className="w-3.5 h-3.5 text-[#EA580C] fill-[#FFE600]" />
+                        <span>Paleta Ofertas Relámpago</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onResetCatalog();
+                          showToast('Catálogo inicial restaurado');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Restaurar ejemplo</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -3128,6 +3252,74 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         onChange={(next) => setProdFreeShippingBadgeColor(next || '')}
                       />
                     </div>
+
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                          <Palette className="w-3.5 h-3.5 text-[#0EA5E9]" />
+                          <span>Estilo visual dinámico de esta tarjeta</span>
+                        </span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                          {prodCardBackground ? 'Personalizado' : 'Estilo automático / tienda'}
+                        </span>
+                      </div>
+                      <ProductCardCustomizerEditor
+                        compact
+                        allowInheritStore
+                        value={prodCardBackground}
+                        storeDefault={storeSettings.productCardBackground}
+                        flashBannerPalette={flashBannerPalette}
+                        previewProduct={{
+                          id: editingProductId || 'preview-draft',
+                          title: prodTitle.trim() || 'Artículo importado El Pirata CBA',
+                          price: Number(prodPrice) || 49900,
+                          originalPrice:
+                            Number(prodOriginalPrice) > (Number(prodPrice) || 0)
+                              ? Number(prodOriginalPrice)
+                              : undefined,
+                          wholesaleNote: prodWholesaleNote.trim() || undefined,
+                          currency: '$',
+                          installments: {
+                            quantity: prodInstallments,
+                            amount: Math.round(
+                              (Number(prodPrice) || 49900) / Math.max(1, prodInstallments)
+                            ),
+                            hasInterest: false,
+                          },
+                          image: prodImage,
+                          additionalImages: prodAdditionalImages,
+                          category: prodCategory,
+                          categoryLabel:
+                            categories.find((c) => c.id === prodCategory)?.label || 'Catálogo',
+                          condition: 'Importado Directo',
+                          soldQuantity: 120,
+                          rating: 5,
+                          reviewCount: 18,
+                          isFull: prodIsFull,
+                          freeShipping: prodFreeShipping,
+                          offerBadgeColor: sanitizeHexColor(prodOfferBadgeColor),
+                          freeShippingBadgeColor: sanitizeHexColor(prodFreeShippingBadgeColor),
+                          shippingEstimation: prodIsFull
+                            ? 'Despacho inmediato desde Córdoba'
+                            : 'Envío en 24/48 hs hábiles',
+                          isActive: prodIsActive,
+                          stock: Number(prodStock) || 25,
+                          seller: {
+                            name: storeSettings.storeName || 'EL PIRATA CBA',
+                            level: 'Importador Directo Verificado',
+                            reputationScore: 5,
+                            salesLast60Days: 3250,
+                            goodAttention: true,
+                            dispatchOnTime: true,
+                          },
+                          specs: [],
+                          description: prodDescription,
+                          cardBackground: prodCardBackground,
+                        }}
+                        uploadedImages={uploadedImages}
+                        onChange={setProdCardBackground}
+                      />
+                    </div>
                   </div>
 
                   {/* Right: Image Upload + Live Validation Preview */}
@@ -3579,12 +3771,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       void el.play().catch(() => {});
                                     }
                                   }}
+                                  onError={(e) => {
+                                    const el = e.currentTarget;
+                                    const raw = prodVideoUrl.trim();
+                                    if (
+                                      !el.dataset.rawFallback &&
+                                      raw &&
+                                      raw !== parsedPreview.src &&
+                                      !/player\.cloudinary\.com\/embed/i.test(raw)
+                                    ) {
+                                      el.dataset.rawFallback = '1';
+                                      el.src = raw;
+                                    }
+                                  }}
                                   autoPlay
                                   muted
                                   loop
                                   controls
                                   playsInline
-                                  preload="metadata"
+                                  preload="auto"
                                   className="w-full max-h-48 object-contain"
                                 />
                               )}
@@ -4859,6 +5064,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 settings={storeSettings}
                 onSaveSettings={handleSaveSettings}
                 onOpenEmailCredentials={() => navigateTo('email-credentials')}
+                previewProduct={products[0]}
+                uploadedImages={uploadedImages}
+                promoBannerConfig={promoBannerConfig}
+                heroBannerSettings={heroBannerSettings}
+                catalogCount={products.length}
+                onApplyCardPaletteRetroactively={
+                  onApplyCardPaletteRetroactively
+                    ? async (config, options) => {
+                        return onApplyCardPaletteRetroactively(config, options);
+                      }
+                    : undefined
+                }
+                showToast={showToast}
               />
             )}
           </main>

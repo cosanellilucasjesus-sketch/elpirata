@@ -32,6 +32,10 @@ import { renderSubcategoryIcon } from './CategoryDetailHeader';
 import { OptimizedImage } from './OptimizedImage';
 import { parseVideoSource } from './PromoBannerGrid';
 import {
+  ResponsiveBannerVideo,
+  ResponsiveVideoAspectMap,
+} from './ResponsiveBannerVideo';
+import {
   getContrastTextColor,
   getShippingLabelStyle,
   hexToRgba,
@@ -180,6 +184,9 @@ interface CategoryBannerVideoLayerProps {
   isActiveSlide: boolean;
   isViewportVisible?: boolean;
   prefersSaveData?: boolean;
+  aspectRatio?: string;
+  responsiveAspectRatios?: ResponsiveVideoAspectMap;
+  previewViewport?: 'mobile' | 'desktop';
   onVideoError: () => void;
 }
 
@@ -190,6 +197,9 @@ const CategoryBannerVideoLayer: React.FC<CategoryBannerVideoLayerProps> = ({
   isActiveSlide,
   isViewportVisible = true,
   prefersSaveData = false,
+  aspectRatio,
+  responsiveAspectRatios,
+  previewViewport,
   onVideoError,
 }) => {
   const [isPaused, setIsPaused] = useState(false);
@@ -230,19 +240,6 @@ const CategoryBannerVideoLayer: React.FC<CategoryBannerVideoLayerProps> = ({
     setIsAutoplayBlocked(false);
     setSaveDataUnlocked(false);
   }, [parsedVideo?.src, parsedVideo?.type]);
-
-  useEffect(() => {
-    const el = videoRef.current;
-    if (el && parsedVideo?.type === 'video' && !deferredForSaveData) {
-      el.defaultMuted = isMuted;
-      el.muted = isMuted;
-      if (isMuted) {
-        el.setAttribute('muted', '');
-      }
-      el.setAttribute('autoplay', '');
-      el.load();
-    }
-  }, [parsedVideo?.src, parsedVideo?.type, isMuted, deferredForSaveData]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -350,16 +347,19 @@ const CategoryBannerVideoLayer: React.FC<CategoryBannerVideoLayerProps> = ({
 
   return (
     <>
-      <div className="absolute inset-0 overflow-hidden bg-slate-950 pointer-events-none select-none">
-        <video
-          key={parsedVideo.src}
-          ref={videoRef}
-          src={parsedVideo.src}
+      <div className="absolute inset-0 w-full h-full overflow-hidden bg-slate-950 pointer-events-none select-none">
+        <ResponsiveBannerVideo
+          src={(videoUrl || '').trim() || parsedVideo.src}
           poster={posterUrl || undefined}
+          title={title}
+          aspectRatio={aspectRatio}
+          responsiveAspectRatios={responsiveAspectRatios}
+          previewViewport={previewViewport}
+          fillContainer
+          videoRef={videoRef}
           autoPlay={shouldPlayNow}
           muted={isMuted}
           loop
-          playsInline
           preload={shouldPlayNow ? 'metadata' : 'none'}
           onLoadedData={() => {
             if (shouldPlayRef.current && !isPaused) {
@@ -381,7 +381,6 @@ const CategoryBannerVideoLayer: React.FC<CategoryBannerVideoLayerProps> = ({
             }
           }}
           onError={onVideoError}
-          className="w-full h-full object-cover object-center"
         />
       </div>
       {isAutoplayBlocked && isPaused && (
@@ -858,6 +857,12 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
               style={pirateTextureStyle}
             />
           )}
+          {pirateTextureStyle && !marbleBevelStyle && !isTransparentRow && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-b from-white/15 via-transparent to-slate-950/10"
+            />
+          )}
           {marbleBevelStyle && (
             <div
               aria-hidden="true"
@@ -1075,10 +1080,30 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
       {hasVisibleHero && (
         <div className="max-w-7xl mx-auto px-3 sm:px-4 pt-3">
           <div
-            onMouseEnter={() => setIsHeroPaused(true)}
-            onMouseLeave={() => setIsHeroPaused(false)}
-            onFocus={() => setIsHeroPaused(true)}
-            onBlur={() => setIsHeroPaused(false)}
+            onPointerEnter={(e) => {
+              if (e.pointerType === 'mouse') {
+                setIsHeroPaused(true);
+              }
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === 'mouse') {
+                setIsHeroPaused(false);
+              }
+            }}
+            onFocus={(e) => {
+              try {
+                if (e.target instanceof HTMLElement && e.target.matches(':focus-visible')) {
+                  setIsHeroPaused(true);
+                }
+              } catch {
+                // Ignore unsupported selector
+              }
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setIsHeroPaused(false);
+              }
+            }}
             onKeyDown={(e) => {
               if (!hasMultipleHeroSlides) return;
               if (e.key === 'ArrowLeft') {
@@ -1177,10 +1202,10 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                     style={heroSlideInlineStyle}
                     className={`relative w-full shrink-0 ${
                       previewViewport === 'mobile'
-                        ? 'min-h-[156px]'
+                        ? 'aspect-[16/9] min-h-[156px]'
                         : previewViewport === 'desktop'
-                          ? 'min-h-[232px]'
-                          : 'min-h-[156px] sm:min-h-[204px] lg:min-h-[232px]'
+                          ? 'aspect-[4/1] min-h-[232px]'
+                          : 'aspect-[16/9] sm:aspect-[8/3] lg:aspect-[4/1] min-h-[156px] sm:min-h-[204px] lg:min-h-[232px]'
                     } flex items-center overflow-hidden ${
                       hasCustomHeroSlideBg ? '' : 'bg-[var(--cat-banner-bg)]'
                     }`}
@@ -1195,6 +1220,12 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                             isActiveSlide={idx === currentHeroIdx}
                             isViewportVisible={isInViewport}
                             prefersSaveData={prefersSaveData}
+                            previewViewport={previewViewport}
+                            responsiveAspectRatios={{
+                              mobile: '16/9',
+                              tablet: '8/3',
+                              desktop: '4/1',
+                            }}
                             onVideoError={() => markVideoFailed(slideKey, slide.videoUrl)}
                           />
                         ) : (
@@ -1495,10 +1526,30 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
           } mb-1.5`}
         >
           <div
-            onMouseEnter={() => setIsFloatingPaused(true)}
-            onMouseLeave={() => setIsFloatingPaused(false)}
-            onFocus={() => setIsFloatingPaused(true)}
-            onBlur={() => setIsFloatingPaused(false)}
+            onPointerEnter={(e) => {
+              if (e.pointerType === 'mouse') {
+                setIsFloatingPaused(true);
+              }
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === 'mouse') {
+                setIsFloatingPaused(false);
+              }
+            }}
+            onFocus={(e) => {
+              try {
+                if (e.target instanceof HTMLElement && e.target.matches(':focus-visible')) {
+                  setIsFloatingPaused(true);
+                }
+              } catch {
+                // Ignore unsupported selector
+              }
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setIsFloatingPaused(false);
+              }
+            }}
             onKeyDown={(e) => {
               if (!hasMultipleFloatingSlides) return;
               if (e.key === 'ArrowLeft') {

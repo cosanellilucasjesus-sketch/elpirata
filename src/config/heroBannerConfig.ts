@@ -400,93 +400,111 @@ export const DEFAULT_HERO_BANNER_SETTINGS: HeroBannerSettings = {
 
 export const HERO_BANNER_STORAGE_KEY = 'pirata_hero_banner_settings';
 
+export const normalizeHeroBannerSettings = (
+  raw: unknown
+): HeroBannerSettings => {
+  if (!raw || typeof raw !== 'object') {
+    return DEFAULT_HERO_BANNER_SETTINGS;
+  }
+  const parsed = raw as Partial<HeroBannerSettings> & {
+    slides?: HeroSlideConfig[];
+    countdown?: Partial<HeroPromoCountdownConfig>;
+  };
+
+  if (!Array.isArray(parsed.slides) || parsed.slides.length === 0) {
+    return DEFAULT_HERO_BANNER_SETTINGS;
+  }
+
+  const legacyDefaultTitles = [
+    'Oferta Relámpago de Importación · Termina en',
+    'Oferta Relámpago · Termina en',
+  ];
+  const rawTitle =
+    typeof parsed.countdown?.title === 'string'
+      ? parsed.countdown.title.trim()
+      : '';
+  const savedCountdown =
+    parsed.countdown && typeof parsed.countdown === 'object'
+      ? {
+          enabled:
+            typeof parsed.countdown.enabled === 'boolean'
+              ? parsed.countdown.enabled
+              : DEFAULT_HERO_COUNTDOWN.enabled,
+          title:
+            rawTitle && !legacyDefaultTitles.includes(rawTitle)
+              ? parsed.countdown.title!
+              : DEFAULT_HERO_COUNTDOWN.title,
+          expiresAt:
+            typeof parsed.countdown.expiresAt === 'string' &&
+            parsed.countdown.expiresAt.trim()
+              ? parsed.countdown.expiresAt
+              : DEFAULT_HERO_COUNTDOWN.expiresAt,
+          timerColor: normalizeFlashTimerColor(parsed.countdown.timerColor),
+          timerOpacity:
+            typeof parsed.countdown.timerOpacity === 'number' &&
+            Number.isFinite(parsed.countdown.timerOpacity)
+              ? Math.max(0, Math.min(100, Math.round(parsed.countdown.timerOpacity)))
+              : undefined,
+          bgColor: sanitizeHexColor(parsed.countdown.bgColor),
+          bgColorEnd: sanitizeHexColor(parsed.countdown.bgColorEnd),
+        }
+      : DEFAULT_HERO_COUNTDOWN;
+
+  const normalizedSlides: HeroSlideConfig[] = parsed.slides.map(
+    (s: HeroSlideConfig) => ({
+      ...s,
+      mobileImage:
+        typeof s.mobileImage === 'string' && s.mobileImage.trim()
+          ? s.mobileImage.trim()
+          : undefined,
+      designStyle: normalizeHeroDesignStyle(s.designStyle),
+      timerColor: normalizeFlashTimerColor(s.timerColor),
+      timerOpacity:
+        typeof s.timerOpacity === 'number' && Number.isFinite(s.timerOpacity)
+          ? Math.max(0, Math.min(100, Math.round(s.timerOpacity)))
+          : undefined,
+      bgColor: sanitizeHexColor(s.bgColor),
+      bgColorEnd: sanitizeHexColor(s.bgColorEnd),
+      badgeColor: sanitizeHexColor(s.badgeColor),
+      titleColor: sanitizeHexColor(s.titleColor),
+      subtitleColor: sanitizeHexColor(s.subtitleColor),
+      extraColor: sanitizeHexColor(s.extraColor),
+      bgOpacity:
+        typeof s.bgOpacity === 'number' && Number.isFinite(s.bgOpacity)
+          ? Math.max(0, Math.min(1, Number(s.bgOpacity.toFixed(2))))
+          : undefined,
+      customColorsEnabled:
+        typeof s.customColorsEnabled === 'boolean'
+          ? s.customColorsEnabled
+          : s.bgGradient !== HERO_NO_BACKGROUND_VALUE,
+    })
+  );
+
+  const rawAutoplay = parsed.autoplaySeconds as unknown;
+  const parsedAutoplay =
+    typeof rawAutoplay === 'number'
+      ? rawAutoplay
+      : typeof rawAutoplay === 'string' && rawAutoplay.trim() !== ''
+        ? Number(rawAutoplay)
+        : NaN;
+
+  return {
+    autoplaySeconds:
+      Number.isFinite(parsedAutoplay) && parsedAutoplay >= 0
+        ? Math.min(60, parsedAutoplay)
+        : HERO_AUTOPLAY_SECONDS,
+    slides: normalizedSlides,
+    countdown: savedCountdown,
+    style: normalizeHeroStyleConfig(parsed.style),
+  };
+};
+
 export const loadHeroBannerSettings = (): HeroBannerSettings => {
   if (typeof window === 'undefined') return DEFAULT_HERO_BANNER_SETTINGS;
   try {
     const raw = localStorage.getItem(HERO_BANNER_STORAGE_KEY);
     if (!raw) return DEFAULT_HERO_BANNER_SETTINGS;
-    const parsed = JSON.parse(raw);
-    if (
-      parsed &&
-      typeof parsed === 'object' &&
-      Array.isArray(parsed.slides) &&
-      parsed.slides.length > 0
-    ) {
-      const legacyDefaultTitles = [
-        'Oferta Relámpago de Importación · Termina en',
-        'Oferta Relámpago · Termina en',
-      ];
-      const rawTitle =
-        typeof parsed.countdown?.title === 'string'
-          ? parsed.countdown.title.trim()
-          : '';
-      const savedCountdown =
-        parsed.countdown && typeof parsed.countdown === 'object'
-          ? {
-              enabled:
-                typeof parsed.countdown.enabled === 'boolean'
-                  ? parsed.countdown.enabled
-                  : DEFAULT_HERO_COUNTDOWN.enabled,
-              title:
-                rawTitle && !legacyDefaultTitles.includes(rawTitle)
-                  ? parsed.countdown.title
-                  : DEFAULT_HERO_COUNTDOWN.title,
-              expiresAt:
-                typeof parsed.countdown.expiresAt === 'string' &&
-                parsed.countdown.expiresAt.trim()
-                  ? parsed.countdown.expiresAt
-                  : DEFAULT_HERO_COUNTDOWN.expiresAt,
-              timerColor: normalizeFlashTimerColor(parsed.countdown.timerColor),
-              timerOpacity:
-                typeof parsed.countdown.timerOpacity === 'number' &&
-                Number.isFinite(parsed.countdown.timerOpacity)
-                  ? Math.max(0, Math.min(100, Math.round(parsed.countdown.timerOpacity)))
-                  : undefined,
-              bgColor: sanitizeHexColor(parsed.countdown.bgColor),
-              bgColorEnd: sanitizeHexColor(parsed.countdown.bgColorEnd),
-            }
-          : DEFAULT_HERO_COUNTDOWN;
-
-      const normalizedSlides: HeroSlideConfig[] = parsed.slides.map(
-        (s: HeroSlideConfig) => ({
-          ...s,
-          mobileImage:
-            typeof s.mobileImage === 'string' && s.mobileImage.trim()
-              ? s.mobileImage.trim()
-              : undefined,
-          designStyle: normalizeHeroDesignStyle(s.designStyle),
-          timerColor: normalizeFlashTimerColor(s.timerColor),
-          timerOpacity:
-            typeof s.timerOpacity === 'number' && Number.isFinite(s.timerOpacity)
-              ? Math.max(0, Math.min(100, Math.round(s.timerOpacity)))
-              : undefined,
-          bgColor: sanitizeHexColor(s.bgColor),
-          bgColorEnd: sanitizeHexColor(s.bgColorEnd),
-          badgeColor: sanitizeHexColor(s.badgeColor),
-          titleColor: sanitizeHexColor(s.titleColor),
-          subtitleColor: sanitizeHexColor(s.subtitleColor),
-          extraColor: sanitizeHexColor(s.extraColor),
-          bgOpacity:
-            typeof s.bgOpacity === 'number' && Number.isFinite(s.bgOpacity)
-              ? Math.max(0, Math.min(1, Number(s.bgOpacity.toFixed(2))))
-              : undefined,
-          customColorsEnabled:
-            typeof s.customColorsEnabled === 'boolean'
-              ? s.customColorsEnabled
-              : s.bgGradient !== HERO_NO_BACKGROUND_VALUE,
-        })
-      );
-
-      return {
-        autoplaySeconds:
-          typeof parsed.autoplaySeconds === 'number' && parsed.autoplaySeconds >= 0
-            ? parsed.autoplaySeconds
-            : HERO_AUTOPLAY_SECONDS,
-        slides: normalizedSlides,
-        countdown: savedCountdown,
-        style: normalizeHeroStyleConfig(parsed.style),
-      };
-    }
+    return normalizeHeroBannerSettings(JSON.parse(raw));
   } catch {
     // Fallback to code defaults
   }

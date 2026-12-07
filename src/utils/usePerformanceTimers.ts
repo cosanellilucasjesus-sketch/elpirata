@@ -205,7 +205,7 @@ export function useCarouselRuntimeGuards(
           setIsInViewport(entry.isIntersecting);
         }
       },
-      { threshold: 0.1 }
+      { threshold: 0.01 }
     );
 
     observer.observe(el);
@@ -213,7 +213,7 @@ export function useCarouselRuntimeGuards(
   }, [containerRef]);
 
   return {
-    canAutoplay: !isDocumentHidden && isInViewport && !prefersReducedMotion,
+    canAutoplay: !isDocumentHidden && isInViewport,
     isInViewport: !isDocumentHidden && isInViewport,
     isDocumentHidden,
     prefersReducedMotion,
@@ -247,6 +247,7 @@ export function useGpuSwipeTrack({
   const dragStartXRef = useRef<number | null>(null);
   const dragStartYRef = useRef<number | null>(null);
   const gestureAxisRef = useRef<'x' | 'y' | null>(null);
+  const didNotifyInteractionRef = useRef(false);
   const pendingOffsetRef = useRef(0);
   const rafIdRef = useRef<number | null>(null);
   const suppressNextClickRef = useRef(false);
@@ -276,28 +277,26 @@ export function useGpuSwipeTrack({
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
       if (slideCount <= 1) return;
-      if (e.pointerType === 'mouse') {
-        if (e.button !== 0) return;
-        const targetEl = e.target as HTMLElement | null;
-        if (
-          targetEl?.closest(
-            'button, a, input, select, textarea, label, [role="button"], [role="tab"]'
-          )
-        ) {
-          return;
-        }
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (
+        targetEl?.closest(
+          'button, a, input, select, textarea, label, [role="button"], [role="tab"]'
+        )
+      ) {
+        return;
       }
 
-      onInteractionStart?.();
       activePointerIdRef.current = e.pointerId;
       activePointerTypeRef.current = e.pointerType || 'touch';
       dragStartXRef.current = e.clientX;
       dragStartYRef.current = e.clientY;
       gestureAxisRef.current = null;
+      didNotifyInteractionRef.current = false;
       pendingOffsetRef.current = 0;
       suppressNextClickRef.current = false;
     },
-    [slideCount, onInteractionStart]
+    [slideCount]
   );
 
   const handlePointerMove = useCallback(
@@ -317,14 +316,17 @@ export function useGpuSwipeTrack({
       if (gestureAxisRef.current === null) {
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
         gestureAxisRef.current = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
-        if (
-          gestureAxisRef.current === 'x' &&
-          activePointerTypeRef.current === 'mouse'
-        ) {
-          try {
-            e.currentTarget.setPointerCapture(e.pointerId);
-          } catch {
-            // Ignore if element is detached
+        if (gestureAxisRef.current === 'x') {
+          if (!didNotifyInteractionRef.current) {
+            didNotifyInteractionRef.current = true;
+            onInteractionStart?.();
+          }
+          if (activePointerTypeRef.current === 'mouse') {
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore if element is detached
+            }
           }
         }
       }
@@ -337,7 +339,7 @@ export function useGpuSwipeTrack({
         scheduleOffsetUpdate(dx);
       }
     },
-    [slideCount, scheduleOffsetUpdate]
+    [slideCount, scheduleOffsetUpdate, onInteractionStart]
   );
 
   const finishPointer = useCallback(
@@ -359,11 +361,13 @@ export function useGpuSwipeTrack({
 
       const finalDx = pendingOffsetRef.current;
       const wasHorizontal = gestureAxisRef.current === 'x';
+      const shouldNotifyEnd = didNotifyInteractionRef.current;
 
       activePointerIdRef.current = null;
       dragStartXRef.current = null;
       dragStartYRef.current = null;
       gestureAxisRef.current = null;
+      didNotifyInteractionRef.current = false;
       pendingOffsetRef.current = 0;
       setIsDragging(false);
       setDragOffsetPx(0);
@@ -384,7 +388,9 @@ export function useGpuSwipeTrack({
         }, 60);
       }
 
-      onInteractionEnd?.();
+      if (shouldNotifyEnd) {
+        onInteractionEnd?.();
+      }
     },
     [slideCount, currentIndex, onChangeIndex, onInteractionEnd]
   );

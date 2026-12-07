@@ -9,7 +9,8 @@ export type ImageCompressionProfileId =
   | 'hero-desktop'
   | 'hero-mobile'
   | 'banner'
-  | 'thumbnail';
+  | 'thumbnail'
+  | 'card-bg-hd';
 
 export interface ImageCompressionOptions {
   maxDimension?: number;
@@ -111,6 +112,13 @@ export const IMAGE_COMPRESSION_PROFILES: Record<
     targetMaxBytes: 36 * 1024,
     initialQuality: 0.78,
     minQuality: 0.52,
+  },
+  'card-bg-hd': {
+    label: 'Fondo HD de tarjeta (1600 px · WebP alta definición)',
+    maxDimension: 1600,
+    targetMaxBytes: 205 * 1024,
+    initialQuality: 0.9,
+    minQuality: 0.64,
   },
 };
 

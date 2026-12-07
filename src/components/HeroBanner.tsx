@@ -28,6 +28,10 @@ import { CountdownTimer } from './CountdownTimer';
 import { OptimizedImage } from './OptimizedImage';
 import { parseVideoSource } from './PromoBannerGrid';
 import {
+  ResponsiveBannerVideo,
+  ResponsiveVideoAspectMap,
+} from './ResponsiveBannerVideo';
+import {
   useCarouselRuntimeGuards,
   useGpuSwipeTrack,
   useSharedNowMs,
@@ -110,36 +114,14 @@ function getWidthWrapperClass(
   }
 }
 
-function getSizeMinHeightClass(
-  sizePreset: HeroSizePreset,
-  previewViewport?: 'mobile' | 'desktop'
-): string {
-  const map: Record<HeroSizePreset, { mobile: string; desktop: string; responsive: string }> = {
-    compact: {
-      mobile: 'min-h-[132px]',
-      desktop: 'min-h-[184px]',
-      responsive: 'min-h-[132px] sm:min-h-[164px] lg:min-h-[184px]',
-    },
-    standard: {
-      mobile: 'min-h-[156px]',
-      desktop: 'min-h-[232px]',
-      responsive: 'min-h-[156px] sm:min-h-[204px] lg:min-h-[232px]',
-    },
-    expanded: {
-      mobile: 'min-h-[210px]',
-      desktop: 'min-h-[300px]',
-      responsive: 'min-h-[210px] sm:min-h-[268px] lg:min-h-[300px]',
-    },
-    cinematic: {
-      mobile: 'min-h-[260px]',
-      desktop: 'min-h-[380px]',
-      responsive: 'min-h-[260px] sm:min-h-[336px] lg:min-h-[380px]',
-    },
+function getHeroSizeAspectConfig(): {
+  aspectClass: string;
+  responsiveAspectRatios: ResponsiveVideoAspectMap;
+} {
+  return {
+    aspectClass: 'aspect-video',
+    responsiveAspectRatios: { mobile: '16/9', tablet: '16/9', desktop: '16/9' },
   };
-  const entry = map[sizePreset] || map.standard;
-  if (previewViewport === 'mobile') return entry.mobile;
-  if (previewViewport === 'desktop') return entry.desktop;
-  return entry.responsive;
 }
 
 function getTitleSizeClass(
@@ -345,6 +327,9 @@ interface HeroBannerVideoLayerProps {
   isActiveSlide: boolean;
   isViewportVisible?: boolean;
   prefersSaveData?: boolean;
+  aspectRatio?: string;
+  responsiveAspectRatios?: ResponsiveVideoAspectMap;
+  previewViewport?: 'mobile' | 'desktop';
   onVideoError: () => void;
   muteButtonPositionClass?: string;
 }
@@ -356,6 +341,9 @@ const HeroBannerVideoLayer: React.FC<HeroBannerVideoLayerProps> = ({
   isActiveSlide,
   isViewportVisible = true,
   prefersSaveData = false,
+  aspectRatio,
+  responsiveAspectRatios,
+  previewViewport,
   onVideoError,
   muteButtonPositionClass = 'bottom-2.5 right-2.5 sm:right-4',
 }) => {
@@ -397,19 +385,6 @@ const HeroBannerVideoLayer: React.FC<HeroBannerVideoLayerProps> = ({
     setIsAutoplayBlocked(false);
     setSaveDataUnlocked(false);
   }, [parsedVideo?.src, parsedVideo?.type]);
-
-  useEffect(() => {
-    const el = videoRef.current;
-    if (el && parsedVideo?.type === 'video' && !deferredForSaveData) {
-      el.defaultMuted = isMuted;
-      el.muted = isMuted;
-      if (isMuted) {
-        el.setAttribute('muted', '');
-      }
-      el.setAttribute('autoplay', '');
-      el.load();
-    }
-  }, [parsedVideo?.src, parsedVideo?.type, isMuted, deferredForSaveData]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -517,16 +492,20 @@ const HeroBannerVideoLayer: React.FC<HeroBannerVideoLayerProps> = ({
 
   return (
     <>
-      <div className="absolute inset-0 overflow-hidden bg-slate-950 pointer-events-none select-none">
-        <video
-          key={parsedVideo.src}
-          ref={videoRef}
-          src={parsedVideo.src}
+      <div className="absolute inset-0 w-full h-full overflow-hidden bg-slate-950 pointer-events-none select-none">
+        <ResponsiveBannerVideo
+          src={(videoUrl || '').trim() || parsedVideo.src}
           poster={posterUrl || undefined}
+          title={title}
+          aspectRatio={aspectRatio || '16/9'}
+          responsiveAspectRatios={responsiveAspectRatios}
+          previewViewport={previewViewport}
+          fillContainer
+          className="w-full h-full object-cover"
+          videoRef={videoRef}
           autoPlay={shouldPlayNow}
           muted={isMuted}
           loop
-          playsInline
           preload={shouldPlayNow ? 'metadata' : 'none'}
           onLoadedData={() => {
             if (shouldPlayRef.current && !isPaused) {
@@ -548,7 +527,6 @@ const HeroBannerVideoLayer: React.FC<HeroBannerVideoLayerProps> = ({
             }
           }}
           onError={onVideoError}
-          className="w-full h-full object-cover object-center"
         />
       </div>
       {isAutoplayBlocked && isPaused && (
@@ -712,23 +690,32 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
     [slides.length]
   );
 
+  const effectiveAutoplaySeconds = useMemo(() => {
+    if (autoplaySeconds === undefined || autoplaySeconds === null) {
+      return HERO_AUTOPLAY_SECONDS;
+    }
+    const numeric = Number(autoplaySeconds);
+    if (!Number.isFinite(numeric)) return HERO_AUTOPLAY_SECONDS;
+    return Math.max(0, Math.min(60, numeric));
+  }, [autoplaySeconds]);
+
   useEffect(() => {
     if (
       slides.length <= 1 ||
       isEffectivelyPaused ||
       !canAutoplay ||
-      autoplaySeconds <= 0
+      effectiveAutoplaySeconds <= 0
     ) {
       return;
     }
 
-    const intervalMs = Math.max(1000, autoplaySeconds * 1000);
+    const intervalMs = Math.max(1000, effectiveAutoplaySeconds * 1000);
     const timer = window.setInterval(() => {
       setCurrentSlide((prev) => (prev + 1) % slides.length);
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [slides.length, isEffectivelyPaused, canAutoplay, autoplaySeconds, timerResetKey]);
+  }, [slides.length, isEffectivelyPaused, canAutoplay, effectiveAutoplaySeconds, timerResetKey]);
 
   const handleTouchInteractionStart = useCallback(() => {
     if (resumeTimerRef.current) {
@@ -817,10 +804,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
     resolvedStyle.widthMode,
     previewViewport
   );
-  const sizeMinHeightClass = getSizeMinHeightClass(
-    resolvedStyle.sizePreset,
-    previewViewport
-  );
+  const { aspectClass: heroAspectClass, responsiveAspectRatios: heroAspectRatios } =
+    getHeroSizeAspectConfig();
   const titleSizeClass = getTitleSizeClass(
     resolvedStyle.sizePreset,
     previewViewport
@@ -871,13 +856,36 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
 
       <div style={shapeClasses.outerShadowStyle}>
         <div
-          onMouseEnter={() => setIsPaused(true)}
-          onMouseLeave={() => setIsPaused(false)}
-          onFocus={() => setIsPaused(true)}
-          onBlur={() => setIsPaused(false)}
+          onPointerEnter={(e) => {
+            if (e.pointerType === 'mouse') {
+              setIsPaused(true);
+            }
+          }}
+          onPointerLeave={(e) => {
+            if (e.pointerType === 'mouse') {
+              setIsPaused(false);
+            }
+          }}
+          onFocus={(e) => {
+            try {
+              if (e.target instanceof HTMLElement && e.target.matches(':focus-visible')) {
+                setIsPaused(true);
+              }
+            } catch {
+              // Ignore unsupported selector
+            }
+          }}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setIsPaused(false);
+            }
+          }}
           onKeyDown={handleCarouselKeyDown}
-          style={shapeClasses.containerClipStyle}
-          className={`group/hero relative w-full ${shapeClasses.containerRadiusClass} ${shapeClasses.borderClass} ring-1 ring-inset ring-white/25 dark:ring-white/12 overflow-hidden transition-all duration-300 ${
+          style={{
+            ...shapeClasses.containerClipStyle,
+            aspectRatio: '16 / 9',
+          }}
+          className={`group/hero relative w-full ${heroAspectClass} ${shapeClasses.containerRadiusClass} ${shapeClasses.borderClass} ring-1 ring-inset ring-white/25 dark:ring-white/12 overflow-hidden transition-all duration-300 ${
             isActiveNoBg
               ? 'bg-white/82 dark:bg-slate-950/78 backdrop-blur-xl'
               : activeColors.hasCustomBg || activeSlideBgOpacity < 1 || isActiveCleanImage
@@ -898,11 +906,11 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
           )}
 
           {/* Pista GPU 60fps */}
-          <div className="relative overflow-hidden">
+          <div className="relative w-full h-full overflow-hidden">
             <div
               {...touchHandlers}
               style={{ transform: trackTransform }}
-              className={`flex gpu-carousel-track touch-pan-y ${
+              className={`flex w-full h-full gpu-carousel-track touch-pan-y ${
                 hasMultipleSlides
                   ? isDragging
                     ? 'cursor-grabbing select-none'
@@ -1186,7 +1194,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                               background: `linear-gradient(135deg, ${toColorWithOpacity(colors.from, slideBgOpacity ?? 1)} 0%, ${toColorWithOpacity(colors.to, slideBgOpacity ?? 1)} 100%)`,
                             }
                       }
-                      className={`relative w-full shrink-0 ${sizeMinHeightClass} grid ${
+                      className={`relative w-full h-full shrink-0 grid ${
                         isMobilePreview
                           ? 'grid-cols-1'
                           : isDesktopPreview
@@ -1231,12 +1239,10 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                       <div
                         className={`relative ${
                           isMobilePreview
-                            ? isCategorySized
-                              ? 'order-1 h-24'
-                              : 'order-1 h-40'
+                            ? 'order-1 h-24'
                             : isDesktopPreview
-                              ? 'col-span-5 order-2 min-h-full'
-                              : `${isCategorySized ? 'h-24' : 'h-40'} order-1 sm:order-2 sm:h-auto sm:min-h-full sm:col-span-5`
+                              ? 'col-span-5 order-2 h-full min-h-full'
+                              : 'order-1 h-24 sm:order-2 sm:h-full sm:min-h-full sm:col-span-5'
                         } overflow-hidden ${
                           slide.isBrandArt
                             ? 'bg-white'
@@ -1252,6 +1258,9 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                               isActiveSlide={isCurrent}
                               isViewportVisible={isInViewport}
                               prefersSaveData={prefersSaveData}
+                              previewViewport={previewViewport}
+                              aspectRatio="16/9"
+                              responsiveAspectRatios={heroAspectRatios}
                               onVideoError={() =>
                                 setFailedVideoUrls((prev) => ({
                                   ...prev,
@@ -1310,7 +1319,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                               backgroundImage: `radial-gradient(at 14% 20%, ${toColorWithOpacity(colors.via, slideBgOpacity ?? 1)} 0%, transparent 56%), radial-gradient(at 88% 18%, ${toColorWithOpacity(colors.to, slideBgOpacity ?? 1)} 0%, transparent 52%), radial-gradient(at 72% 88%, ${toColorWithOpacity(colors.from, slideBgOpacity ?? 1)} 0%, transparent 55%)`,
                             }
                       }
-                      className={`relative w-full shrink-0 ${sizeMinHeightClass} flex items-center overflow-hidden ${
+                      className={`relative w-full h-full shrink-0 flex items-center overflow-hidden ${
                         isNoBg
                           ? 'bg-gradient-to-br from-slate-50 via-white to-sky-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-900 dark:text-slate-100'
                           : 'text-white'
@@ -1366,14 +1375,13 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                             }`}
                           >
                             <div
+                              style={{ aspectRatio: '16 / 9' }}
                               className={`relative w-full ${
                                 isMobilePreview
-                                  ? isCategorySized
-                                    ? 'max-w-full h-24'
-                                    : 'max-w-full h-36'
+                                  ? 'max-w-full'
                                   : isCategorySized
-                                    ? 'max-w-[290px] aspect-[16/9] max-h-[164px]'
-                                    : 'max-w-[360px] aspect-[16/10] sm:aspect-[4/3]'
+                                    ? 'max-w-[320px]'
+                                    : 'max-w-[400px]'
                               } rounded-2xl overflow-hidden backdrop-blur-md shadow-[0_18px_36px_-12px_rgba(15,23,42,0.45),inset_0_1px_0_rgba(255,255,255,0.36)] border ${
                                 isNoBg
                                   ? 'border-white/80 dark:border-white/15 bg-white/75 dark:bg-slate-900/70'
@@ -1388,6 +1396,9 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                                   isActiveSlide={isCurrent}
                                   isViewportVisible={isInViewport}
                                   prefersSaveData={prefersSaveData}
+                                  previewViewport={previewViewport}
+                                  aspectRatio="16/9"
+                                  responsiveAspectRatios={heroAspectRatios}
                                   muteButtonPositionClass="bottom-2 right-2"
                                   onVideoError={() =>
                                     setFailedVideoUrls((prev) => ({
@@ -1447,15 +1458,16 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                     aria-hidden={!isCurrent}
                     style={
                       isNoBg
-                        ? undefined
+                        ? { aspectRatio: '16 / 9' }
                         : {
+                            aspectRatio: '16 / 9',
                             backgroundColor:
                               isCleanImage && !colors.hasCustomBg
                                 ? 'transparent'
                                 : toColorWithOpacity(colors.from, slideBgOpacity ?? 1),
                           }
                     }
-                    className={`relative w-full shrink-0 ${sizeMinHeightClass} flex ${
+                    className={`relative w-full h-full shrink-0 ${heroAspectClass} flex ${
                       isBottomVignette ? 'items-end' : 'items-center'
                     } overflow-hidden ${
                       isNoBg
@@ -1476,6 +1488,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                             isActiveSlide={isCurrent}
                             isViewportVisible={isInViewport}
                             prefersSaveData={prefersSaveData}
+                            previewViewport={previewViewport}
+                            responsiveAspectRatios={heroAspectRatios}
                             onVideoError={() =>
                               setFailedVideoUrls((prev) => ({
                                 ...prev,
@@ -1783,7 +1797,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                   {slides.map((slide, idx) => {
                     const isActive = currentSlide === idx;
                     const showAnimatedProgress =
-                      isActive && !prefersReducedMotion && autoplaySeconds > 0;
+                      isActive && !prefersReducedMotion && effectiveAutoplaySeconds > 0;
                     return (
                       <button
                         key={slide.id || idx}
@@ -1808,7 +1822,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                             <span
                               key={`hero-dot-${currentSlide}-${timerResetKey}`}
                               style={{
-                                animationDuration: `${Math.max(1, autoplaySeconds)}s`,
+                                animationDuration: `${Math.max(1, effectiveAutoplaySeconds)}s`,
                                 animationPlayState:
                                   isEffectivelyPaused || !canAutoplay ? 'paused' : 'running',
                               }}

@@ -51,6 +51,33 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isValidCardBackground(bg) {
+      return bg is map &&
+        bg.keys().hasAll(['mode']) &&
+        bg.keys().hasOnly([
+          'mode', 'textureId', 'visualStyleId', 'palettePresetId',
+          'cardBgColor', 'cardBgColorEnd', 'cardBorderColor', 'customImageUrl',
+          'customDesignName', 'resolutionLabel', 'opacity', 'scrimStrength',
+          'fit', 'imageSurface', 'tone', 'detectedTone'
+        ]) &&
+        bg.mode in ['default', 'glass', 'clean', 'texture', 'custom'] &&
+        (!('textureId' in bg) || isValidString(bg.textureId, 0, 64)) &&
+        (!('visualStyleId' in bg) || isValidString(bg.visualStyleId, 0, 64)) &&
+        (!('palettePresetId' in bg) || isValidString(bg.palettePresetId, 0, 64)) &&
+        (!('cardBgColor' in bg) || isValidString(bg.cardBgColor, 0, 32)) &&
+        (!('cardBgColorEnd' in bg) || isValidString(bg.cardBgColorEnd, 0, 32)) &&
+        (!('cardBorderColor' in bg) || isValidString(bg.cardBorderColor, 0, 32)) &&
+        (!('customImageUrl' in bg) || isValidString(bg.customImageUrl, 0, 300000)) &&
+        (!('customDesignName' in bg) || isValidString(bg.customDesignName, 0, 120)) &&
+        (!('resolutionLabel' in bg) || isValidString(bg.resolutionLabel, 0, 40)) &&
+        (!('opacity' in bg) || (bg.opacity is number && bg.opacity >= 20 && bg.opacity <= 100)) &&
+        (!('scrimStrength' in bg) || (bg.scrimStrength is number && bg.scrimStrength >= 0 && bg.scrimStrength <= 85)) &&
+        (!('fit' in bg) || bg.fit in ['cover', 'contain', 'tile']) &&
+        (!('imageSurface' in bg) || bg.imageSurface in ['frosted', 'solid', 'transparent']) &&
+        (!('tone' in bg) || bg.tone in ['auto', 'light', 'dark']) &&
+        (!('detectedTone' in bg) || bg.detectedTone in ['light', 'dark']);
+    }
+
     // -------------------------------------------------------------------------
     // Entity Validation Blueprints (Anti-Update-Gap: NO existing()/diff() inside)
     // -------------------------------------------------------------------------
@@ -66,9 +93,10 @@ service cloud.firestore {
           'id', 'title', 'price', 'originalPrice', 'wholesaleNote', 'currency',
           'installments', 'image', 'additionalImages', 'videoUrl', 'category',
           'categoryLabel', 'condition', 'soldQuantity', 'rating', 'reviewCount',
-          'isFull', 'freeShipping', 'shippingEstimation', 'isBestSeller',
-          'isActive', 'variants', 'stock', 'seller', 'specs', 'description',
-          'seoMetaDescription', 'seoTags', 'createdAt', 'updatedAt'
+          'isFull', 'freeShipping', 'shippingEstimation', 'offerBadgeColor',
+          'freeShippingBadgeColor', 'isBestSeller', 'isActive', 'variants',
+          'stock', 'seller', 'specs', 'description', 'seoMetaDescription',
+          'seoTags', 'cardBackground', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.id == productId &&
@@ -98,6 +126,8 @@ service cloud.firestore {
         data.isFull is bool &&
         data.freeShipping is bool &&
         isValidString(data.shippingEstimation, 0, 200) &&
+        (!('offerBadgeColor' in data) || isValidString(data.offerBadgeColor, 0, 32)) &&
+        (!('freeShippingBadgeColor' in data) || isValidString(data.freeShippingBadgeColor, 0, 32)) &&
         (!('isBestSeller' in data) || data.isBestSeller is bool) &&
         data.isActive is bool &&
         (!('variants' in data) || (
@@ -122,6 +152,7 @@ service cloud.firestore {
           data.seoTags.size() <= 20 &&
           (data.seoTags.size() == 0 || isValidString(data.seoTags[0], 1, 80))
         )) &&
+        (!('cardBackground' in data) || isValidCardBackground(data.cardBackground)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -442,9 +473,10 @@ service cloud.firestore {
           'title', 'price', 'originalPrice', 'wholesaleNote', 'currency',
           'installments', 'image', 'additionalImages', 'videoUrl', 'category',
           'categoryLabel', 'condition', 'soldQuantity', 'rating', 'reviewCount',
-          'isFull', 'freeShipping', 'shippingEstimation', 'isBestSeller',
-          'isActive', 'variants', 'stock', 'seller', 'specs', 'description',
-          'seoMetaDescription', 'seoTags', 'updatedAt'
+          'isFull', 'freeShipping', 'shippingEstimation', 'offerBadgeColor',
+          'freeShippingBadgeColor', 'isBestSeller', 'isActive', 'variants',
+          'stock', 'seller', 'specs', 'description', 'seoMetaDescription',
+          'seoTags', 'cardBackground', 'updatedAt'
         ]);
       allow delete: if isValidId(productId) && isAdmin();
 

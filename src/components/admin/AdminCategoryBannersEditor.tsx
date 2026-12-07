@@ -72,7 +72,7 @@ import {
 } from '../../utils/categoryCatalog';
 import { compressCategoryImageFileDetailed } from '../../utils/categoryBannerImages';
 import { formatFileBytes } from '../../utils/imageValidation';
-import { isSupportedVideoFile } from '../../utils/video';
+import { isLikelyBannerVideoUrl, isSupportedVideoFile } from '../../utils/video';
 import { uploadVideoWithSmartFallback } from '../../services/mediaStorage';
 import {
   VisualCategoriesSectionStyle,
@@ -80,6 +80,7 @@ import {
   parseVideoSource,
   sanitizeVisualCategoriesSectionStyle,
 } from '../PromoBannerGrid';
+import { ResponsiveBannerVideo } from '../ResponsiveBannerVideo';
 import {
   CategoryDetailHeader,
   renderSubcategoryIcon,
@@ -133,30 +134,14 @@ const PREVIEW_INITIAL_FILTERS: FilterState = {
   sortBy: 'relevance',
 };
 
-const isLikelyVideoUrl = (url: string): boolean => {
-  const clean = url.trim().toLowerCase();
-  if (!clean) return false;
-  if (clean.startsWith('data:video/') || clean.startsWith('blob:')) return true;
-  if (/\.(mp4|webm|ogg|mov|m4v)(\?|#|$)/i.test(clean)) return true;
-  if (
-    clean.includes('youtube.com/watch') ||
-    clean.includes('youtube.com/shorts') ||
-    clean.includes('youtube.com/embed') ||
-    clean.includes('youtube.com/live') ||
-    clean.includes('youtu.be/') ||
-    clean.includes('vimeo.com/')
-  ) {
-    return true;
-  }
-  return false;
-};
+const isLikelyVideoUrl = (url: string): boolean => isLikelyBannerVideoUrl(url);
 
 const CategorySlideVideoThumb: React.FC<{
   videoUrl?: string;
   posterUrl?: string;
   alt: string;
 }> = ({ videoUrl, posterUrl, alt }) => {
-  const thumbRef = useRef<HTMLVideoElement>(null);
+  const thumbRef = useRef<HTMLVideoElement | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const parsed = useMemo(() => parseVideoSource(videoUrl), [videoUrl]);
   const ytId = useMemo(() => extractYouTubeId(videoUrl), [videoUrl]);
@@ -164,29 +149,20 @@ const CategorySlideVideoThumb: React.FC<{
   const videoSrc = parsed?.type === 'video' ? parsed.src : '';
   const hasError = Boolean(videoSrc && failedSrc === videoSrc);
 
-  useEffect(() => {
-    const el = thumbRef.current;
-    if (!el || !videoSrc || hasError) return;
-    el.defaultMuted = true;
-    el.muted = true;
-    el.setAttribute('muted', '');
-    el.setAttribute('autoplay', '');
-    el.load();
-    void el.play().catch(() => {});
-  }, [videoSrc, hasError]);
-
   if (parsed?.type === 'video' && !hasError) {
     return (
       <>
-        <video
-          key={videoSrc}
-          ref={thumbRef}
-          src={videoSrc}
+        <ResponsiveBannerVideo
+          src={(videoUrl || '').trim() || videoSrc}
           poster={posterUrl || undefined}
+          title={alt}
+          aspectRatio="3/2"
+          fillContainer
+          cloudinaryWidths={{ mobile: 320, tablet: 320, desktop: 320 }}
+          videoRef={thumbRef}
           autoPlay
           muted
           loop
-          playsInline
           preload="auto"
           onCanPlay={() => {
             const el = thumbRef.current;
@@ -198,7 +174,6 @@ const CategorySlideVideoThumb: React.FC<{
             }
           }}
           onError={() => setFailedSrc(videoSrc)}
-          className="w-full h-full object-cover"
         />
         <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-slate-950/80 text-sky-300 text-[9px] font-bold">
           <Play className="w-2.5 h-2.5 fill-current" />
@@ -2680,7 +2655,7 @@ export const AdminCategoryBannersEditor: React.FC<
                       type="text"
                       value={heroUrlInput}
                       onChange={(e) => setHeroUrlInput(e.target.value)}
-                      placeholder="Pegar URL de imagen o video (MP4, YouTube, Vimeo)..."
+                      placeholder="Pegar URL de imagen o video (Cloudinary, MP4, YouTube, Vimeo)..."
                       className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
                     />
                   </div>
@@ -3365,7 +3340,7 @@ export const AdminCategoryBannersEditor: React.FC<
                       type="text"
                       value={floatingUrlInput}
                       onChange={(e) => setFloatingUrlInput(e.target.value)}
-                      placeholder="Pegar URL de imagen o video (MP4, YouTube, Vimeo)..."
+                      placeholder="Pegar URL de imagen o video (Cloudinary, MP4, YouTube, Vimeo)..."
                       className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
                     />
                   </div>

@@ -12,6 +12,35 @@ export interface UploadedImage {
   uploadedAt: string;
 }
 
+export type ProductCardBackgroundMode =
+  | 'default'
+  | 'glass'
+  | 'clean'
+  | 'texture'
+  | 'custom';
+export type ProductCardBackgroundFit = 'cover' | 'contain' | 'tile';
+export type ProductCardBackgroundTone = 'auto' | 'light' | 'dark';
+export type ProductCardImageSurface = 'frosted' | 'solid' | 'transparent';
+
+export interface ProductCardBackgroundConfig {
+  mode: ProductCardBackgroundMode;
+  textureId?: string;
+  visualStyleId?: string;
+  palettePresetId?: string;
+  cardBgColor?: string;
+  cardBgColorEnd?: string;
+  cardBorderColor?: string;
+  customImageUrl?: string;
+  customDesignName?: string;
+  resolutionLabel?: string;
+  opacity?: number;
+  scrimStrength?: number;
+  fit?: ProductCardBackgroundFit;
+  imageSurface?: ProductCardImageSurface;
+  tone?: ProductCardBackgroundTone;
+  detectedTone?: 'light' | 'dark';
+}
+
 export interface Product {
   id: string;
   title: string;
@@ -38,6 +67,7 @@ export interface Product {
   shippingEstimation: string;
   offerBadgeColor?: string;
   freeShippingBadgeColor?: string;
+  cardBackground?: ProductCardBackgroundConfig;
   isBestSeller?: boolean;
   isActive?: boolean;
   variants?: string[];

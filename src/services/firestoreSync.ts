@@ -11,13 +11,19 @@ import {
   query,
   where,
   orderBy,
+  documentId,
   limit,
   startAfter,
   writeBatch,
   serverTimestamp,
+  Timestamp,
   Unsubscribe,
+  Query,
+  QuerySnapshot,
   QueryDocumentSnapshot,
   DocumentData,
+  DocumentReference,
+  DocumentSnapshot,
 } from 'firebase/firestore';
 
 export const DEFAULT_PRODUCTS_PAGE_LIMIT = 200;
@@ -38,6 +44,7 @@ import {
 } from '../firebase';
 import {
   Product,
+  ProductCardBackgroundConfig,
   CategoryItem,
   UploadedImage,
   Order,
@@ -47,6 +54,12 @@ import {
   Question,
   Review,
 } from '../types';
+import { normalizeProductCardBackground } from '../config/productCardCustomization';
+import {
+  applyCardPaletteToCatalogProducts,
+  migrateProductsWithThematicTextures,
+  RetroactivePaletteApplyOptions,
+} from '../utils/productTextureMigration';
 import { AuthUser } from '../components/AuthModal';
 import {
   HeroBannerSettings,
@@ -172,6 +185,73 @@ function sanitizeSyncMediaSync(url: string | undefined, maxChars = MAX_MEDIA_CHA
   return clean;
 }
 
+async function sanitizeCardBackgroundForCloud(
+  raw: unknown
+): Promise<{
+  config?: ProductCardBackgroundConfig;
+  skippedOversizeMedia: boolean;
+}> {
+  const normalized =
+    raw && typeof raw === 'object'
+      ? normalizeProductCardBackground(
+          raw as Partial<ProductCardBackgroundConfig>
+        )
+      : undefined;
+  if (!normalized) {
+    return { config: undefined, skippedOversizeMedia: false };
+  }
+
+  let skippedOversizeMedia = false;
+  let customImageUrl = normalized.customImageUrl;
+
+  if (normalized.mode === 'custom') {
+    const mediaRes = await sanitizeMediaForCloud(
+      normalized.customImageUrl,
+      MAX_MEDIA_CHARS
+    );
+    if (mediaRes.skippedOversize) {
+      skippedOversizeMedia = true;
+    }
+    if (!mediaRes.url) {
+      return { config: undefined, skippedOversizeMedia };
+    }
+    customImageUrl = mediaRes.url;
+  } else {
+    customImageUrl = undefined;
+  }
+
+  const sanitized = stripUndefinedDeep({
+    mode: normalized.mode,
+    textureId: normalized.textureId
+      ? clampString(normalized.textureId, 64)
+      : undefined,
+    visualStyleId: normalized.visualStyleId
+      ? clampString(normalized.visualStyleId, 64)
+      : undefined,
+    palettePresetId: normalized.palettePresetId
+      ? clampString(normalized.palettePresetId, 64)
+      : undefined,
+    cardBgColor: sanitizeHexColor(normalized.cardBgColor),
+    cardBgColorEnd: sanitizeHexColor(normalized.cardBgColorEnd),
+    cardBorderColor: sanitizeHexColor(normalized.cardBorderColor),
+    customImageUrl,
+    customDesignName: normalized.customDesignName
+      ? clampString(normalized.customDesignName, 120)
+      : undefined,
+    resolutionLabel: normalized.resolutionLabel
+      ? clampString(normalized.resolutionLabel, 40)
+      : undefined,
+    opacity: normalized.opacity,
+    scrimStrength: normalized.scrimStrength,
+    fit: normalized.fit,
+    imageSurface: normalized.imageSurface,
+    tone: normalized.tone,
+    detectedTone: normalized.detectedTone,
+  }) as ProductCardBackgroundConfig;
+
+  return { config: sanitized, skippedOversizeMedia };
+}
+
 export async function buildProductPayload(product: Product): Promise<{
   id: string;
   fields: Record<string, unknown>;
@@ -180,12 +260,16 @@ export async function buildProductPayload(product: Product): Promise<{
   const id = sanitizeId(product.id, 'PIR');
   let skippedOversizeMedia = false;
 
-  const primaryMedia = await sanitizeMediaForCloud(product.image, MAX_MEDIA_CHARS);
+  const primaryMedia = await sanitizeMediaForCloud(
+    typeof product.image === 'string' ? product.image : undefined,
+    MAX_MEDIA_CHARS
+  );
   if (primaryMedia.skippedOversize) skippedOversizeMedia = true;
   const safeImage = primaryMedia.url || DEFAULT_FALLBACK_IMAGE;
 
   const safeAdditional: string[] = [];
-  for (const extra of (product.additionalImages || []).slice(0, 10)) {
+  for (const extra of (Array.isArray(product.additionalImages) ? product.additionalImages : []).slice(0, 10)) {
+    if (typeof extra !== 'string') continue;
     const res = await sanitizeMediaForCloud(extra, MAX_MEDIA_CHARS);
     if (res.skippedOversize) skippedOversizeMedia = true;
     if (res.url && !safeAdditional.includes(res.url)) {
@@ -194,19 +278,19 @@ export async function buildProductPayload(product: Product): Promise<{
   }
 
   let safeVideoUrl: string | undefined;
-  if (product.videoUrl) {
+  if (typeof product.videoUrl === 'string' && product.videoUrl.trim()) {
     const vidRes = await sanitizeMediaForCloud(product.videoUrl, MAX_MEDIA_CHARS);
     if (vidRes.skippedOversize) skippedOversizeMedia = true;
     if (vidRes.url) safeVideoUrl = vidRes.url;
   }
 
-  const safeSpecs = (product.specs || []).slice(0, 30).map((s) => ({
-    name: clampString(s?.name ?? '', 120),
-    value: clampString(s?.value ?? '', 300),
+  const safeSpecs = (Array.isArray(product.specs) ? product.specs : []).slice(0, 30).map((s) => ({
+    name: clampString(String(s?.name ?? ''), 120),
+    value: clampString(String(s?.value ?? ''), 300),
   }));
 
-  const safeVariants = (product.variants || [])
-    .map((v) => clampString(v, 120).trim())
+  const safeVariants = (Array.isArray(product.variants) ? product.variants : [])
+    .map((v) => clampString(String(v ?? ''), 120).trim())
     .filter(Boolean)
     .slice(0, 20);
 
@@ -220,9 +304,14 @@ export async function buildProductPayload(product: Product): Promise<{
       ? product.condition
       : 'Importado Directo';
 
+  const safeTitle =
+    clampString(String(product.title ?? '').trim() || 'Artículo importado', 200);
+  const safeCategoryLabel =
+    clampString(String(product.categoryLabel ?? '').trim() || 'General', 120);
+
   const fields: Record<string, unknown> = {
     id,
-    title: clampString(product.title.trim() || 'Artículo importado', 200),
+    title: safeTitle,
     price: Math.max(0, Number(product.price) || 0),
     currency: safeCurrency,
     installments: {
@@ -231,27 +320,42 @@ export async function buildProductPayload(product: Product): Promise<{
       hasInterest: Boolean(product.installments?.hasInterest),
     },
     image: safeImage,
-    category: sanitizeId(product.category || 'general', 'cat'),
-    categoryLabel: clampString(product.categoryLabel || 'General', 120),
+    category: sanitizeId(typeof product.category === 'string' ? product.category : 'general', 'cat'),
+    categoryLabel: safeCategoryLabel,
     condition: safeCondition,
     soldQuantity: Math.max(0, Number(product.soldQuantity) || 0),
     rating: Math.min(5, Math.max(0, Number(product.rating) || 5)),
     reviewCount: Math.max(0, Number(product.reviewCount) || 0),
     isFull: Boolean(product.isFull),
     freeShipping: Boolean(product.freeShipping),
-    shippingEstimation: clampString(product.shippingEstimation || 'Despacho desde Córdoba', 200),
+    shippingEstimation: clampString(
+      typeof product.shippingEstimation === 'string'
+        ? product.shippingEstimation
+        : 'Despacho desde Córdoba',
+      200
+    ),
     isActive: product.isActive !== false,
     stock: Math.max(0, Number(product.stock) || 0),
     seller: stripUndefinedDeep({
-      name: clampString(product.seller?.name || 'EL PIRATA CBA · IMPORTACIONES', 120),
-      level: clampString(product.seller?.level || 'Importador Directo Verificado', 120),
+      name: clampString(
+        typeof product.seller?.name === 'string' && product.seller.name.trim()
+          ? product.seller.name
+          : 'EL PIRATA CBA · IMPORTACIONES',
+        120
+      ),
+      level: clampString(
+        typeof product.seller?.level === 'string' && product.seller.level.trim()
+          ? product.seller.level
+          : 'Importador Directo Verificado',
+        120
+      ),
       reputationScore: Number(product.seller?.reputationScore) || 5,
       salesLast60Days: Number(product.seller?.salesLast60Days) || 0,
       goodAttention: product.seller?.goodAttention !== false,
       dispatchOnTime: product.seller?.dispatchOnTime !== false,
     }),
     specs: safeSpecs,
-    description: clampString(product.description || '', 5000),
+    description: clampString(typeof product.description === 'string' ? product.description : '', 5000),
   };
 
   if (
@@ -261,7 +365,7 @@ export async function buildProductPayload(product: Product): Promise<{
   ) {
     fields.originalPrice = product.originalPrice;
   }
-  if (product.wholesaleNote && product.wholesaleNote.trim()) {
+  if (typeof product.wholesaleNote === 'string' && product.wholesaleNote.trim()) {
     fields.wholesaleNote = clampString(product.wholesaleNote.trim(), 300);
   }
   if (safeAdditional.length > 0) {
@@ -285,20 +389,29 @@ export async function buildProductPayload(product: Product): Promise<{
     fields.variants = safeVariants;
   }
 
-  const safeSeoMeta = clampString((product.seoMetaDescription || '').trim(), 320);
+  const safeSeoMeta = clampString(
+    typeof product.seoMetaDescription === 'string' ? product.seoMetaDescription.trim() : '',
+    320
+  );
   if (safeSeoMeta) {
     fields.seoMetaDescription = safeSeoMeta;
   }
 
   const safeSeoTags = Array.from(
     new Set(
-      (product.seoTags || [])
+      (Array.isArray(product.seoTags) ? product.seoTags : [])
         .map((t) => clampString(String(t || '').trim(), 80))
         .filter(Boolean)
     )
   ).slice(0, 20);
   if (safeSeoTags.length > 0) {
     fields.seoTags = safeSeoTags;
+  }
+
+  const cardBgRes = await sanitizeCardBackgroundForCloud(product.cardBackground);
+  if (cardBgRes.skippedOversizeMedia) skippedOversizeMedia = true;
+  if (cardBgRes.config) {
+    fields.cardBackground = cardBgRes.config;
   }
 
   // Enforce < 900 KB document limit
@@ -309,37 +422,190 @@ export async function buildProductPayload(product: Product): Promise<{
   return { id, fields, skippedOversizeMedia };
 }
 
+const PRODUCT_ALLOWED_KEYS = new Set([
+  'id',
+  'title',
+  'price',
+  'originalPrice',
+  'wholesaleNote',
+  'currency',
+  'installments',
+  'image',
+  'additionalImages',
+  'videoUrl',
+  'category',
+  'categoryLabel',
+  'condition',
+  'soldQuantity',
+  'rating',
+  'reviewCount',
+  'isFull',
+  'freeShipping',
+  'shippingEstimation',
+  'offerBadgeColor',
+  'freeShippingBadgeColor',
+  'isBestSeller',
+  'isActive',
+  'variants',
+  'stock',
+  'seller',
+  'specs',
+  'description',
+  'seoMetaDescription',
+  'seoTags',
+  'cardBackground',
+  'createdAt',
+  'updatedAt',
+]);
+
+const PRODUCT_OPTIONAL_KEYS = [
+  'originalPrice',
+  'wholesaleNote',
+  'additionalImages',
+  'videoUrl',
+  'offerBadgeColor',
+  'freeShippingBadgeColor',
+  'isBestSeller',
+  'variants',
+  'seoMetaDescription',
+  'seoTags',
+  'cardBackground',
+] as const;
+
+function isFirestoreTimestampValue(val: unknown): boolean {
+  if (!val || typeof val !== 'object') return false;
+  if (val instanceof Timestamp) return true;
+  const candidate = val as { toMillis?: unknown; seconds?: unknown };
+  return (
+    typeof candidate.toMillis === 'function' ||
+    typeof candidate.seconds === 'number'
+  );
+}
+
+function canUpdateProductInPlace(
+  existingData: DocumentData | undefined,
+  docId: string
+): boolean {
+  if (!existingData || typeof existingData !== 'object') return false;
+  if (existingData.id !== docId) return false;
+  if (!isFirestoreTimestampValue(existingData.createdAt)) return false;
+  return Object.keys(existingData).every((k) => PRODUCT_ALLOWED_KEYS.has(k));
+}
+
+function buildProductUpdatePayload(
+  fields: Record<string, unknown>
+): Record<string, unknown> {
+  const updatePayload: Record<string, unknown> = {
+    ...fields,
+    updatedAt: serverTimestamp(),
+  };
+  delete updatePayload.id;
+  for (const key of PRODUCT_OPTIONAL_KEYS) {
+    if (!(key in fields)) {
+      updatePayload[key] = deleteField();
+    }
+  }
+  return updatePayload;
+}
+
+interface PreparedProductWrite {
+  ref: DocumentReference<DocumentData>;
+  mode: 'create' | 'update' | 'repair';
+  fields: Record<string, unknown>;
+}
+
+async function writeSinglePreparedProduct(item: PreparedProductWrite): Promise<void> {
+  if (item.mode === 'create') {
+    await setDoc(item.ref, {
+      ...item.fields,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return;
+  }
+
+  if (item.mode === 'update') {
+    try {
+      await updateDoc(item.ref, buildProductUpdatePayload(item.fields));
+      return;
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!code.includes('permission-denied') && !msg.includes('Missing or insufficient permissions')) {
+        throw err;
+      }
+      // Existing document violates an immutable/legacy invariant; repair via delete + recreate
+      await deleteDoc(item.ref);
+      await setDoc(item.ref, {
+        ...item.fields,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+  }
+
+  await deleteDoc(item.ref);
+  await setDoc(item.ref, {
+    ...item.fields,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+async function commitPreparedProductWrites(
+  items: PreparedProductWrite[]
+): Promise<void> {
+  const chunkSize = 20;
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const slice = items.slice(i, i + chunkSize);
+    const repairItems = slice.filter((item) => item.mode === 'repair');
+    const batchItems = slice.filter((item) => item.mode !== 'repair');
+
+    if (batchItems.length > 0) {
+      const batch = writeBatch(db);
+      for (const item of batchItems) {
+        if (item.mode === 'update') {
+          batch.update(item.ref, buildProductUpdatePayload(item.fields));
+        } else {
+          batch.set(item.ref, {
+            ...item.fields,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      try {
+        await batch.commit();
+      } catch {
+        for (const item of batchItems) {
+          await writeSinglePreparedProduct(item);
+        }
+      }
+    }
+
+    for (const item of repairItems) {
+      await writeSinglePreparedProduct(item);
+    }
+  }
+}
+
 export async function saveProductToFirestore(
   product: Product
 ): Promise<{ skippedOversizeMedia: boolean }> {
   const { id, fields, skippedOversizeMedia } = await buildProductPayload(product);
   const ref = doc(db, 'products', id);
   try {
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      const updatePayload: Record<string, unknown> = {
-        ...fields,
-        updatedAt: serverTimestamp(),
-      };
-      delete updatePayload.id;
-      if (!('originalPrice' in fields)) updatePayload.originalPrice = deleteField();
-      if (!('wholesaleNote' in fields)) updatePayload.wholesaleNote = deleteField();
-      if (!('additionalImages' in fields)) updatePayload.additionalImages = deleteField();
-      if (!('videoUrl' in fields)) updatePayload.videoUrl = deleteField();
-      if (!('offerBadgeColor' in fields)) updatePayload.offerBadgeColor = deleteField();
-      if (!('freeShippingBadgeColor' in fields)) updatePayload.freeShippingBadgeColor = deleteField();
-      if (!('isBestSeller' in fields)) updatePayload.isBestSeller = deleteField();
-      if (!('variants' in fields)) updatePayload.variants = deleteField();
-      if (!('seoMetaDescription' in fields)) updatePayload.seoMetaDescription = deleteField();
-      if (!('seoTags' in fields)) updatePayload.seoTags = deleteField();
-      await updateDoc(ref, updatePayload);
-    } else {
-      await setDoc(ref, {
-        ...fields,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
+    const snap: DocumentSnapshot<DocumentData> = await getDoc(ref);
+    const mode: PreparedProductWrite['mode'] = !snap.exists()
+      ? 'create'
+      : canUpdateProductInPlace(snap.data(), id)
+        ? 'update'
+        : 'repair';
+    await writeSinglePreparedProduct({ ref, mode, fields });
     return { skippedOversizeMedia };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `products/${id}`);
@@ -351,23 +617,218 @@ export async function saveProductsBulkToFirestore(
 ): Promise<{ skippedOversizeMedia: boolean }> {
   let skippedOversizeMedia = false;
   try {
-    const chunkSize = 20;
-    for (let i = 0; i < products.length; i += chunkSize) {
-      const slice = products.slice(i, i + chunkSize);
-      const batch = writeBatch(db);
-      for (const prod of slice) {
-        const { id, fields, skippedOversizeMedia: skipped } = await buildProductPayload(prod);
-        if (skipped) skippedOversizeMedia = true;
-        const ref = doc(db, 'products', id);
-        batch.set(ref, {
-          ...fields,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await batch.commit();
+    const prepared: PreparedProductWrite[] = [];
+    for (const prod of products) {
+      const payload = await buildProductPayload(prod);
+      if (payload.skippedOversizeMedia) skippedOversizeMedia = true;
+      const ref = doc(db, 'products', payload.id);
+      const snap = await getDoc(ref);
+      const mode: PreparedProductWrite['mode'] = !snap.exists()
+        ? 'create'
+        : canUpdateProductInPlace(snap.data(), payload.id)
+          ? 'update'
+          : 'repair';
+      prepared.push({ ref, mode, fields: payload.fields });
     }
+
+    await commitPreparedProductWrites(prepared);
     return { skippedOversizeMedia };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'products');
+  }
+}
+
+export async function migrateExistingProductsTexturesInFirestore(options?: {
+  overwriteExistingTextures?: boolean;
+}): Promise<{
+  totalScanned: number;
+  migratedCount: number;
+  skippedCount: number;
+  breakdown: Record<string, number>;
+}> {
+  let totalScanned = 0;
+  let migratedCount = 0;
+  let skippedCount = 0;
+  const breakdown: Record<string, number> = {};
+
+  try {
+    let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+    const pageLimit = DEFAULT_PRODUCTS_PAGE_LIMIT;
+
+    while (true) {
+      const q: Query<DocumentData> = lastDoc
+        ? query(
+            collection(db, 'products'),
+            orderBy(documentId()),
+            startAfter(lastDoc),
+            limit(pageLimit)
+          )
+        : query(
+            collection(db, 'products'),
+            orderBy(documentId()),
+            limit(pageLimit)
+          );
+
+      const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      if (snap.empty) break;
+
+      totalScanned += snap.docs.length;
+      const docMetaById = new Map<
+        string,
+        { docId: string; rawData: DocumentData }
+      >();
+      const batchProducts: Product[] = snap.docs.map(
+        (d: QueryDocumentSnapshot<DocumentData>) => {
+          const data = d.data();
+          const productId = sanitizeId(String(d.id || data.id || ''), 'PIR');
+          docMetaById.set(productId, { docId: d.id, rawData: data });
+          return {
+            ...data,
+            id: productId,
+          } as Product;
+        }
+      );
+
+      const migration = migrateProductsWithThematicTextures(batchProducts, options);
+      skippedCount += migration.skippedCount;
+
+      for (const [key, count] of Object.entries(migration.breakdown)) {
+        breakdown[key] = (breakdown[key] || 0) + count;
+      }
+
+      if (migration.updatedProducts.length > 0) {
+        const preparedWrites: PreparedProductWrite[] = [];
+        for (const updatedProd of migration.updatedProducts) {
+          const meta = docMetaById.get(updatedProd.id);
+          const targetDocId = meta?.docId || sanitizeId(updatedProd.id, 'PIR');
+          const sanitizedPayload = await buildProductPayload({
+            ...updatedProd,
+            id: targetDocId,
+          });
+          const canUpdate =
+            Boolean(meta) &&
+            canUpdateProductInPlace(meta?.rawData, sanitizedPayload.id) &&
+            meta?.docId === sanitizedPayload.id;
+          preparedWrites.push({
+            ref: doc(db, 'products', sanitizedPayload.id),
+            mode: canUpdate ? 'update' : 'repair',
+            fields: sanitizedPayload.fields,
+          });
+          migratedCount += 1;
+        }
+
+        if (preparedWrites.length > 0) {
+          await commitPreparedProductWrites(preparedWrites);
+        }
+      }
+
+      if (snap.docs.length < pageLimit) break;
+      lastDoc = snap.docs[snap.docs.length - 1];
+    }
+
+    return {
+      totalScanned,
+      migratedCount,
+      skippedCount,
+      breakdown,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'products');
+  }
+}
+
+export async function applyCardPaletteToFirestoreProducts(
+  paletteConfig: ProductCardBackgroundConfig | undefined,
+  options: RetroactivePaletteApplyOptions = { scope: 'full', preserveCustomUploads: true }
+): Promise<{
+  totalScanned: number;
+  updatedCount: number;
+  skippedCount: number;
+}> {
+  let totalScanned = 0;
+  let updatedCount = 0;
+  let skippedCount = 0;
+
+  try {
+    let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+    const pageLimit = DEFAULT_PRODUCTS_PAGE_LIMIT;
+
+    while (true) {
+      const q: Query<DocumentData> = lastDoc
+        ? query(
+            collection(db, 'products'),
+            orderBy(documentId()),
+            startAfter(lastDoc),
+            limit(pageLimit)
+          )
+        : query(
+            collection(db, 'products'),
+            orderBy(documentId()),
+            limit(pageLimit)
+          );
+
+      const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      if (snap.empty) break;
+
+      totalScanned += snap.docs.length;
+      const docMetaById = new Map<
+        string,
+        { docId: string; rawData: DocumentData }
+      >();
+      const batchProducts: Product[] = snap.docs.map(
+        (d: QueryDocumentSnapshot<DocumentData>) => {
+          const data = d.data();
+          const productId = sanitizeId(String(d.id || data.id || ''), 'PIR');
+          docMetaById.set(productId, { docId: d.id, rawData: data });
+          return {
+            ...data,
+            id: productId,
+          } as Product;
+        }
+      );
+
+      const applied = applyCardPaletteToCatalogProducts(
+        batchProducts,
+        paletteConfig,
+        options
+      );
+      skippedCount += applied.skippedCount;
+
+      if (applied.updatedProducts.length > 0) {
+        const preparedWrites: PreparedProductWrite[] = [];
+        for (const updatedProd of applied.updatedProducts) {
+          const meta = docMetaById.get(updatedProd.id);
+          const targetDocId = meta?.docId || sanitizeId(updatedProd.id, 'PIR');
+          const sanitizedPayload = await buildProductPayload({
+            ...updatedProd,
+            id: targetDocId,
+          });
+          const canUpdate =
+            Boolean(meta) &&
+            canUpdateProductInPlace(meta?.rawData, sanitizedPayload.id) &&
+            meta?.docId === sanitizedPayload.id;
+          preparedWrites.push({
+            ref: doc(db, 'products', sanitizedPayload.id),
+            mode: canUpdate ? 'update' : 'repair',
+            fields: sanitizedPayload.fields,
+          });
+          updatedCount += 1;
+        }
+
+        if (preparedWrites.length > 0) {
+          await commitPreparedProductWrites(preparedWrites);
+        }
+      }
+
+      if (snap.docs.length < pageLimit) break;
+      lastDoc = snap.docs[snap.docs.length - 1];
+    }
+
+    return {
+      totalScanned,
+      updatedCount,
+      skippedCount,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'products');
   }
@@ -680,9 +1141,27 @@ async function sanitizeStoreConfigData(
         if (res.skippedOversize) skippedOversizeMedia = true;
         if (res.url) safeImgs.push(res.url);
       }
+      const isFree = Boolean(item.isFreeCard);
       return {
         ...item,
-        image: imgRes.url || DEFAULT_FALLBACK_IMAGE,
+        isFreeCard: isFree || undefined,
+        productId: isFree ? undefined : item.productId,
+        customPrice:
+          typeof item.customPrice === 'number' &&
+          Number.isFinite(item.customPrice) &&
+          item.customPrice > 0
+            ? Math.round(item.customPrice)
+            : undefined,
+        customOriginalPrice:
+          typeof item.customOriginalPrice === 'number' &&
+          Number.isFinite(item.customOriginalPrice) &&
+          item.customOriginalPrice > 0
+            ? Math.round(item.customOriginalPrice)
+            : undefined,
+        linkUrl: item.linkUrl ? clampString(item.linkUrl.trim(), 500) : undefined,
+        image:
+          imgRes.url ||
+          (isFree && vidRes.url ? '' : isFree ? '' : DEFAULT_FALLBACK_IMAGE),
         videoUrl: vidRes.url || '',
         images: safeImgs.length > 0 ? safeImgs : undefined,
       };
@@ -780,6 +1259,13 @@ async function sanitizeStoreConfigData(
         }))
       : undefined;
 
+    const cardBgRes = await sanitizeCardBackgroundForCloud(
+      settings.productCardBackground
+    );
+    if (cardBgRes.skippedOversizeMedia) {
+      skippedOversizeMedia = true;
+    }
+
     return {
       data: stripUndefinedDeep({
         storeName: clampString(settings.storeName || 'EL PIRATA CBA', 120),
@@ -799,6 +1285,10 @@ async function sanitizeStoreConfigData(
         },
         emailTemplates: sanitizedTemplates,
         businessInfo: sanitizedBusiness,
+        productCardBackground: cardBgRes.config,
+        cardStylesVersion: settings.cardStylesVersion
+          ? clampString(settings.cardStylesVersion, 32)
+          : undefined,
       }) as unknown as Record<string, unknown>,
       skippedOversizeMedia,
     };

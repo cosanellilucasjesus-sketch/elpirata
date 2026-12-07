@@ -29,10 +29,11 @@ import {
   X,
   AlertTriangle,
   Loader2,
+  Palette,
 } from 'lucide-react';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useOrderPushNotifications } from './hooks/useOrderPushNotifications';
-import { Product, CartItem, Order, OrderPaymentStatus, FilterState, CategoryItem, UploadedImage, PriceAlertPreference } from './types';
+import { Product, ProductCardBackgroundConfig, CartItem, Order, OrderPaymentStatus, FilterState, CategoryItem, UploadedImage, PriceAlertPreference } from './types';
 import { INITIAL_PRODUCTS, BUSINESS_CATEGORIES } from './data/products';
 import { Header } from './components/Header';
 import { matchesProductSearchQuery } from './components/SearchAutocomplete';
@@ -42,6 +43,7 @@ import {
   PromoBannerGridConfig,
   PromoBannerItem,
   loadPromoBannerConfig,
+  sanitizePromoLinkUrl,
   savePromoBannerConfig,
 } from './components/PromoBannerGrid';
 import { ProductCard } from './components/ProductCard';
@@ -104,6 +106,11 @@ const WelcomeAlertsPrompt = lazy(() =>
     default: m.WelcomeAlertsPrompt,
   }))
 );
+const ProductCardCustomizerModal = lazy(() =>
+  import('./components/ProductCardCustomizerModal').then((m) => ({
+    default: m.ProductCardCustomizerModal,
+  }))
+);
 import {
   SeoSettings,
   StoreSettings,
@@ -123,6 +130,7 @@ import {
 import {
   HeroBannerSettings,
   loadHeroBannerSettings,
+  normalizeHeroBannerSettings,
   saveHeroBannerSettings,
 } from './config/heroBannerConfig';
 import {
@@ -172,6 +180,7 @@ import { auth, isPrimaryAdminUser } from './firebase';
 import {
   CloudUserPreferencesPayload,
   FirestorePageMeta,
+  applyCardPaletteToFirestoreProducts,
   createOrderInFirestore,
   deleteCategoryFromFirestore,
   deleteProductFromFirestore,
@@ -181,6 +190,7 @@ import {
   fetchMoreOrdersFromFirestore,
   fetchMorePublicProductsFromFirestore,
   fetchMoreUploadedImagesFromFirestore,
+  migrateExistingProductsTexturesInFirestore,
   saveCategoryBannersMapToFirestore,
   saveCategoryToFirestore,
   saveProductsBulkToFirestore,
@@ -195,6 +205,13 @@ import {
   upsertUserPreferencesToFirestore,
   upsertUserProfileToFirestore,
 } from './services/firestoreSync';
+import {
+  applyCardPaletteToCatalogProducts,
+  migrateProductsWithThematicTextures,
+  needsThematicTextureMigration,
+  THEMATIC_TEXTURE_MIGRATION_VERSION,
+} from './utils/productTextureMigration';
+import { extractFlashBannerPalette } from './config/productCardCustomization';
 
 function buildPrefsSignature(prefs: CloudUserPreferencesPayload): string {
   return JSON.stringify({
@@ -222,7 +239,7 @@ export default function App() {
       const saved = localStorage.getItem('pirata_products');
       const parsed = saved ? JSON.parse(saved) : null;
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((p: Product) => {
+        const mergedLocal = parsed.map((p: Product) => {
           const seed = INITIAL_PRODUCTS.find((init) => init.id === p.id);
           if (
             seed &&
@@ -235,7 +252,29 @@ export default function App() {
           }
           return p;
         });
+        const storedStyleVersion = localStorage.getItem('pirata_card_styles_version');
+        const needsLocalStyleUpgrade =
+          storedStyleVersion !== THEMATIC_TEXTURE_MIGRATION_VERSION;
+        const migrated = migrateProductsWithThematicTextures(mergedLocal, {
+          overwriteExistingTextures: needsLocalStyleUpgrade,
+        });
+        if (migrated.migratedCount > 0 || needsLocalStyleUpgrade) {
+          try {
+            localStorage.setItem('pirata_products', JSON.stringify(migrated.products));
+            localStorage.setItem(
+              'pirata_card_styles_version',
+              THEMATIC_TEXTURE_MIGRATION_VERSION
+            );
+          } catch {}
+        }
+        return migrated.products;
       }
+      try {
+        localStorage.setItem(
+          'pirata_card_styles_version',
+          THEMATIC_TEXTURE_MIGRATION_VERSION
+        );
+      } catch {}
       return INITIAL_PRODUCTS;
     } catch {
       return INITIAL_PRODUCTS;
@@ -306,7 +345,7 @@ export default function App() {
 
   const [showOnlyFavorites, setShowOnlyFavorites] = useState(false);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
-  const [showMobileAllCatalog, setShowMobileAllCatalog] = useState(false);
+  const [showAllCatalog, setShowAllCatalog] = useState(false);
   const [showVisualCategoriesView, setShowVisualCategoriesView] = useState(false);
   const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return true;
@@ -406,6 +445,33 @@ export default function App() {
       return DEFAULT_STORE_SETTINGS;
     }
   });
+  const [customizingCardTarget, setCustomizingCardTarget] = useState<
+    Product | 'store' | null
+  >(null);
+  const [localCardBackgrounds, setLocalCardBackgrounds] = useState<
+    Record<string, ProductCardBackgroundConfig | null>
+  >(() => {
+    try {
+      const saved = localStorage.getItem('pirata_local_card_backgrounds');
+      const parsed = saved ? JSON.parse(saved) : null;
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? parsed
+        : {};
+    } catch {
+      return {};
+    }
+  });
+  const [localStoreCardBg, setLocalStoreCardBg] = useState<
+    ProductCardBackgroundConfig | null | undefined
+  >(() => {
+    try {
+      const saved = localStorage.getItem('pirata_local_store_card_bg');
+      if (!saved) return undefined;
+      return JSON.parse(saved) as ProductCardBackgroundConfig | null;
+    } catch {
+      return undefined;
+    }
+  });
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       return localStorage.getItem('pirata_theme') === 'dark' ? 'dark' : 'light';
@@ -419,6 +485,9 @@ export default function App() {
   firebaseUserRef.current = firebaseUser;
   const catalogRef = useRef<HTMLDivElement>(null);
   const seededAdminUidRef = useRef<string | null>(null);
+  const rawCloudNeedsTextureMigrationRef = useRef(false);
+  const migratedCloudTexturesUidRef = useRef<string | null>(null);
+  const [cloudSettingsHydrated, setCloudSettingsHydrated] = useState(false);
   const activeCloudUidRef = useRef<string | null>(null);
   const pendingProfileEnsureRef = useRef<Promise<void> | null>(null);
   const currentUserRef = useRef<AuthUser | null>(null);
@@ -688,11 +757,15 @@ export default function App() {
                 return [...cloudProducts, ...extraProducts.filter((p) => !seen.has(p.id))];
               })()
             : cloudProducts;
-        if (areJsonEqual(latestStoreSnapshotRef.current.products, mergedProducts)) {
+        if (needsThematicTextureMigration(mergedProducts)) {
+          rawCloudNeedsTextureMigrationRef.current = true;
+        }
+        const migratedCloud = migrateProductsWithThematicTextures(mergedProducts).products;
+        if (areJsonEqual(latestStoreSnapshotRef.current.products, migratedCloud)) {
           return;
         }
         startTransition(() => {
-          setProducts(mergedProducts);
+          setProducts(migratedCloud);
         });
       },
       onProductsMeta: (meta) => {
@@ -723,12 +796,13 @@ export default function App() {
         });
       },
       onHeroBanner: (cloudHero) => {
-        if (areJsonEqual(latestStoreSnapshotRef.current.heroBannerSettings, cloudHero)) {
+        const normalizedHero = normalizeHeroBannerSettings(cloudHero);
+        if (areJsonEqual(latestStoreSnapshotRef.current.heroBannerSettings, normalizedHero)) {
           return;
         }
-        scheduleIdleTask('save_hero_banner', () => saveHeroBannerSettings(cloudHero));
+        scheduleIdleTask('save_hero_banner', () => saveHeroBannerSettings(normalizedHero));
         startTransition(() => {
-          setHeroBannerSettings(cloudHero);
+          setHeroBannerSettings(normalizedHero);
         });
       },
       onPromoBanner: (cloudPromo) => {
@@ -751,12 +825,14 @@ export default function App() {
         });
       },
       onStoreSettings: (cloudSettings) => {
+        setCloudSettingsHydrated(true);
         const mergedSettings: StoreSettings = {
           ...DEFAULT_STORE_SETTINGS,
           ...cloudSettings,
           emailTemplates: mergeOrderEmailTemplates(cloudSettings?.emailTemplates),
           businessInfo: mergePirataBusinessInfo(cloudSettings?.businessInfo),
           shippingZones: mergeShippingZones(cloudSettings?.shippingZones),
+          cardStylesVersion: cloudSettings?.cardStylesVersion,
         };
         if (
           areJsonEqual(latestStoreSnapshotRef.current.storeSettings, mergedSettings)
@@ -797,6 +873,58 @@ export default function App() {
       cancelled = true;
     };
   }, [authReady, isCloudAdmin, firebaseUserUid, isPrimaryAdmin]);
+
+  // Retroactively upgrade existing Firestore product cards (missing styles or v1 -> v2 dynamic variety) once per admin store upgrade
+  useEffect(() => {
+    const activeFbUser = firebaseUserRef.current;
+    if (!authReady || !isCloudAdmin || !activeFbUser || !isPrimaryAdmin) return;
+    const needsV2CloudStyleUpgrade =
+      cloudSettingsHydrated &&
+      storeSettings.cardStylesVersion !== THEMATIC_TEXTURE_MIGRATION_VERSION;
+    if (!rawCloudNeedsTextureMigrationRef.current && !needsV2CloudStyleUpgrade) return;
+    if (migratedCloudTexturesUidRef.current === activeFbUser.uid) return;
+    migratedCloudTexturesUidRef.current = activeFbUser.uid;
+    let cancelled = false;
+
+    void activeFbUser
+      .getIdToken()
+      .then(() => {
+        if (cancelled) return;
+        return migrateExistingProductsTexturesInFirestore({
+          overwriteExistingTextures: needsV2CloudStyleUpgrade,
+        });
+      })
+      .then(() => {
+        if (cancelled) return;
+        rawCloudNeedsTextureMigrationRef.current = false;
+        if (needsV2CloudStyleUpgrade) {
+          const nextSettings: StoreSettings = {
+            ...latestStoreSnapshotRef.current.storeSettings,
+            cardStylesVersion: THEMATIC_TEXTURE_MIGRATION_VERSION,
+          };
+          setStoreSettings(nextSettings);
+          scheduleIdleStorageWrite('pirata_store_settings', nextSettings);
+          return saveStoreConfigToFirestore('settings', nextSettings).then(() => undefined);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          migratedCloudTexturesUidRef.current = null;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    authReady,
+    isCloudAdmin,
+    firebaseUserUid,
+    isPrimaryAdmin,
+    products.length,
+    cloudSettingsHydrated,
+    storeSettings.cardStylesVersion,
+  ]);
 
   // Hydrate Express email runtime config from admin-only Firestore integration doc
   useEffect(() => {
@@ -1819,7 +1947,7 @@ export default function App() {
       }));
       setShowOnlyFavorites(false);
       setShowMobileFilters(false);
-      setShowMobileAllCatalog(false);
+      setShowAllCatalog(false);
       setShowVisualCategoriesView(true);
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1836,7 +1964,7 @@ export default function App() {
       }));
       setShowOnlyFavorites(false);
       setShowMobileFilters(false);
-      setShowMobileAllCatalog(false);
+      setShowAllCatalog(cat === 'all' && shouldScroll);
       setShowVisualCategoriesView(false);
     });
     if (shouldScroll) {
@@ -1856,12 +1984,17 @@ export default function App() {
         category: 'all',
         searchQuery: '',
         onlyOffers: false,
+        onlyFull: false,
+        onlyFreeShipping: false,
+        onlyInstallmentsWithoutInterest: false,
+        minPrice: null,
+        maxPrice: null,
         brand: null,
         subcategory: null,
       }));
       setShowOnlyFavorites(false);
       setShowMobileFilters(false);
-      setShowMobileAllCatalog(false);
+      setShowAllCatalog(false);
       setShowVisualCategoriesView(false);
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1958,7 +2091,7 @@ export default function App() {
         subcategory: null,
       }));
       setShowOnlyFavorites(false);
-      setShowMobileAllCatalog(false);
+      setShowAllCatalog(false);
     });
     scrollToCatalog();
     showToast('Mostrando todas las ofertas relámpago');
@@ -1966,7 +2099,7 @@ export default function App() {
 
   const handleShowAllCatalog = useCallback(() => {
     setShowOnlyFavorites(false);
-    setShowMobileAllCatalog(true);
+    setShowAllCatalog(true);
     scrollToCatalog();
     showToast('Mostrando todo el catálogo');
   }, [scrollToCatalog]);
@@ -1982,7 +2115,7 @@ export default function App() {
           subcategory: f.category === cat ? f.subcategory : null,
         }));
         setShowMobileFilters(false);
-        setShowMobileAllCatalog(false);
+        setShowAllCatalog(false);
       });
       scrollToCatalog();
     },
@@ -2001,7 +2134,7 @@ export default function App() {
         }));
         setShowOnlyFavorites(false);
         setShowMobileFilters(false);
-        setShowMobileAllCatalog(false);
+        setShowAllCatalog(false);
       });
       scrollToCatalog();
     },
@@ -2014,6 +2147,56 @@ export default function App() {
         handleShowAllOffers();
         return;
       }
+
+      if (banner.isFreeCard) {
+        const safeLink = sanitizePromoLinkUrl(banner.linkUrl);
+        if (safeLink) {
+          if (safeLink.kind === 'hash') {
+            const lower = safeLink.href.toLowerCase();
+            if (lower === '#ofertas' || lower === '#offers') {
+              handleShowAllOffers();
+              return;
+            }
+            if (lower === '#catalogo' || lower === '#catalog' || lower === '#all') {
+              handleShowAllCatalog();
+              return;
+            }
+            if (lower.startsWith('#categoria:') || lower.startsWith('#category:')) {
+              const catId = safeLink.href.split(':')[1]?.trim();
+              if (catId) {
+                handlePromoSelectCategory(catId);
+                return;
+              }
+            }
+            const targetEl = document.getElementById(safeLink.href.slice(1));
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+            return;
+          }
+          if (safeLink.kind === 'internal') {
+            try {
+              const parsed = new URL(safeLink.href, window.location.origin);
+              const catParam =
+                parsed.searchParams.get('categoria') ||
+                parsed.searchParams.get('category');
+              if (catParam) {
+                handlePromoSelectCategory(catParam);
+                return;
+              }
+            } catch {
+              // ignore parse failure
+            }
+            window.location.assign(safeLink.href);
+            return;
+          }
+        }
+        if (banner.categoryId && banner.categoryId !== 'all') {
+          handlePromoSelectCategory(banner.categoryId);
+        }
+        return;
+      }
+
       const currentProducts = latestStoreSnapshotRef.current.products;
       const matched =
         (banner.productId && currentProducts.find((p) => p.id === banner.productId)) ||
@@ -2027,7 +2210,7 @@ export default function App() {
         setSelectedProduct(matched);
       }
     },
-    [handleShowAllOffers]
+    [handleShowAllOffers, handleShowAllCatalog, handlePromoSelectCategory]
   );
 
   const activeCategoryObj = useMemo(
@@ -2183,8 +2366,12 @@ export default function App() {
       productsMetaRef.current = nextMeta;
       setHasMoreCloudProducts(nextMeta.hasMore);
       if (nextBatch.length > 0) {
+        if (needsThematicTextureMigration(nextBatch)) {
+          rawCloudNeedsTextureMigrationRef.current = true;
+        }
+        const migratedBatch = migrateProductsWithThematicTextures(nextBatch).products;
         const seenExtra = new Set(extraCloudProductsRef.current.map((p) => p.id));
-        const unseenExtra = nextBatch.filter((p) => !seenExtra.has(p.id));
+        const unseenExtra = migratedBatch.filter((p) => !seenExtra.has(p.id));
         if (unseenExtra.length > 0) {
           extraCloudProductsRef.current = [
             ...extraCloudProductsRef.current,
@@ -2194,7 +2381,7 @@ export default function App() {
         startTransition(() => {
           setProducts((prev) => {
             const seen = new Set(prev.map((p) => p.id));
-            const appended = nextBatch.filter((p) => !seen.has(p.id));
+            const appended = migratedBatch.filter((p) => !seen.has(p.id));
             return appended.length > 0 ? [...prev, ...appended] : prev;
           });
           setVisibleCatalogCount((c) => c + catalogBatchSize);
@@ -2356,7 +2543,7 @@ export default function App() {
     }));
     setShowOnlyFavorites(false);
     setShowMobileFilters(false);
-    setShowMobileAllCatalog(false);
+    setShowAllCatalog(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -2440,9 +2627,243 @@ export default function App() {
     [scrollToCatalog]
   );
 
+  const effectiveStoreCardBackground = useMemo<
+    ProductCardBackgroundConfig | undefined
+  >(() => {
+    if (!isCloudAdmin && localStoreCardBg !== undefined) {
+      return localStoreCardBg ?? undefined;
+    }
+    return storeSettings.productCardBackground;
+  }, [isCloudAdmin, localStoreCardBg, storeSettings.productCardBackground]);
+
+  const handleOpenCardCustomizerForProduct = useCallback((product: Product) => {
+    setCustomizingCardTarget(product);
+  }, []);
+
+  const handleApplyCardBackgroundToProduct = useCallback(
+    (productId: string, config: ProductCardBackgroundConfig | undefined) => {
+      if (isCloudAdmin) {
+        let updatedProduct: Product | null = null;
+        setProducts((prev) =>
+          prev.map((p) => {
+            if (p.id !== productId) return p;
+            updatedProduct = { ...p, cardBackground: config };
+            return updatedProduct;
+          })
+        );
+        setLocalCardBackgrounds((prev) => {
+          if (!(productId in prev)) return prev;
+          const next = { ...prev };
+          delete next[productId];
+          try {
+            localStorage.setItem(
+              'pirata_local_card_backgrounds',
+              JSON.stringify(next)
+            );
+          } catch {}
+          return next;
+        });
+        if (updatedProduct) {
+          void saveProductToFirestore(updatedProduct)
+            .then(notifyMediaWarningIfNeeded)
+            .catch((err) =>
+              setCloudError(err instanceof Error ? err : new Error(String(err)))
+            );
+        }
+        showToast(
+          config
+            ? 'Fondo HD de tarjeta guardado y sincronizado en la nube'
+            : 'La tarjeta volvió a heredar el estilo general de la tienda'
+        );
+        return;
+      }
+
+      setLocalCardBackgrounds((prev) => {
+        const next: Record<string, ProductCardBackgroundConfig | null> = {
+          ...prev,
+          [productId]: config ?? null,
+        };
+        try {
+          localStorage.setItem(
+            'pirata_local_card_backgrounds',
+            JSON.stringify(next)
+          );
+        } catch {}
+        return next;
+      });
+      showToast(
+        config
+          ? 'Diseño HD aplicado a la tarjeta'
+          : 'La tarjeta volvió al estilo general de la tienda'
+      );
+    },
+    [isCloudAdmin, notifyMediaWarningIfNeeded]
+  );
+
+  const handleApplyCardBackgroundToStore = useCallback(
+    (config: ProductCardBackgroundConfig | undefined) => {
+      if (isCloudAdmin) {
+        const nextSettings: StoreSettings = {
+          ...latestStoreSnapshotRef.current.storeSettings,
+          productCardBackground: config,
+        };
+        setStoreSettings(nextSettings);
+        setLocalStoreCardBg(undefined);
+        try {
+          localStorage.setItem(
+            'pirata_store_settings',
+            JSON.stringify(nextSettings)
+          );
+          localStorage.removeItem('pirata_local_store_card_bg');
+        } catch {}
+        void saveStoreConfigToFirestore('settings', nextSettings)
+          .then(notifyMediaWarningIfNeeded)
+          .catch((err) =>
+            setCloudError(err instanceof Error ? err : new Error(String(err)))
+          );
+        showToast(
+          config
+            ? 'Fondo HD aplicado a todas las tarjetas de la tienda'
+            : 'Tarjetas restauradas al estilo cristalino clásico'
+        );
+        return;
+      }
+
+      const nextVal = config ?? null;
+      setLocalStoreCardBg(nextVal);
+      try {
+        localStorage.setItem(
+          'pirata_local_store_card_bg',
+          JSON.stringify(nextVal)
+        );
+      } catch {}
+      showToast(
+        config
+          ? 'Fondo HD aplicado a todas las tarjetas del catálogo'
+          : 'Tarjetas restauradas al estilo cristalino clásico'
+      );
+    },
+    [isCloudAdmin, notifyMediaWarningIfNeeded]
+  );
+
+  const handleRetroactiveTextureMigration = useCallback(
+    async (overwriteExisting = true) => {
+      const localResult = migrateProductsWithThematicTextures(
+        latestStoreSnapshotRef.current.products,
+        { overwriteExistingTextures: overwriteExisting }
+      );
+
+      setProducts(localResult.products);
+      try {
+        localStorage.setItem('pirata_products', JSON.stringify(localResult.products));
+        localStorage.setItem(
+          'pirata_card_styles_version',
+          THEMATIC_TEXTURE_MIGRATION_VERSION
+        );
+        if (overwriteExisting) {
+          localStorage.removeItem('pirata_local_card_backgrounds');
+          setLocalCardBackgrounds({});
+        }
+      } catch {}
+
+      if (isCloudAdmin) {
+        const cloudResult = await migrateExistingProductsTexturesInFirestore({
+          overwriteExistingTextures: overwriteExisting,
+        });
+        rawCloudNeedsTextureMigrationRef.current = false;
+        if (
+          latestStoreSnapshotRef.current.storeSettings.cardStylesVersion !==
+          THEMATIC_TEXTURE_MIGRATION_VERSION
+        ) {
+          const nextSettings: StoreSettings = {
+            ...latestStoreSnapshotRef.current.storeSettings,
+            cardStylesVersion: THEMATIC_TEXTURE_MIGRATION_VERSION,
+          };
+          setStoreSettings(nextSettings);
+          scheduleIdleStorageWrite('pirata_store_settings', nextSettings);
+          await saveStoreConfigToFirestore('settings', nextSettings).catch(() => {});
+        }
+        return {
+          migratedCount: Math.max(localResult.migratedCount, cloudResult.migratedCount),
+          totalScanned: Math.max(localResult.products.length, cloudResult.totalScanned),
+        };
+      }
+
+      return {
+        migratedCount: localResult.migratedCount,
+        totalScanned: localResult.products.length,
+      };
+    },
+    [isCloudAdmin]
+  );
+
+  const handleApplyCardPaletteRetroactively = useCallback(
+    async (
+      config: ProductCardBackgroundConfig | undefined,
+      options: { scope: 'full' | 'border-only' }
+    ): Promise<{ updatedCount: number; totalScanned: number }> => {
+      const localApplied = applyCardPaletteToCatalogProducts(
+        latestStoreSnapshotRef.current.products,
+        config,
+        { scope: options.scope, preserveCustomUploads: true }
+      );
+      setProducts(localApplied.products);
+      try {
+        localStorage.setItem('pirata_products', JSON.stringify(localApplied.products));
+        localStorage.setItem(
+          'pirata_card_styles_version',
+          THEMATIC_TEXTURE_MIGRATION_VERSION
+        );
+        localStorage.removeItem('pirata_local_card_backgrounds');
+        setLocalCardBackgrounds({});
+      } catch {}
+
+      if (isCloudAdmin) {
+        const nextSettings: StoreSettings = {
+          ...latestStoreSnapshotRef.current.storeSettings,
+          productCardBackground: config,
+          cardStylesVersion: THEMATIC_TEXTURE_MIGRATION_VERSION,
+        };
+        setStoreSettings(nextSettings);
+        scheduleIdleStorageWrite('pirata_store_settings', nextSettings);
+        await saveStoreConfigToFirestore('settings', nextSettings).catch((err) =>
+          setCloudError(err instanceof Error ? err : new Error(String(err)))
+        );
+
+        const cloudRes = await applyCardPaletteToFirestoreProducts(config, {
+          scope: options.scope,
+          preserveCustomUploads: true,
+        });
+        return {
+          updatedCount: Math.max(localApplied.updatedCount, cloudRes.updatedCount),
+          totalScanned: Math.max(localApplied.products.length, cloudRes.totalScanned),
+        };
+      }
+
+      setLocalStoreCardBg(config ?? null);
+      try {
+        localStorage.setItem(
+          'pirata_local_store_card_bg',
+          JSON.stringify(config ?? null)
+        );
+      } catch {}
+
+      return {
+        updatedCount: localApplied.updatedCount,
+        totalScanned: localApplied.products.length,
+      };
+    },
+    [isCloudAdmin]
+  );
+
+  const flashBannerPalette = useMemo(
+    () => extractFlashBannerPalette(promoBannerConfig, heroBannerSettings),
+    [promoBannerConfig, heroBannerSettings]
+  );
+
   const promoBetweenBlocksSlot = useMemo(
     () =>
-      isStoreHomeView && !showMobileAllCatalog ? (
+      isStoreHomeView && !showAllCatalog ? (
         <Suspense fallback={null}>
           <CategoryVisualBannersView
             mode="home-grid"
@@ -2458,7 +2879,7 @@ export default function App() {
       ) : undefined,
     [
       isStoreHomeView,
-      showMobileAllCatalog,
+      showAllCatalog,
       categories,
       products,
       categoryBannersMap,
@@ -2627,6 +3048,8 @@ export default function App() {
               }
             }
           }}
+          onMigrateCategoryTextures={handleRetroactiveTextureMigration}
+          onApplyCardPaletteRetroactively={handleApplyCardPaletteRetroactively}
           onAddCategory={(cat) => {
             const nextOrder = categories.length + 1;
             setCategories((prev) => [...prev, cat]);
@@ -2796,7 +3219,7 @@ export default function App() {
 
       <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-hidden">
         {isStoreHomeView && (
-          <div className={showMobileAllCatalog ? 'hidden md:block' : ''}>
+          <div className={showAllCatalog ? 'hidden' : ''}>
             <HeroBanner
               slides={heroBannerSettings.slides}
               autoplaySeconds={heroBannerSettings.autoplaySeconds}
@@ -2806,7 +3229,7 @@ export default function App() {
               onSelectCategory={handleHeroSelectCategory}
             />
             <div
-              ref={isStoreHomeView && !showMobileAllCatalog ? catalogRef : undefined}
+              ref={isStoreHomeView && !showAllCatalog ? catalogRef : undefined}
               className="scroll-mt-16"
             >
               <PromoBannerGrid
@@ -2881,24 +3304,24 @@ export default function App() {
           </div>
         )}
 
-        {/* Standalone Category Bar & Individual Products Grid: hidden/skipped on mobile Home view or Visual Categories view */}
-        {!showVisualCategoriesView && (!isStoreHomeView || showMobileAllCatalog || isDesktopViewport) && (
+        {/* Standalone Category Bar & Individual Products Grid: hidden on Store Home view (banners only) and Visual Categories view */}
+        {!showVisualCategoriesView && (!isStoreHomeView || showAllCatalog) && (
         <div>
-          {/* Direct 1-Click Category Bar (shown on home/all/favorites view; in category view CategoryDetailHeader leads the top) */}
+          {/* Direct 1-Click Category Bar (shown when browsing catalog/offers/favorites; in category view CategoryDetailHeader leads the top) */}
           {!isCategoryDetailView && (
             <section
-              ref={!isStoreHomeView || showMobileAllCatalog ? catalogRef : undefined}
+              ref={!isStoreHomeView || showAllCatalog ? catalogRef : undefined}
               className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-4 scroll-mt-16"
             >
               <div className="glass-filter-bar rounded-2xl p-2 flex items-center gap-2 overflow-x-auto touch-scroll-x transition-colors">
-                {isStoreHomeView && showMobileAllCatalog && (
+                {isStoreHomeView && showAllCatalog && (
                   <button
                     type="button"
                     onClick={() => {
-                      setShowMobileAllCatalog(false);
+                      setShowAllCatalog(false);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    className="md:hidden min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 glass-btn-subtle-orange text-[#EA580C] dark:text-orange-300 cursor-pointer"
+                    className="min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 glass-btn-subtle-orange text-[#EA580C] dark:text-orange-300 cursor-pointer"
                   >
                     ← Volver a bloques
                   </button>
@@ -2919,7 +3342,7 @@ export default function App() {
                         }));
                         setShowOnlyFavorites(false);
                         setShowMobileFilters(false);
-                        setShowMobileAllCatalog(false);
+                        setShowAllCatalog(cat.id === 'all');
                       }}
                       className={`min-h-[40px] sm:min-h-0 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                         isActive
@@ -2949,12 +3372,18 @@ export default function App() {
                       category: 'all',
                       searchQuery: '',
                       onlyOffers: false,
+                      onlyFull: false,
+                      onlyFreeShipping: false,
+                      onlyInstallmentsWithoutInterest: false,
+                      minPrice: null,
+                      maxPrice: null,
                       brand: null,
                       subcategory: null,
                     }));
                     setShowOnlyFavorites(false);
                     setShowMobileFilters(false);
-                    setShowMobileAllCatalog(false);
+                    setShowAllCatalog(false);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   className="hover:text-[#0284C7] dark:hover:text-sky-400 cursor-pointer"
                 >
@@ -3037,6 +3466,16 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCustomizingCardTarget('store')}
+                  className="min-h-[40px] sm:min-h-0 flex items-center gap-1.5 glass-btn-surface rounded-xl px-3 py-1.5 font-semibold text-[#0284C7] dark:text-sky-300 hover:border-sky-400/70 transition-colors cursor-pointer"
+                  title="Personalizar textura o fondo HD de las tarjetas"
+                >
+                  <Palette className="w-3.5 h-3.5 text-[#EA580C] dark:text-orange-400" />
+                  <span>Fondo tarjetas</span>
+                </button>
+
                 <div className="min-h-[40px] sm:min-h-0 flex items-center gap-1.5 glass-filter-bar rounded-xl px-3 py-1.5">
                   <ArrowUpDown className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" />
                   <span className="text-slate-500 dark:text-slate-400 font-medium hidden sm:inline">Ordenar:</span>
@@ -3483,6 +3922,15 @@ export default function App() {
                             onAddToCart={handleAddOneToCart}
                             onBuyNow={handleBuyNowOne}
                             variant={isCategoryDetailView ? 'category' : 'default'}
+                            storeCardBackground={effectiveStoreCardBackground}
+                            flashBannerPalette={flashBannerPalette}
+                            overrideCardBackground={
+                              !isCloudAdmin && product.id in localCardBackgrounds
+                                ? localCardBackgrounds[product.id] ?? { mode: 'default' }
+                                : undefined
+                            }
+                            canCustomize
+                            onCustomizeCard={handleOpenCardCustomizerForProduct}
                           />
                         </div>
                       ))}
@@ -3621,6 +4069,8 @@ export default function App() {
         onOpenLogin={handleOpenLogin}
         onReviewsStatsChange={handleReviewsStatsChange}
         onReviewNotify={showToast}
+        storeCardBackground={effectiveStoreCardBackground}
+        flashBannerPalette={flashBannerPalette}
       />
 
       <CartDrawer
@@ -3733,6 +4183,31 @@ export default function App() {
           }
           onAccept={handleAcceptWelcomeAlertsPrompt}
           onDismiss={handleDismissWelcomeAlertsPrompt}
+        />
+      )}
+
+      {customizingCardTarget && (
+        <ProductCardCustomizerModal
+          isOpen={Boolean(customizingCardTarget)}
+          onClose={() => setCustomizingCardTarget(null)}
+          targetProduct={
+            customizingCardTarget === 'store'
+              ? null
+              : !isCloudAdmin && customizingCardTarget.id in localCardBackgrounds
+              ? {
+                  ...customizingCardTarget,
+                  cardBackground:
+                    localCardBackgrounds[customizingCardTarget.id] ?? undefined,
+                }
+              : customizingCardTarget
+          }
+          fallbackProduct={products[0] || INITIAL_PRODUCTS[0]}
+          storeCardBackground={effectiveStoreCardBackground}
+          flashBannerPalette={flashBannerPalette}
+          uploadedImages={uploadedImages}
+          isCloudAdmin={isCloudAdmin}
+          onApplyToProduct={handleApplyCardBackgroundToProduct}
+          onApplyToStore={handleApplyCardBackgroundToStore}
         />
       )}
       </Suspense>

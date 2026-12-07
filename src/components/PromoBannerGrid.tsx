@@ -32,6 +32,11 @@ import {
   sanitizeHexColor,
 } from '../utils/badgeColors';
 import { formatARSSpaced, computeDiscountPct } from '../utils/formatters';
+import {
+  ResponsiveBannerVideo,
+  ResponsiveVideoAspectMap,
+} from './ResponsiveBannerVideo';
+import { normalizeCloudinaryVideoUrl } from '../utils/video';
 
 export type PromoBannerVariant =
   | 'editorial-promo'
@@ -98,6 +103,14 @@ export interface PromoBannerItem {
   cardBgColorEnd?: string;
   /** Color de borde personalizado de la tarjeta */
   cardBorderColor?: string;
+  /** Habilita modo Tarjeta Libre: independiente de productos del catálogo */
+  isFreeCard?: boolean;
+  /** Precio manual opcional (en ARS) para Tarjetas Libres */
+  customPrice?: number;
+  /** Precio anterior tachado opcional (en ARS) para calcular descuento en Tarjetas Libres */
+  customOriginalPrice?: number;
+  /** Enlace de destino personalizado al hacer clic (URL externa, #ofertas, #catalogo o categoría) */
+  linkUrl?: string;
   /** Compatibilidad con propiedades previas */
   bgClass?: string;
   overlayClass?: string;
@@ -368,15 +381,51 @@ export const DEFAULT_PROMO_BANNER_CONFIG: PromoBannerGridConfig = {
   blocks: DEFAULT_PROMO_GRID_BLOCKS,
 };
 
+function sanitizeFiniteNonNegativeNumber(val: unknown): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) return undefined;
+  return Math.round(val);
+}
+
+export interface SanitizedPromoLink {
+  href: string;
+  kind: 'external' | 'hash' | 'internal';
+}
+
+export function sanitizePromoLinkUrl(rawUrl?: string): SanitizedPromoLink | null {
+  const clean = (rawUrl || '').trim();
+  if (!clean) return null;
+  if (/^(?:javascript|data|vbscript):/i.test(clean)) return null;
+  if (clean.startsWith('#')) {
+    return { href: clean, kind: 'hash' };
+  }
+  if (clean.startsWith('/') || clean.startsWith('?')) {
+    return { href: clean, kind: 'internal' };
+  }
+  if (/^(?:https?:\/\/|mailto:|tel:)/i.test(clean)) {
+    return { href: clean, kind: 'external' };
+  }
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(clean)) {
+    return { href: `https://${clean}`, kind: 'external' };
+  }
+  return null;
+}
+
 function sanitizePromoItems(rawItems: unknown, fallback: PromoBannerItem[]): PromoBannerItem[] {
   if (!Array.isArray(rawItems) || rawItems.length === 0) {
     return fallback.map((item) => ({ ...item }));
   }
   return rawItems.map((item) => {
     const typed = item as PromoBannerItem;
+    const isFree = Boolean(typed.isFreeCard);
+    const linkClean = typeof typed.linkUrl === 'string' ? typed.linkUrl.trim().slice(0, 500) : '';
     return {
       ...typed,
       variant: typed.variant || 'editorial-promo',
+      isFreeCard: isFree || undefined,
+      productId: isFree ? undefined : typed.productId,
+      customPrice: sanitizeFiniteNonNegativeNumber(typed.customPrice),
+      customOriginalPrice: sanitizeFiniteNonNegativeNumber(typed.customOriginalPrice),
+      linkUrl: linkClean || undefined,
       showFlashTimer: typed.showFlashTimer !== undefined ? typed.showFlashTimer : true,
       timerHours:
         typeof typed.timerHours === 'number' && typed.timerHours > 0
@@ -702,7 +751,7 @@ export function parseVideoSource(rawUrl?: string): ParsedVideoSource {
     };
   }
 
-  return { type: 'video', src: url };
+  return { type: 'video', src: normalizeCloudinaryVideoUrl(url) };
 }
 
 function useRemainingHms(
@@ -837,6 +886,8 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   );
 
   const matchedProduct = useMemo(() => {
+    if (item.isFreeCard) return undefined;
+
     const activeById = item.productId
       ? resolvedIndex.byId.get(item.productId)
       : undefined;
@@ -880,6 +931,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
 
     return resolvedIndex.firstActive;
   }, [
+    item.isFreeCard,
     item.productId,
     item.variant,
     item.mediaMode,
@@ -891,6 +943,20 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
     products,
   ]);
 
+  const safeLink = useMemo(() => sanitizePromoLinkUrl(item.linkUrl), [item.linkUrl]);
+  const manualPrice =
+    typeof item.customPrice === 'number' &&
+    Number.isFinite(item.customPrice) &&
+    item.customPrice > 0
+      ? item.customPrice
+      : undefined;
+  const manualOriginalPrice =
+    typeof item.customOriginalPrice === 'number' &&
+    Number.isFinite(item.customOriginalPrice) &&
+    item.customOriginalPrice > 0
+      ? item.customOriginalPrice
+      : undefined;
+
   useEffect(() => {
     setImgError(false);
   }, [item.image, activeEditorialImage]);
@@ -898,18 +964,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   useEffect(() => {
     setVideoError(false);
     setSaveDataUnlocked(false);
-    const el = videoRef.current;
-    if (el && !shouldDeferForSaveData) {
-      el.defaultMuted = true;
-      el.muted = isMuted;
-      el.setAttribute('muted', '');
-      el.setAttribute('autoplay', '');
-      el.load();
-      if (isVideoInViewport) {
-        void el.play().catch(() => {});
-      }
-    }
-  }, [item.videoUrl, isMuted, shouldDeferForSaveData]);
+  }, [item.videoUrl]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -967,6 +1022,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   ]);
 
   const handleToggleMute = (e: React.MouseEvent) => {
+    e.preventDefault();
     e.stopPropagation();
     const nextMuted = !isMuted;
     setIsMuted(nextMuted);
@@ -977,12 +1033,21 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
 
   const openClickedProductOnly = () => {
     if (previewOnly) return;
-    if (matchedProduct && onSelectProduct) {
+    if (!item.isFreeCard && matchedProduct && onSelectProduct) {
       onSelectProduct(matchedProduct);
     } else {
       onSelect?.(item);
     }
   };
+
+  const isExternalAnchor = !previewOnly && safeLink?.kind === 'external';
+  const externalAnchorProps = isExternalAnchor && safeLink
+    ? {
+        href: safeLink.href,
+        target: '_blank' as const,
+        rel: 'noopener noreferrer',
+      }
+    : {};
 
   const spanClass =
     item.colSpan === 2
@@ -1005,7 +1070,9 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
     poster: string | undefined,
     titleText: string,
     controlsPosition: 'bottom-right' | 'top-right' = 'bottom-right',
-    mediaClassName = 'w-full h-full object-cover'
+    mediaClassName = 'w-full h-full object-cover',
+    videoAspectRatio?: string,
+    videoResponsiveAspectRatios?: ResponsiveVideoAspectMap
   ) => {
     if (!parsedVideo) return null;
     if (parsedVideo.type === 'iframe') {
@@ -1044,6 +1111,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
             tabIndex={0}
             aria-label="Reproducir video (ahorro de datos)"
             onClick={(e) => {
+              e.preventDefault();
               e.stopPropagation();
               setSaveDataUnlocked(true);
             }}
@@ -1067,22 +1135,17 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
 
     return (
       <>
-        <video
-          key={parsedVideo.src}
-          ref={(el) => {
-            videoRef.current = el;
-            if (el) {
-              el.defaultMuted = true;
-              el.setAttribute('muted', '');
-              el.setAttribute('autoplay', '');
-            }
-          }}
-          src={parsedVideo.src}
+        <ResponsiveBannerVideo
+          src={(item.videoUrl || '').trim() || parsedVideo.src}
           poster={poster || undefined}
+          title={titleText}
+          aspectRatio={videoAspectRatio}
+          responsiveAspectRatios={videoResponsiveAspectRatios}
+          fillContainer
+          videoRef={videoRef}
           autoPlay={isVideoInViewport}
           muted={isMuted}
           loop
-          playsInline
           preload={isVideoInViewport ? 'metadata' : 'none'}
           onCanPlay={(e) => {
             const el = e.currentTarget;
@@ -1159,24 +1222,31 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
             ? 'bg-[#EA580C] text-white'
             : 'bg-[#3D2818] text-white dark:bg-[#0284C7]';
 
-    const badgeParts = item.badge.trim().split(/\s+/);
+    const badgeParts = (item.badge || '').trim().split(/\s+/).filter(Boolean);
     const hasPrefixHasta = badgeParts[0]?.toUpperCase() === 'HASTA' && badgeParts.length > 1;
     const badgeMain = hasPrefixHasta ? badgeParts.slice(1).join(' ') : item.badge;
     const showVideo = showCardVideo;
+    const editorialPrice = item.isFreeCard ? manualPrice : manualPrice;
+    const editorialOriginalPrice = item.isFreeCard ? manualOriginalPrice : manualOriginalPrice;
 
-    const CardTag = previewOnly ? 'div' : 'button';
+    const CardTag = previewOnly ? 'div' : isExternalAnchor ? 'a' : 'button';
 
     return (
       <CardTag
         {...(!previewOnly
-          ? {
-              type: 'button' as const,
-              onClick: openClickedProductOnly,
-              'aria-label': `${item.title} - Ver producto`,
-            }
+          ? isExternalAnchor
+            ? {
+                ...externalAnchorProps,
+                'aria-label': `${item.title || 'Tarjeta promocional'} - Abrir enlace`,
+              }
+            : {
+                type: 'button' as const,
+                onClick: openClickedProductOnly,
+                'aria-label': `${item.title || 'Tarjeta promocional'} - Ver detalle`,
+              }
           : {})}
         style={customCardSurfaceStyle}
-        className={`group glass-card-frame relative overflow-hidden rounded-2xl border hover:scale-[1.015] transition duration-300 ease-out flex flex-col justify-between text-center ${
+        className={`group glass-card-frame relative overflow-hidden rounded-2xl border hover:scale-[1.015] transition duration-300 ease-out flex flex-col justify-between text-center no-underline ${
           compactDensity ? 'p-2.5 sm:p-3' : 'p-3 sm:p-3.5'
         } ${minHeightClass} h-full w-full ${bgClasses} ${spanClass} ${
           previewOnly ? '' : 'cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0EA5E9]'
@@ -1195,8 +1265,8 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
             {item.title || 'Esenciales para tu hogar'}
           </h3>
 
-          {/* Cápsula principal de descuento */}
-          {(() => {
+          {/* Cápsula principal de descuento / etiqueta */}
+          {badgeMain && (() => {
             const editorialOfferStyle = getSolidBadgeStyle(
               item.badgeColor || item.offerBadgeColor || matchedProduct?.offerBadgeColor
             );
@@ -1220,6 +1290,20 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
               </div>
             );
           })()}
+
+          {typeof editorialPrice === 'number' && (
+            <div className="inline-flex flex-wrap items-baseline justify-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/85 dark:bg-slate-900/80 border border-white/70 dark:border-white/15 shadow-2xs">
+              <span className="text-xs sm:text-sm font-black tabular-nums text-slate-950 dark:text-white">
+                {formatARS(editorialPrice)}
+              </span>
+              {typeof editorialOriginalPrice === 'number' &&
+                editorialOriginalPrice > editorialPrice && (
+                  <span className="text-[10px] line-through tabular-nums text-slate-400">
+                    {formatARS(editorialOriginalPrice)}
+                  </span>
+                )}
+            </div>
+          )}
 
           {/* Cápsula blanca secundaria de cuotas / extra */}
           {item.installmentsText && (
@@ -1291,7 +1375,11 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
           {showVideo && parsedVideo ? (
             <div
               ref={videoContainerRef}
-              className="relative w-full h-28 sm:h-32 rounded-lg overflow-hidden bg-slate-950 border border-black/10 shadow-xs"
+              className={`relative w-full ${
+                item.colSpan === 2
+                  ? 'aspect-[16/9] sm:aspect-[21/9]'
+                  : 'aspect-[16/10] sm:aspect-[16/9]'
+              } rounded-lg overflow-hidden bg-slate-950 border border-black/10 shadow-xs`}
             >
               {parsedVideo.type === 'iframe' ? (
                 <iframe
@@ -1320,6 +1408,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                     tabIndex={0}
                     aria-label="Reproducir video (ahorro de datos)"
                     onClick={(e) => {
+                      e.preventDefault();
                       e.stopPropagation();
                       setSaveDataUnlocked(true);
                     }}
@@ -1340,22 +1429,20 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                 </>
               ) : (
                 <>
-                  <video
-                    key={parsedVideo.src}
-                    ref={(el) => {
-                      videoRef.current = el;
-                      if (el) {
-                        el.defaultMuted = true;
-                        el.setAttribute('muted', '');
-                        el.setAttribute('autoplay', '');
-                      }
-                    }}
-                    src={parsedVideo.src}
+                  <ResponsiveBannerVideo
+                    src={(item.videoUrl || '').trim() || parsedVideo.src}
                     poster={activeEditorialImage || undefined}
+                    title={item.title}
+                    responsiveAspectRatios={
+                      item.colSpan === 2
+                        ? { mobile: '16/9', tablet: '21/9', desktop: '21/9' }
+                        : { mobile: '16/10', tablet: '16/9', desktop: '16/9' }
+                    }
+                    fillContainer
+                    videoRef={videoRef}
                     autoPlay={isVideoInViewport}
                     muted={isMuted}
                     loop
-                    playsInline
                     preload={isVideoInViewport ? 'metadata' : 'none'}
                     onCanPlay={(e) => {
                       const el = e.currentTarget;
@@ -1366,7 +1453,6 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                       }
                     }}
                     onError={() => setVideoError(true)}
-                    className="w-full h-full object-cover"
                   />
                   <div className="absolute bottom-1.5 right-1.5 z-20 flex items-center gap-1">
                     <span
@@ -1420,6 +1506,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                   tabIndex={0}
                   aria-label={`Ver imagen ${idx + 1} de ${editorialImages.length}`}
                   onClick={(e) => {
+                    e.preventDefault();
                     e.stopPropagation();
                     setActiveSlideIdx(idx);
                   }}
@@ -1457,24 +1544,43 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   if (item.variant === 'video-promo') {
     const displayTitle = item.title || matchedProduct?.title || 'Producto en video';
     const posterSrc = item.image || matchedProduct?.image || '';
-    const displayPrice = matchedProduct?.price;
-    const discountPct = matchedProduct ? getDiscountPct(matchedProduct) : 0;
+    const displayPrice = item.isFreeCard
+      ? manualPrice
+      : matchedProduct?.price ?? manualPrice;
+    const displayOriginalPrice = item.isFreeCard
+      ? manualOriginalPrice
+      : matchedProduct?.originalPrice ?? manualOriginalPrice;
+    const discountPct =
+      typeof displayPrice === 'number' &&
+      typeof displayOriginalPrice === 'number' &&
+      displayOriginalPrice > displayPrice
+        ? computeDiscountPct(displayPrice, displayOriginalPrice)
+        : item.isFreeCard
+          ? 0
+          : matchedProduct
+            ? getDiscountPct(matchedProduct)
+            : 0;
     const hasPlayableVideo = showCardVideo;
 
-    const CardTag = previewOnly ? 'div' : 'button';
+    const CardTag = previewOnly ? 'div' : isExternalAnchor ? 'a' : 'button';
 
     if (!useCustomDesign) {
       return (
         <CardTag
           {...(!previewOnly
-            ? {
-                type: 'button' as const,
-                onClick: openClickedProductOnly,
-                'aria-label': `${displayTitle} - Ver producto`,
-              }
+            ? isExternalAnchor
+              ? {
+                  ...externalAnchorProps,
+                  'aria-label': `${displayTitle} - Abrir enlace`,
+                }
+              : {
+                  type: 'button' as const,
+                  onClick: openClickedProductOnly,
+                  'aria-label': `${displayTitle} - Ver detalle`,
+                }
             : {})}
           style={customCardSurfaceStyle}
-          className={`group ${
+          className={`group no-underline ${
             hasCustomCardBg ? 'glass-card-frame' : 'glass-product-card'
           } rounded-2xl ${
             customCardBorder ? 'border' : ''
@@ -1486,10 +1592,21 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
         >
           <div
             ref={videoContainerRef}
-            className="relative aspect-square w-full overflow-hidden bg-slate-100 dark:bg-slate-800 flex items-center justify-center"
+            className={`relative ${
+              item.colSpan === 2 ? 'aspect-[4/3] sm:aspect-[16/9]' : 'aspect-square'
+            } w-full overflow-hidden bg-slate-100 dark:bg-slate-800 flex items-center justify-center`}
           >
             {hasPlayableVideo && parsedVideo ? (
-              renderInlineVideoPlayer(posterSrc, displayTitle, 'top-right')
+              renderInlineVideoPlayer(
+                posterSrc,
+                displayTitle,
+                'top-right',
+                'w-full h-full object-cover',
+                undefined,
+                item.colSpan === 2
+                  ? { mobile: '4/3', tablet: '16/9', desktop: '16/9' }
+                  : { mobile: '1/1', tablet: '1/1', desktop: '1/1' }
+              )
             ) : !imgError && posterSrc ? (
               <OptimizedImage
                 src={posterSrc}
@@ -1568,9 +1685,17 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
 
             {typeof displayPrice === 'number' && (
               <div className="flex items-center justify-between gap-1 pt-0.5">
-                <span className="text-sm sm:text-base font-bold text-slate-950 dark:text-white tabular-nums tracking-tight">
-                  {formatARS(displayPrice)}
-                </span>
+                <div className="flex flex-wrap items-baseline gap-1.5 min-w-0">
+                  <span className="text-sm sm:text-base font-bold text-slate-950 dark:text-white tabular-nums tracking-tight">
+                    {formatARS(displayPrice)}
+                  </span>
+                  {typeof displayOriginalPrice === 'number' &&
+                    displayOriginalPrice > displayPrice && (
+                      <span className="text-[10px] line-through tabular-nums text-slate-400 dark:text-slate-500">
+                        {formatARS(displayOriginalPrice)}
+                      </span>
+                    )}
+                </div>
                 {discountPct > 0 && (() => {
                   const vidOfferStyle = getSolidBadgeStyle(
                     item.offerBadgeColor || matchedProduct?.offerBadgeColor
@@ -1578,7 +1703,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                   return (
                     <span
                       style={vidOfferStyle}
-                      className={`text-[9px] font-bold px-1.5 py-0.5 rounded-xs leading-none tabular-nums border ${
+                      className={`text-[9px] font-bold px-1.5 py-0.5 rounded-xs leading-none tabular-nums border shrink-0 ${
                         vidOfferStyle
                           ? ''
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
@@ -1598,16 +1723,25 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
     return (
       <CardTag
         {...(!previewOnly
-          ? {
-              type: 'button' as const,
-              onClick: openClickedProductOnly,
-              'aria-label': `${displayTitle} - Ver producto`,
-            }
+          ? isExternalAnchor
+            ? {
+                ...externalAnchorProps,
+                'aria-label': `${displayTitle} - Abrir enlace`,
+              }
+            : {
+                type: 'button' as const,
+                onClick: openClickedProductOnly,
+                'aria-label': `${displayTitle} - Ver detalle`,
+              }
           : {})}
         style={customCardSurfaceStyle}
-        className={`group glass-card-frame relative overflow-hidden rounded-2xl border ${
+        className={`group no-underline glass-card-frame relative overflow-hidden rounded-2xl border ${
           customCardBorder ? '' : 'border-white/30 dark:border-white/15'
-        } ${hasCustomCardBg ? '' : 'bg-slate-950/90'} hover:scale-[1.015] transition duration-300 ease-out flex flex-col justify-between text-left ${minHeightClass} h-full w-full ${spanClass} ${
+        } ${hasCustomCardBg ? '' : 'bg-slate-950/90'} hover:scale-[1.015] transition duration-300 ease-out flex flex-col justify-between text-left ${minHeightClass} ${
+          item.colSpan === 2
+            ? 'aspect-[4/3] sm:aspect-[16/10]'
+            : 'aspect-[2/3] sm:aspect-[3/4]'
+        } h-full w-full ${spanClass} ${
           previewOnly ? '' : 'cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0EA5E9]'
         }`}
       >
@@ -1645,6 +1779,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                   tabIndex={0}
                   aria-label="Reproducir video (ahorro de datos)"
                   onClick={(e) => {
+                    e.preventDefault();
                     e.stopPropagation();
                     setSaveDataUnlocked(true);
                   }}
@@ -1664,22 +1799,20 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                 </span>
               </>
             ) : (
-              <video
-                key={parsedVideo.src}
-                ref={(el) => {
-                  videoRef.current = el;
-                  if (el) {
-                    el.defaultMuted = true;
-                    el.setAttribute('muted', '');
-                    el.setAttribute('autoplay', '');
-                  }
-                }}
-                src={parsedVideo.src}
+              <ResponsiveBannerVideo
+                src={(item.videoUrl || '').trim() || parsedVideo.src}
                 poster={posterSrc || undefined}
+                title={displayTitle}
+                responsiveAspectRatios={
+                  item.colSpan === 2
+                    ? { mobile: '4/3', tablet: '16/10', desktop: '16/10' }
+                    : { mobile: '2/3', tablet: '3/4', desktop: '3/4' }
+                }
+                fillContainer
+                videoRef={videoRef}
                 autoPlay={isVideoInViewport}
                 muted={isMuted}
                 loop
-                playsInline
                 preload={isVideoInViewport ? 'metadata' : 'none'}
                 onCanPlay={(e) => {
                   const el = e.currentTarget;
@@ -1690,7 +1823,6 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                   }
                 }}
                 onError={() => setVideoError(true)}
-                className="w-full h-full object-cover"
               />
             )
           ) : !imgError && posterSrc ? (
@@ -1770,6 +1902,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                 tabIndex={0}
                 aria-label={`Agregar ${displayTitle} al carrito`}
                 onClick={(e) => {
+                  e.preventDefault();
                   e.stopPropagation();
                   onAddToCart?.(matchedProduct, 1);
                 }}
@@ -1850,13 +1983,25 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
 
           {typeof displayPrice === 'number' && (
             <div className="flex items-center justify-between gap-1 pt-0.5">
-              <span
-                className={`text-sm sm:text-base font-black tabular-nums tracking-tight ${
-                  hasCustomCardBg && !isCustomCardDark ? 'text-slate-950' : 'text-white'
-                }`}
-              >
-                {formatARS(displayPrice)}
-              </span>
+              <div className="flex flex-wrap items-baseline gap-1.5 min-w-0">
+                <span
+                  className={`text-sm sm:text-base font-black tabular-nums tracking-tight ${
+                    hasCustomCardBg && !isCustomCardDark ? 'text-slate-950' : 'text-white'
+                  }`}
+                >
+                  {formatARS(displayPrice)}
+                </span>
+                {typeof displayOriginalPrice === 'number' &&
+                  displayOriginalPrice > displayPrice && (
+                    <span
+                      className={`text-[10px] line-through tabular-nums ${
+                        hasCustomCardBg && !isCustomCardDark ? 'text-slate-500' : 'text-slate-300'
+                      }`}
+                    >
+                      {formatARS(displayOriginalPrice)}
+                    </span>
+                  )}
+              </div>
               {discountPct > 0 && (() => {
                 const vidOfferStyle = getSolidBadgeStyle(
                   item.offerBadgeColor || matchedProduct?.offerBadgeColor
@@ -1864,7 +2009,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                 return (
                   <span
                     style={vidOfferStyle}
-                    className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-md leading-none tabular-nums ${
+                    className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-md leading-none tabular-nums shrink-0 ${
                       vidOfferStyle ? 'glass-badge-custom border' : 'glass-badge-amber'
                     }`}
                   >
@@ -2073,36 +2218,63 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   }
 
   // ===========================================================================
-  // ESTILO 4: TARJETA PRODUCTO MERCADO LIBRE (foto + ⚡ reloj o MÁS VENDIDO + carrito)
+  // ESTILO 4: TARJETA PRODUCTO MERCADO LIBRE / TARJETA LIBRE
   // ===========================================================================
-  const displayTitle = matchedProduct?.title || item.title;
-  const displayImage = matchedProduct?.image || item.image;
-  const displayPrice = matchedProduct?.price ?? 164900;
-  const displayOriginal = matchedProduct?.originalPrice ?? 215000;
-  const discountPct = matchedProduct
-    ? getDiscountPct(matchedProduct)
-    : 35;
-  const freeShippingLabel =
-    item.subtitle ||
-    (matchedProduct?.freeShipping ? 'Envío gratis' : 'Envío rápido');
-  const soldText = matchedProduct
-    ? `+${matchedProduct.soldQuantity} vendidos`
-    : '';
+  const displayTitle = item.isFreeCard
+    ? item.title || 'Tarjeta promocional'
+    : matchedProduct?.title || item.title;
+  const displayImage = item.isFreeCard
+    ? item.image || ''
+    : matchedProduct?.image || item.image;
+  const displayPrice = item.isFreeCard
+    ? manualPrice
+    : matchedProduct?.price ?? manualPrice ?? 164900;
+  const displayOriginal = item.isFreeCard
+    ? manualOriginalPrice
+    : matchedProduct?.originalPrice ?? manualOriginalPrice ?? 215000;
+  const discountPct =
+    typeof displayPrice === 'number' &&
+    typeof displayOriginal === 'number' &&
+    displayOriginal > displayPrice
+      ? computeDiscountPct(displayPrice, displayOriginal)
+      : item.isFreeCard
+        ? 0
+        : matchedProduct
+          ? getDiscountPct(matchedProduct)
+          : 35;
+  const freeShippingLabel = item.isFreeCard
+    ? item.subtitle?.trim() || ''
+    : item.subtitle ||
+      (matchedProduct?.freeShipping ? 'Envío gratis' : 'Envío rápido');
+  const soldText = item.isFreeCard
+    ? item.installmentsText?.trim() || ''
+    : matchedProduct
+      ? `+${matchedProduct.soldQuantity} vendidos`
+      : '';
+
+  const SpotlightTag = isExternalAnchor ? 'a' : 'div';
 
   return (
-    <div
-      onClick={openClickedProductOnly}
-      role={previewOnly ? undefined : 'button'}
-      tabIndex={previewOnly ? undefined : 0}
-      onKeyDown={(e) => {
-        if (previewOnly) return;
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openClickedProductOnly();
-        }
-      }}
+    <SpotlightTag
+      {...(isExternalAnchor
+        ? {
+            ...externalAnchorProps,
+            'aria-label': `${displayTitle} - Abrir enlace`,
+          }
+        : {
+            onClick: openClickedProductOnly,
+            role: previewOnly ? undefined : 'button',
+            tabIndex: previewOnly ? undefined : 0,
+            onKeyDown: (e: React.KeyboardEvent) => {
+              if (previewOnly) return;
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                openClickedProductOnly();
+              }
+            },
+          })}
       style={customCardSurfaceStyle}
-      className={`group ${
+      className={`group no-underline ${
         hasCustomCardBg
           ? `glass-card-frame border ${customCardBorder ? '' : 'border-white/75 dark:border-white/15'}`
           : 'glass-product-card'
@@ -2121,7 +2293,13 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
         }`}
       >
         {showCardVideo && parsedVideo ? (
-          renderInlineVideoPlayer(displayImage, displayTitle, 'top-right')
+          renderInlineVideoPlayer(
+            displayImage,
+            displayTitle,
+            'top-right',
+            'w-full h-full object-cover',
+            '1/1'
+          )
         ) : !imgError && displayImage ? (
           <OptimizedImage
             src={displayImage}
@@ -2261,7 +2439,9 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                 </span>
               );
             })()}
-            {displayOriginal > displayPrice && (
+            {typeof displayOriginal === 'number' &&
+              typeof displayPrice === 'number' &&
+              displayOriginal > displayPrice && (
               <span
                 className={`text-[10px] line-through tabular-nums ${
                   isCustomCardDark
@@ -2274,41 +2454,47 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
             )}
           </div>
 
-          <div className="flex items-baseline justify-between gap-1">
-            <span
-              className={`text-sm sm:text-base font-bold tabular-nums tracking-tight truncate ${
-                isCustomCardDark
-                  ? 'text-white'
-                  : 'text-slate-950 dark:text-white'
-              }`}
-            >
-              {formatARS(displayPrice)}
-            </span>
-            {soldText && !timerEnabled && (
-              <span
-                style={customItemExtraColor ? { color: customItemExtraColor } : undefined}
-                className={`text-[9px] truncate tabular-nums ${
-                  customItemExtraColor
-                    ? ''
-                    : isCustomCardDark
-                      ? 'text-slate-300'
-                      : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                {soldText}
-              </span>
-            )}
-          </div>
+          {(typeof displayPrice === 'number' || soldText) && (
+            <div className="flex items-baseline justify-between gap-1">
+              {typeof displayPrice === 'number' && (
+                <span
+                  className={`text-sm sm:text-base font-bold tabular-nums tracking-tight truncate ${
+                    isCustomCardDark
+                      ? 'text-white'
+                      : 'text-slate-950 dark:text-white'
+                  }`}
+                >
+                  {formatARS(displayPrice)}
+                </span>
+              )}
+              {soldText && !timerEnabled && (
+                <span
+                  style={customItemExtraColor ? { color: customItemExtraColor } : undefined}
+                  className={`text-[9px] truncate tabular-nums ${
+                    customItemExtraColor
+                      ? ''
+                      : isCustomCardDark
+                        ? 'text-slate-300'
+                        : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {soldText}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
-        {(() => {
+        {(freeShippingLabel || (item.isFreeCard && item.ctaLabel?.trim())) && (() => {
+          const footerLabel = freeShippingLabel || item.ctaLabel?.trim() || '';
+          if (!footerLabel) return null;
           if (item.subtitle?.trim() && customItemSubtitleColor) {
             return (
               <span
                 style={{ color: customItemSubtitleColor }}
                 className="inline-block self-start text-[10px] font-bold truncate max-w-full"
               >
-                {freeShippingLabel}
+                {footerLabel}
               </span>
             );
           }
@@ -2329,17 +2515,17 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                     ? 'px-1.5 py-0.5 rounded-md glass-badge-neutral leading-none'
                     : !useCustomDesign
                       ? 'glass-badge-neutral px-2 py-0.5 rounded-md text-slate-600 dark:text-slate-300 leading-none'
-                      : /env[ií]o gratis|llega gratis/i.test(freeShippingLabel)
+                      : /env[ií]o gratis|llega gratis/i.test(footerLabel)
                         ? 'glass-badge-emerald px-2 py-0.5 rounded-md leading-none'
                         : 'glass-badge-sky px-2 py-0.5 rounded-md leading-none'
               }`}
             >
-              {freeShippingLabel}
+              {footerLabel}
             </span>
           );
         })()}
       </div>
-    </div>
+    </SpotlightTag>
   );
 });
 

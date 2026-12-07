@@ -146,6 +146,10 @@
           "type": "array",
           "description": "Bounded list (max 20) of SEO keywords/tags"
         },
+        "cardBackground": {
+          "type": "object",
+          "description": "Dynamic visual card style configuration (modes: default, glass, clean, texture, custom; optional textureId, visualStyleId, palettePresetId, cardBgColor, cardBgColorEnd, cardBorderColor, and surface calibration)"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

@@ -15,7 +15,7 @@ import {
   MapPin,
   Play,
 } from 'lucide-react';
-import { Product, Question, Review } from '../types';
+import { Product, ProductCardBackgroundConfig, Question, Review } from '../types';
 import { SAMPLE_REVIEWS, SAMPLE_QUESTIONS } from '../data/products';
 import { FullscreenGalleryLightbox } from './FullscreenGalleryLightbox';
 import { RelatedProducts } from './RelatedProducts';
@@ -24,6 +24,7 @@ import { ProductQuestionsSection } from './ProductQuestionsSection';
 import { parseProductVideoSource, ParsedProductVideoSource } from '../utils/video';
 import { OptimizedImage } from './OptimizedImage';
 import { getShippingLabelStyle, getSolidBadgeStyle } from '../utils/badgeColors';
+import type { FlashBannerResolvedPalette } from '../config/productCardCustomization';
 import { useFirebase } from './FirebaseProvider';
 import {
   FirestorePageMeta,
@@ -55,6 +56,8 @@ interface ProductDetailModalProps {
     reviewCount: number
   ) => void;
   onReviewNotify?: (message: string) => void;
+  storeCardBackground?: ProductCardBackgroundConfig;
+  flashBannerPalette?: FlashBannerResolvedPalette;
 }
 
 const getDefaultQuestions = (productId: string): Question[] =>
@@ -93,6 +96,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   onOpenLogin,
   onReviewsStatsChange,
   onReviewNotify,
+  storeCardBackground,
+  flashBannerPalette,
 }) => {
   const { firebaseUser } = useFirebase();
   const [selectedQuantity, setSelectedQuantity] = useState(1);
@@ -137,6 +142,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     );
     return Array.from(new Set(merged));
   }, [product]);
+
+  const [useRawProductVideo, setUseRawProductVideo] = useState(false);
+
+  useEffect(() => {
+    setUseRawProductVideo(false);
+  }, [product?.id, product?.videoUrl]);
 
   const parsedVideo = useMemo(
     () => parseProductVideoSource(product?.videoUrl),
@@ -979,15 +990,37 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                                 allowFullScreen
                               />
                             ) : (
-                              <video
-                                ref={productVideoRef}
-                                src={media.source.src}
-                                poster={product.image}
-                                controls
-                                playsInline
-                                preload="metadata"
-                                className="w-full h-full max-h-[360px] object-contain bg-black rounded-xs"
-                              />
+                              (() => {
+                                const rawProductVideo = (product?.videoUrl || '').trim();
+                                const activeProductVideoSrc =
+                                  useRawProductVideo &&
+                                  rawProductVideo &&
+                                  !/player\.cloudinary\.com\/embed/i.test(rawProductVideo)
+                                    ? rawProductVideo
+                                    : media.source.src;
+                                return (
+                                  <video
+                                    key={activeProductVideoSrc}
+                                    ref={productVideoRef}
+                                    src={activeProductVideoSrc}
+                                    poster={product.image}
+                                    controls
+                                    playsInline
+                                    preload="metadata"
+                                    onError={() => {
+                                      if (
+                                        !useRawProductVideo &&
+                                        rawProductVideo &&
+                                        rawProductVideo !== media.source.src &&
+                                        !/player\.cloudinary\.com\/embed/i.test(rawProductVideo)
+                                      ) {
+                                        setUseRawProductVideo(true);
+                                      }
+                                    }}
+                                    className="w-full h-full max-h-[360px] object-contain bg-black rounded-xs"
+                                  />
+                                );
+                              })()
                             )}
                           </div>
                         ) : (
@@ -1284,6 +1317,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               currentProduct={product}
               allProducts={allProducts}
               onSelectProduct={onSelectProduct}
+              storeCardBackground={storeCardBackground}
+              flashBannerPalette={flashBannerPalette}
             />
           )}
         </div>

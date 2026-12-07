@@ -8,6 +8,8 @@ import {
   Check,
   Clock,
   Copy,
+  DollarSign,
+  ExternalLink,
   Eye,
   Film,
   Flame,
@@ -15,6 +17,7 @@ import {
   Images,
   Layers,
   LayoutGrid,
+  Link2,
   Maximize2,
   Monitor,
   Palette,
@@ -64,6 +67,7 @@ import {
   createPromoCardFromProduct,
   parseVideoSource,
   resolvePromoGridBlocks,
+  sanitizePromoLinkUrl,
   sanitizeVisualCategoriesSectionStyle,
   savePromoBannerConfig,
   syncConfigWithBlocks,
@@ -354,6 +358,35 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
   const [promoVideoUploadProgress, setPromoVideoUploadProgress] = useState<
     number | null
   >(null);
+  const [isCreatingFreeCard, setIsCreatingFreeCard] = useState(false);
+  const [freeCardUploadProgress, setFreeCardUploadProgress] = useState<number | null>(null);
+  const [freeCardDraft, setFreeCardDraft] = useState<{
+    variant: 'product-spotlight' | 'video-promo' | 'editorial-promo';
+    title: string;
+    subtitle: string;
+    badge: string;
+    mediaMode: 'images' | 'video';
+    image: string;
+    videoUrl: string;
+    price: string;
+    originalPrice: string;
+    linkUrl: string;
+    ctaLabel: string;
+    showFlashTimer: boolean;
+  }>({
+    variant: 'product-spotlight',
+    title: '',
+    subtitle: '',
+    badge: 'DESTACADO',
+    mediaMode: 'images',
+    image: '',
+    videoUrl: '',
+    price: '',
+    originalPrice: '',
+    linkUrl: '',
+    ctaLabel: 'Ver más',
+    showFlashTimer: false,
+  });
 
   // Storefront Exact Preview Modal State
   const [previewModalScope, setPreviewModalScope] = useState<
@@ -370,6 +403,8 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
   const promoPosterInputRef = useRef<HTMLInputElement>(null);
   const promoSlotFileRef = useRef<HTMLInputElement>(null);
   const promoSlotTargetRef = useRef<number>(0);
+  const freeCardImageInputRef = useRef<HTMLInputElement>(null);
+  const freeCardVideoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setHeroDraft(heroSettings);
@@ -868,33 +903,120 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
     }
   };
 
-  const handleAddPromoCard = () => {
-    const fallbackProduct = products[0];
-    const newItem: PromoBannerItem = {
-      id: `promo-${Date.now()}`,
-      variant: 'editorial-promo',
-      badge: 'HASTA 25% OFF',
-      title: fallbackProduct?.title || 'Nuevo Banner Promocional',
-      subtitle: fallbackProduct?.categoryLabel || 'Oferta destacada',
-      installmentsText: 'HASTA 6 CUOTAS SIN INTERÉS',
-      ctaLabel: 'Ver producto',
-      image:
-        fallbackProduct?.image ||
-        '/src/assets/images/espresso_home_maker_1794535609235.jpg',
-      videoUrl: '',
+  const openFreeCardCreator = () => {
+    setFreeCardDraft({
+      variant: 'product-spotlight',
+      title: '',
+      subtitle: '',
+      badge: 'DESTACADO',
       mediaMode: 'images',
-      imageAlt: fallbackProduct?.title || 'Banner promocional',
-      categoryId:
-        fallbackProduct?.category || selectableCategories[0]?.id || 'electronica',
-      productId: fallbackProduct?.id,
-      flashProductIds: products.slice(0, 3).map((p) => p.id),
-      showFlashTimer: true,
+      image: '',
+      videoUrl: '',
+      price: '',
+      originalPrice: '',
+      linkUrl: '',
+      ctaLabel: 'Ver más',
+      showFlashTimer: false,
+    });
+    setFreeCardUploadProgress(null);
+    setIsCreatingFreeCard(true);
+  };
+
+  const handleFreeCardImageUpload = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    try {
+      const res = await compressCategoryImageFileDetailed(file, 1280);
+      if (res.dataUrl) {
+        setFreeCardDraft((prev) => ({
+          ...prev,
+          image: res.dataUrl,
+          mediaMode: prev.videoUrl.trim() ? prev.mediaMode : 'images',
+        }));
+        showToast(
+          res.format === 'svg'
+            ? 'Imagen SVG cargada para Tarjeta Libre'
+            : `Imagen WebP lista (${formatFileBytes(res.compressedBytes)})`
+        );
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No se pudo procesar la imagen'
+      );
+    }
+  };
+
+  const handleFreeCardVideoUpload = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setFreeCardUploadProgress(1);
+    try {
+      const res = await uploadVideoWithSmartFallback(file, {
+        folder: 'promo-banners',
+        onProgress: (pct) => setFreeCardUploadProgress(pct),
+      });
+      if (!res.ok || !res.url) {
+        showToast(res.message);
+        return;
+      }
+      setFreeCardDraft((prev) => ({
+        ...prev,
+        videoUrl: res.url || '',
+        mediaMode: 'video',
+        variant: prev.variant === 'editorial-promo' ? 'editorial-promo' : 'video-promo',
+      }));
+      showToast(res.message);
+    } finally {
+      setFreeCardUploadProgress(null);
+    }
+  };
+
+  const buildFreeCardItemFromDraft = (): PromoBannerItem => {
+    const parsedPrice = Number(freeCardDraft.price);
+    const parsedOriginal = Number(freeCardDraft.originalPrice);
+    const cleanImg = freeCardDraft.image.trim();
+    const cleanVideo = freeCardDraft.videoUrl.trim();
+    const cleanTitle = freeCardDraft.title.trim() || 'Nueva Tarjeta Libre';
+    return {
+      id: `promo-free-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      variant: freeCardDraft.variant,
+      isFreeCard: true,
+      productId: undefined,
+      badge: freeCardDraft.badge.trim(),
+      title: cleanTitle,
+      subtitle: freeCardDraft.subtitle.trim(),
+      installmentsText: '',
+      ctaLabel: freeCardDraft.ctaLabel.trim() || 'Ver más',
+      image: cleanImg,
+      images: cleanImg ? [cleanImg] : undefined,
+      videoUrl: cleanVideo,
+      mediaMode: cleanVideo && freeCardDraft.mediaMode === 'video' ? 'video' : 'images',
+      imageAlt: cleanTitle,
+      customPrice:
+        Number.isFinite(parsedPrice) && parsedPrice > 0
+          ? Math.round(parsedPrice)
+          : undefined,
+      customOriginalPrice:
+        Number.isFinite(parsedOriginal) && parsedOriginal > 0
+          ? Math.round(parsedOriginal)
+          : undefined,
+      linkUrl: freeCardDraft.linkUrl.trim() || undefined,
+      showFlashTimer: freeCardDraft.showFlashTimer,
       timerHours: 24,
       timerExpiresAt: new Date(Date.now() + 24 * 3600_000).toISOString(),
       colSpan: 1,
       themeStyle: 'warm-cream',
       customColorsEnabled: true,
     };
+  };
+
+  const handleConfirmCreateFreeCard = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!freeCardDraft.title.trim()) {
+      showToast('Ingresá un título para crear la Tarjeta Libre');
+      return;
+    }
+    const newItem = buildFreeCardItemFromDraft();
     setPromoDraft((prev) => {
       const blocks = resolvePromoGridBlocks(prev).map((b, bIdx) => {
         if (bIdx !== selectedBlockIdx) return b;
@@ -904,6 +1026,8 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
       });
       return syncConfigWithBlocks(blocks, prev.visualCategoriesSectionStyle);
     });
+    setIsCreatingFreeCard(false);
+    showToast(`Tarjeta Libre "${newItem.title}" agregada al bloque`);
   };
 
   const handleMovePromoCard = (index: number, dir: -1 | 1) => {
@@ -1044,24 +1168,42 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
       titleColor: sanitizeHexColor(b.titleColor),
       subtitleColor: sanitizeHexColor(b.subtitleColor),
       badgeColor: sanitizeHexColor(b.badgeColor),
-      items: b.items.map((item) => ({
-        ...item,
-        timerColor: normalizeFlashTimerColor(item.timerColor),
-        timerOpacity:
-          typeof item.timerOpacity === 'number' && Number.isFinite(item.timerOpacity)
-            ? Math.max(0, Math.min(100, Math.round(item.timerOpacity)))
-            : undefined,
-        titleColor: sanitizeHexColor(item.titleColor),
-        badgeColor: sanitizeHexColor(item.badgeColor),
-        subtitleColor: sanitizeHexColor(item.subtitleColor),
-        extraColor: sanitizeHexColor(item.extraColor),
-        offerBadgeColor: sanitizeHexColor(item.offerBadgeColor),
-        freeShippingColor: sanitizeHexColor(item.freeShippingColor),
-        cardBgColor: sanitizeHexColor(item.cardBgColor),
-        cardBgColorEnd: sanitizeHexColor(item.cardBgColorEnd),
-        cardBorderColor: sanitizeHexColor(item.cardBorderColor),
-        customColorsEnabled: item.customColorsEnabled !== false,
-      })),
+      items: b.items.map((item) => {
+        const isFree = Boolean(item.isFreeCard);
+        return {
+          ...item,
+          isFreeCard: isFree || undefined,
+          productId: isFree ? undefined : item.productId,
+          customPrice:
+            typeof item.customPrice === 'number' &&
+            Number.isFinite(item.customPrice) &&
+            item.customPrice > 0
+              ? Math.round(item.customPrice)
+              : undefined,
+          customOriginalPrice:
+            typeof item.customOriginalPrice === 'number' &&
+            Number.isFinite(item.customOriginalPrice) &&
+            item.customOriginalPrice > 0
+              ? Math.round(item.customOriginalPrice)
+              : undefined,
+          linkUrl: item.linkUrl?.trim() || undefined,
+          timerColor: normalizeFlashTimerColor(item.timerColor),
+          timerOpacity:
+            typeof item.timerOpacity === 'number' && Number.isFinite(item.timerOpacity)
+              ? Math.max(0, Math.min(100, Math.round(item.timerOpacity)))
+              : undefined,
+          titleColor: sanitizeHexColor(item.titleColor),
+          badgeColor: sanitizeHexColor(item.badgeColor),
+          subtitleColor: sanitizeHexColor(item.subtitleColor),
+          extraColor: sanitizeHexColor(item.extraColor),
+          offerBadgeColor: sanitizeHexColor(item.offerBadgeColor),
+          freeShippingColor: sanitizeHexColor(item.freeShippingColor),
+          cardBgColor: sanitizeHexColor(item.cardBgColor),
+          cardBgColorEnd: sanitizeHexColor(item.cardBgColorEnd),
+          cardBorderColor: sanitizeHexColor(item.cardBorderColor),
+          customColorsEnabled: item.customColorsEnabled !== false,
+        };
+      }),
     }));
     const promoPayload: PromoBannerGridConfig = syncConfigWithBlocks(
       cleanedBlocks,
@@ -2392,9 +2534,12 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                           mediaMode: val.trim() ? 'video' : 'image',
                         });
                       }}
-                      placeholder="URL MP4 / YouTube / Vimeo o usá Subir video..."
+                      placeholder="URL Cloudinary / MP4 / YouTube / Vimeo o usá Subir video..."
                       className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-[11px] text-slate-900 dark:text-white"
                     />
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Compatible con videos de Cloudinary (<code className="font-mono">res.cloudinary.com/.../video/upload/...</code>), reproducción automática y ajuste 100% cover sin deformación.
+                    </p>
 
                     {/* Imagen para Escritorio (PC / Tablet) */}
                     <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/70 space-y-2">
@@ -2822,6 +2967,26 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
             accept="image/*"
             onChange={(e) => {
               handlePromoSlotImageUpload(e.target.files);
+              e.target.value = '';
+            }}
+            className="hidden"
+          />
+          <input
+            ref={freeCardImageInputRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => {
+              void handleFreeCardImageUpload(e.target.files);
+              e.target.value = '';
+            }}
+            className="hidden"
+          />
+          <input
+            ref={freeCardVideoInputRef}
+            type="file"
+            accept="video/mp4,video/webm,video/quicktime,video/*"
+            onChange={(e) => {
+              void handleFreeCardVideoUpload(e.target.files);
               e.target.value = '';
             }}
             className="hidden"
@@ -3422,14 +3587,394 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
 
               <button
                 type="button"
-                onClick={handleAddPromoCard}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 border border-sky-200 dark:border-sky-800 text-[#0284C7] dark:text-sky-300 font-bold cursor-pointer whitespace-nowrap"
+                onClick={openFreeCardCreator}
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                  isCreatingFreeCard
+                    ? 'bg-[#0284C7] border-[#0284C7] text-white'
+                    : 'bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                }`}
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Agregar tarjeta libre</span>
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>+ Tarjeta Libre</span>
               </button>
             </div>
           </div>
+
+          {/* Dedicated Creation Flow for "Tarjetas Libres" */}
+          {isCreatingFreeCard && (
+            <form
+              onSubmit={handleConfirmCreateFreeCard}
+              className="p-4 rounded-xl border-2 border-emerald-300/80 dark:border-emerald-800 bg-emerald-50/45 dark:bg-emerald-950/20 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-emerald-200/80 dark:border-emerald-900/50">
+                <div>
+                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>Nueva Tarjeta Libre (independiente del catálogo)</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    Configurá manualmente título, subtítulo, imagen o video, precio opcional y enlace de destino sin vincular ningún producto.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsCreatingFreeCard(false)}
+                  aria-label="Cerrar creador de tarjeta libre"
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <div className="lg:col-span-8 space-y-3">
+                  {/* Style selector */}
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                      Diseño visual de la tarjeta
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5 p-1 bg-white/80 dark:bg-slate-900/70 rounded-lg border border-slate-200 dark:border-slate-700">
+                      {(
+                        [
+                          { id: 'product-spotlight', label: 'Tarjeta Clásica' },
+                          { id: 'video-promo', label: 'Tarjeta Video / Poster' },
+                          { id: 'editorial-promo', label: 'Tarjeta Editorial' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setFreeCardDraft((prev) => ({
+                              ...prev,
+                              variant: opt.id,
+                              mediaMode:
+                                opt.id === 'video-promo' && prev.videoUrl.trim()
+                                  ? 'video'
+                                  : prev.mediaMode,
+                            }))
+                          }
+                          className={`py-1.5 px-2 rounded-md font-semibold text-center truncate cursor-pointer ${
+                            freeCardDraft.variant === opt.id
+                              ? 'bg-[#0284C7] text-white shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Title, Subtitle, Badge */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        Título *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={freeCardDraft.title}
+                        onChange={(e) =>
+                          setFreeCardDraft((prev) => ({ ...prev, title: e.target.value }))
+                        }
+                        placeholder="Ej: Promo Especial Fin de Semana"
+                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        Etiqueta / Badge
+                      </label>
+                      <input
+                        type="text"
+                        value={freeCardDraft.badge}
+                        onChange={(e) =>
+                          setFreeCardDraft((prev) => ({ ...prev, badge: e.target.value }))
+                        }
+                        placeholder="Ej: NUEVO / 20% OFF"
+                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        Subtítulo
+                      </label>
+                      <input
+                        type="text"
+                        value={freeCardDraft.subtitle}
+                        onChange={(e) =>
+                          setFreeCardDraft((prev) => ({
+                            ...prev,
+                            subtitle: e.target.value,
+                          }))
+                        }
+                        placeholder="Ej: Envío gratis en Córdoba o descripción breve"
+                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        Texto acción (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={freeCardDraft.ctaLabel}
+                        onChange={(e) =>
+                          setFreeCardDraft((prev) => ({
+                            ...prev,
+                            ctaLabel: e.target.value,
+                          }))
+                        }
+                        placeholder="Ej: Ver más"
+                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Price & Destination Link */}
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        Precio ($ ARS)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        value={freeCardDraft.price}
+                        onChange={(e) =>
+                          setFreeCardDraft((prev) => ({ ...prev, price: e.target.value }))
+                        }
+                        placeholder="Opcional"
+                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        Precio anterior
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        value={freeCardDraft.originalPrice}
+                        onChange={(e) =>
+                          setFreeCardDraft((prev) => ({
+                            ...prev,
+                            originalPrice: e.target.value,
+                          }))
+                        }
+                        placeholder="Opcional"
+                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white tabular-nums"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        Enlace de destino (URL o sección)
+                      </label>
+                      <input
+                        type="text"
+                        value={freeCardDraft.linkUrl}
+                        onChange={(e) =>
+                          setFreeCardDraft((prev) => ({
+                            ...prev,
+                            linkUrl: e.target.value,
+                          }))
+                        }
+                        placeholder="https://..., #ofertas, #catalogo o #categoria:hogar"
+                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
+                      />
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        {[
+                          { label: '#ofertas', value: '#ofertas' },
+                          { label: '#catalogo', value: '#catalogo' },
+                          ...(selectableCategories[0]
+                            ? [
+                                {
+                                  label: `#${selectableCategories[0].label}`,
+                                  value: `#categoria:${selectableCategories[0].id}`,
+                                },
+                              ]
+                            : []),
+                        ].map((chip) => (
+                          <button
+                            key={chip.value}
+                            type="button"
+                            onClick={() =>
+                              setFreeCardDraft((prev) => ({
+                                ...prev,
+                                linkUrl: chip.value,
+                              }))
+                            }
+                            className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-[#0EA5E9] cursor-pointer"
+                          >
+                            {chip.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Image or Video */}
+                  <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white/85 dark:bg-slate-900/80 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-slate-800 dark:text-slate-100">
+                        Imagen o Video
+                      </span>
+                      <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFreeCardDraft((prev) => ({ ...prev, mediaMode: 'images' }))
+                          }
+                          className={`px-2.5 py-1 rounded text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                            freeCardDraft.mediaMode !== 'video'
+                              ? 'bg-white dark:bg-slate-900 text-[#0284C7] shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          <ImageIcon className="w-3 h-3" />
+                          <span>Imagen</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFreeCardDraft((prev) => ({
+                              ...prev,
+                              mediaMode: 'video',
+                              variant:
+                                prev.variant === 'product-spotlight'
+                                  ? 'video-promo'
+                                  : prev.variant,
+                            }))
+                          }
+                          className={`px-2.5 py-1 rounded text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                            freeCardDraft.mediaMode === 'video'
+                              ? 'bg-white dark:bg-slate-900 text-[#0284C7] shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          <Film className="w-3 h-3" />
+                          <span>Video</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={freeCardDraft.image}
+                        onChange={(e) =>
+                          setFreeCardDraft((prev) => ({ ...prev, image: e.target.value }))
+                        }
+                        placeholder="URL de imagen o portada (opcional si usás video)..."
+                        className="flex-1 min-w-0 px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-[11px] text-slate-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => freeCardImageInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-[11px] cursor-pointer whitespace-nowrap"
+                      >
+                        <Upload className="w-3 h-3" />
+                        <span>Subir imagen</span>
+                      </button>
+                    </div>
+
+                    {freeCardDraft.mediaMode === 'video' && (
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                          <input
+                            type="text"
+                            value={freeCardDraft.videoUrl}
+                            onChange={(e) =>
+                              setFreeCardDraft((prev) => ({
+                                ...prev,
+                                videoUrl: e.target.value,
+                                mediaMode: e.target.value.trim() ? 'video' : prev.mediaMode,
+                              }))
+                            }
+                            placeholder="URL Cloudinary / MP4 / YouTube / Vimeo..."
+                            className="flex-1 min-w-0 px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-[11px] text-slate-900 dark:text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={freeCardUploadProgress !== null}
+                            onClick={() => freeCardVideoInputRef.current?.click()}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#0EA5E9] hover:bg-[#0284C7] disabled:opacity-60 text-white font-bold text-[11px] cursor-pointer whitespace-nowrap"
+                          >
+                            <Upload className="w-3 h-3" />
+                            <span>
+                              {freeCardUploadProgress !== null
+                                ? `Subiendo ${freeCardUploadProgress}%`
+                                : 'Subir video'}
+                            </span>
+                          </button>
+                        </div>
+                        {freeCardUploadProgress !== null && (
+                          <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                            <div
+                              className="h-full bg-[#0EA5E9] transition-all duration-200"
+                              style={{ width: `${freeCardUploadProgress}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={freeCardDraft.showFlashTimer}
+                        onChange={(e) =>
+                          setFreeCardDraft((prev) => ({
+                            ...prev,
+                            showFlashTimer: e.target.checked,
+                          }))
+                        }
+                        className="rounded border-slate-300 text-[#0EA5E9] focus:ring-[#0EA5E9]"
+                      />
+                      <span>Mostrar reloj de oferta relámpago</span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsCreatingFreeCard(false)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer shadow-xs"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Crear Tarjeta Libre</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Free Card Preview */}
+                <div className="lg:col-span-4 space-y-2">
+                  <span className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 text-center">
+                    Vista previa Tarjeta Libre
+                  </span>
+                  <div className="max-w-[230px] mx-auto">
+                    <PromoBannerCard
+                      item={buildFreeCardItemFromDraft()}
+                      products={products}
+                      compactDensity={(activePromoBlock?.desktopColumns || 6) >= 5}
+                      previewOnly
+                    />
+                  </div>
+                </div>
+              </div>
+            </form>
+          )}
 
           {/* Promo Items Tabs */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -3450,6 +3995,11 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                     #{idx + 1}
                   </span>
                   <span className="max-w-[140px] truncate">{item.title}</span>
+                  {item.isFreeCard && (
+                    <span className="text-[9px] px-1.5 py-0.2 rounded-xs bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-bold">
+                      Libre
+                    </span>
+                  )}
                   {item.showFlashTimer !== false && (
                     <Clock className="w-3 h-3 text-[#EA580C]" />
                   )}
@@ -3927,9 +4477,12 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                         mediaMode: val.trim() ? 'video' : 'images',
                       });
                     }}
-                    placeholder="Pegá URL .mp4 / YouTube / Vimeo o subí archivo..."
+                    placeholder="Pegá URL Cloudinary / .mp4 / YouTube / Vimeo o subí archivo..."
                     className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-[11px] text-slate-900 dark:text-white"
                   />
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Acepta enlaces de Cloudinary (<code className="font-mono">res.cloudinary.com</code>) con ajuste 100% cover responsive y reproducción automática continua.
+                  </p>
 
                   <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                     <input
@@ -3966,6 +4519,46 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                       {opt.label}
                     </button>
                   ))}
+                </div>
+
+                <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5">
+                      {activePromo.isFreeCard ? (
+                        <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <ShoppingBag className="w-3.5 h-3.5 text-[#0EA5E9]" />
+                      )}
+                      <span>
+                        {activePromo.isFreeCard
+                          ? 'Modo Tarjeta Libre (sin dependencia del catálogo)'
+                          : 'Modo vinculado a producto del catálogo'}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activePromo.isFreeCard) {
+                          updatePromoItem({
+                            isFreeCard: false,
+                            productId: products[0]?.id,
+                          });
+                          showToast('Tarjeta vinculada al catálogo de productos');
+                        } else {
+                          updatePromoItem({
+                            isFreeCard: true,
+                            productId: undefined,
+                          });
+                          showToast('Tarjeta convertida a Tarjeta Libre independiente');
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9] cursor-pointer"
+                    >
+                      {activePromo.isFreeCard
+                        ? 'Vincular a producto del catálogo'
+                        : 'Convertir en Tarjeta Libre'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -4020,22 +4613,107 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                   </div>
                   <div>
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Producto vinculado
+                      <span className="inline-flex items-center gap-1">
+                        <DollarSign className="w-3 h-3 text-[#0EA5E9]" />
+                        <span>Precio manual ($ ARS, opcional)</span>
+                      </span>
                     </label>
-                    <select
-                      value={activePromo.productId || ''}
-                      onChange={(e) =>
-                        updatePromoItem({ productId: e.target.value || undefined })
+                    <input
+                      type="number"
+                      min={0}
+                      step="1"
+                      value={
+                        typeof activePromo.customPrice === 'number' &&
+                        activePromo.customPrice > 0
+                          ? activePromo.customPrice
+                          : ''
                       }
-                      className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white cursor-pointer"
-                    >
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.title.slice(0, 42)}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        const num = Number(raw);
+                        updatePromoItem({
+                          customPrice:
+                            raw && Number.isFinite(num) && num > 0
+                              ? Math.round(num)
+                              : undefined,
+                        });
+                      }}
+                      placeholder="Ej: 89900"
+                      className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white tabular-nums"
+                    />
                   </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Precio anterior tachado (opcional)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="1"
+                      value={
+                        typeof activePromo.customOriginalPrice === 'number' &&
+                        activePromo.customOriginalPrice > 0
+                          ? activePromo.customOriginalPrice
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        const num = Number(raw);
+                        updatePromoItem({
+                          customOriginalPrice:
+                            raw && Number.isFinite(num) && num > 0
+                              ? Math.round(num)
+                              : undefined,
+                        });
+                      }}
+                      placeholder="Ej: 119900"
+                      className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white tabular-nums"
+                    />
+                  </div>
+                  <div className={activePromo.isFreeCard ? 'sm:col-span-2' : ''}>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      <span className="inline-flex items-center gap-1">
+                        <Link2 className="w-3 h-3 text-[#0EA5E9]" />
+                        <span>Enlace de destino (URL, #ofertas, #catalogo o categoría)</span>
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={activePromo.linkUrl || ''}
+                        onChange={(e) =>
+                          updatePromoItem({
+                            linkUrl: e.target.value,
+                          })
+                        }
+                        placeholder="https://..., #ofertas, #catalogo o #categoria:hogar"
+                        className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
+                      />
+                      {sanitizePromoLinkUrl(activePromo.linkUrl)?.kind === 'external' && (
+                        <ExternalLink className="w-4 h-4 text-emerald-600 shrink-0" />
+                      )}
+                    </div>
+                  </div>
+                  {!activePromo.isFreeCard && (
+                    <div>
+                      <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Producto vinculado
+                      </label>
+                      <select
+                        value={activePromo.productId || ''}
+                        onChange={(e) =>
+                          updatePromoItem({ productId: e.target.value || undefined })
+                        }
+                        className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white cursor-pointer"
+                      >
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.title.slice(0, 42)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 {/* Colores de textos de esta tarjeta (con transparencia) */}

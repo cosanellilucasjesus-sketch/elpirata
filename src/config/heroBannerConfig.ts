@@ -1,5 +1,6 @@
 import { FlashTimerColorId, normalizeFlashTimerColor } from '../utils/timerTheme';
 import { sanitizeHexColor } from '../utils/badgeColors';
+import { buildProductDetailHref, sanitizeBannerLinkUrl } from '../utils/bannerLinks';
 
 export type HeroDesignStyle =
   | 'clean-image'
@@ -60,8 +61,16 @@ export interface HeroSlideConfig {
   timerOpacity?: number;
   ctaText: string;
   targetCategory: string;
+  /** ID del producto promocionado para abrir directamente su página de detalles */
+  productId?: string;
+  /** Enlace dinámico de la placa / botón principal (?productId=..., #categoria:..., URL) */
+  linkUrl?: string;
   secondaryCta: string;
   secondaryCategory: string;
+  /** ID del producto secundario opcional para el segundo botón */
+  secondaryProductId?: string;
+  /** Enlace dinámico opcional para el botón secundario */
+  secondaryLinkUrl?: string;
   bgGradient: string;
   /** Color de fondo principal personalizado (soporta #RRGGBBAA) */
   bgColor?: string;
@@ -94,11 +103,25 @@ export interface HeroPromoCountdownConfig {
   bgColorEnd?: string;
 }
 
+export type HeroInactiveMode = 'product-grid' | 'hidden';
+
 export interface HeroBannerSettings {
   autoplaySeconds: number;
   slides: HeroSlideConfig[];
   countdown?: HeroPromoCountdownConfig;
   style?: HeroBannerStyleConfig;
+  /** Activa o desactiva el carrusel Hero principal en la portada (por defecto true) */
+  isActive?: boolean;
+  /** Comportamiento cuando el Hero está inactivo: reemplazar por grilla de productos u ocultar */
+  inactiveMode?: HeroInactiveMode;
+  /** Título de la cuadrícula de productos cuando el Hero está inactivo */
+  replacementGridTitle?: string;
+  /** Subtítulo de la cuadrícula de productos cuando el Hero está inactivo */
+  replacementGridSubtitle?: string;
+  /** IDs de productos elegidos manualmente para la grilla de reemplazo */
+  replacementProductIds?: string[];
+  /** Cantidad máxima de tarjetas a mostrar en la grilla de reemplazo (4, 6 u 8) */
+  replacementMaxItems?: number;
 }
 
 export const DEFAULT_HERO_STYLE_CONFIG: HeroBannerStyleConfig = {
@@ -353,10 +376,14 @@ export const DEFAULT_HERO_SLIDES: HeroSlideConfig[] = [
     extra: 'Venta minorista y mayorista · Envíos a todo el país',
     image: '/assets/aistudio/1794456050777_22d370c3.jpg',
     isBrandArt: true,
-    ctaText: 'Ver Catálogo Completo',
+    ctaText: 'Ver Producto Destacado',
     targetCategory: 'all',
-    secondaryCta: 'Ir a Herramientas',
+    productId: 'PIR-1001',
+    linkUrl: buildProductDetailHref('PIR-1001'),
+    secondaryCta: 'Ver Taladro 20V',
     secondaryCategory: 'herramientas',
+    secondaryProductId: 'PIR-1002',
+    secondaryLinkUrl: buildProductDetailHref('PIR-1002'),
     bgGradient: 'from-[#0369A1] via-[#0284C7] to-[#EA580C]',
   },
   {
@@ -368,10 +395,14 @@ export const DEFAULT_HERO_SLIDES: HeroSlideConfig[] = [
     extra: 'Stock permanente para entrega inmediata en Córdoba',
     image: '/src/assets/images/cordless_drill_kit_1794535608234.jpg',
     isBrandArt: false,
-    ctaText: 'Ver Herramientas',
+    ctaText: 'Ver Taladro Brushless 20V',
     targetCategory: 'herramientas',
-    secondaryCta: 'Ver Iluminación LED',
+    productId: 'PIR-1002',
+    linkUrl: buildProductDetailHref('PIR-1002'),
+    secondaryCta: 'Ver Reflector Solar 200W',
     secondaryCategory: 'iluminacion',
+    secondaryProductId: 'PIR-1003',
+    secondaryLinkUrl: buildProductDetailHref('PIR-1003'),
     bgGradient: 'from-[#0C4A6E] via-[#0369A1] to-[#0EA5E9]',
   },
   {
@@ -383,10 +414,14 @@ export const DEFAULT_HERO_SLIDES: HeroSlideConfig[] = [
     extra: '6 cuotas sin interés y descuentos por cantidad',
     image: '/src/assets/images/smartphone_flagship_1794503214082.jpg',
     isBrandArt: false,
-    ctaText: 'Explorar Electrónica',
+    ctaText: 'Ver Smartphone Nexus 5G',
     targetCategory: 'electronica',
-    secondaryCta: 'Ver Hogar y Cocina',
+    productId: 'PIR-1001',
+    linkUrl: buildProductDetailHref('PIR-1001'),
+    secondaryCta: 'Ver Cafetera Espresso',
     secondaryCategory: 'hogar',
+    secondaryProductId: 'PIR-1005',
+    secondaryLinkUrl: buildProductDetailHref('PIR-1005'),
     bgGradient: 'from-[#C2410C] via-[#EA580C] to-[#0284C7]',
   },
 ];
@@ -396,6 +431,11 @@ export const DEFAULT_HERO_BANNER_SETTINGS: HeroBannerSettings = {
   slides: DEFAULT_HERO_SLIDES,
   countdown: DEFAULT_HERO_COUNTDOWN,
   style: DEFAULT_HERO_STYLE_CONFIG,
+  isActive: true,
+  inactiveMode: 'product-grid',
+  replacementGridTitle: 'Selección Destacada de Importación',
+  replacementGridSubtitle: 'Productos recomendados con entrega rápida en Córdoba y todo el país',
+  replacementMaxItems: 4,
 };
 
 export const HERO_BANNER_STORAGE_KEY = 'pirata_hero_banner_settings';
@@ -451,33 +491,60 @@ export const normalizeHeroBannerSettings = (
       : DEFAULT_HERO_COUNTDOWN;
 
   const normalizedSlides: HeroSlideConfig[] = parsed.slides.map(
-    (s: HeroSlideConfig) => ({
-      ...s,
-      mobileImage:
-        typeof s.mobileImage === 'string' && s.mobileImage.trim()
-          ? s.mobileImage.trim()
-          : undefined,
-      designStyle: normalizeHeroDesignStyle(s.designStyle),
-      timerColor: normalizeFlashTimerColor(s.timerColor),
-      timerOpacity:
-        typeof s.timerOpacity === 'number' && Number.isFinite(s.timerOpacity)
-          ? Math.max(0, Math.min(100, Math.round(s.timerOpacity)))
-          : undefined,
-      bgColor: sanitizeHexColor(s.bgColor),
-      bgColorEnd: sanitizeHexColor(s.bgColorEnd),
-      badgeColor: sanitizeHexColor(s.badgeColor),
-      titleColor: sanitizeHexColor(s.titleColor),
-      subtitleColor: sanitizeHexColor(s.subtitleColor),
-      extraColor: sanitizeHexColor(s.extraColor),
-      bgOpacity:
-        typeof s.bgOpacity === 'number' && Number.isFinite(s.bgOpacity)
-          ? Math.max(0, Math.min(1, Number(s.bgOpacity.toFixed(2))))
-          : undefined,
-      customColorsEnabled:
-        typeof s.customColorsEnabled === 'boolean'
-          ? s.customColorsEnabled
-          : s.bgGradient !== HERO_NO_BACKGROUND_VALUE,
-    })
+    (s: HeroSlideConfig) => {
+      const cleanProductId =
+        typeof s.productId === 'string' && s.productId.trim()
+          ? s.productId.trim()
+          : undefined;
+      const cleanLinkUrl =
+        typeof s.linkUrl === 'string' && s.linkUrl.trim()
+          ? sanitizeBannerLinkUrl(s.linkUrl)?.href || s.linkUrl.trim().slice(0, 500)
+          : cleanProductId
+            ? buildProductDetailHref(cleanProductId)
+            : undefined;
+      const cleanSecondaryProductId =
+        typeof s.secondaryProductId === 'string' && s.secondaryProductId.trim()
+          ? s.secondaryProductId.trim()
+          : undefined;
+      const cleanSecondaryLinkUrl =
+        typeof s.secondaryLinkUrl === 'string' && s.secondaryLinkUrl.trim()
+          ? sanitizeBannerLinkUrl(s.secondaryLinkUrl)?.href ||
+            s.secondaryLinkUrl.trim().slice(0, 500)
+          : cleanSecondaryProductId
+            ? buildProductDetailHref(cleanSecondaryProductId)
+            : undefined;
+      return {
+        ...s,
+        productId: cleanProductId,
+        linkUrl: cleanLinkUrl,
+        secondaryProductId: cleanSecondaryProductId,
+        secondaryLinkUrl: cleanSecondaryLinkUrl,
+        mobileImage:
+          typeof s.mobileImage === 'string' && s.mobileImage.trim()
+            ? s.mobileImage.trim()
+            : undefined,
+        designStyle: normalizeHeroDesignStyle(s.designStyle),
+        timerColor: normalizeFlashTimerColor(s.timerColor),
+        timerOpacity:
+          typeof s.timerOpacity === 'number' && Number.isFinite(s.timerOpacity)
+            ? Math.max(0, Math.min(100, Math.round(s.timerOpacity)))
+            : undefined,
+        bgColor: sanitizeHexColor(s.bgColor),
+        bgColorEnd: sanitizeHexColor(s.bgColorEnd),
+        badgeColor: sanitizeHexColor(s.badgeColor),
+        titleColor: sanitizeHexColor(s.titleColor),
+        subtitleColor: sanitizeHexColor(s.subtitleColor),
+        extraColor: sanitizeHexColor(s.extraColor),
+        bgOpacity:
+          typeof s.bgOpacity === 'number' && Number.isFinite(s.bgOpacity)
+            ? Math.max(0, Math.min(1, Number(s.bgOpacity.toFixed(2))))
+            : undefined,
+        customColorsEnabled:
+          typeof s.customColorsEnabled === 'boolean'
+            ? s.customColorsEnabled
+            : s.bgGradient !== HERO_NO_BACKGROUND_VALUE,
+      };
+    }
   );
 
   const rawAutoplay = parsed.autoplaySeconds as unknown;
@@ -488,6 +555,18 @@ export const normalizeHeroBannerSettings = (
         ? Number(rawAutoplay)
         : NaN;
 
+  const parsedReplacementIds = Array.isArray(parsed.replacementProductIds)
+    ? Array.from(
+        new Set(
+          parsed.replacementProductIds
+            .map((id) => String(id || '').trim())
+            .filter(Boolean)
+        )
+      ).slice(0, 12)
+    : undefined;
+
+  const parsedMaxItems = Number(parsed.replacementMaxItems);
+
   return {
     autoplaySeconds:
       Number.isFinite(parsedAutoplay) && parsedAutoplay >= 0
@@ -496,6 +575,22 @@ export const normalizeHeroBannerSettings = (
     slides: normalizedSlides,
     countdown: savedCountdown,
     style: normalizeHeroStyleConfig(parsed.style),
+    isActive: typeof parsed.isActive === 'boolean' ? parsed.isActive : true,
+    inactiveMode: parsed.inactiveMode === 'hidden' ? 'hidden' : 'product-grid',
+    replacementGridTitle:
+      typeof parsed.replacementGridTitle === 'string' && parsed.replacementGridTitle.trim()
+        ? parsed.replacementGridTitle.trim().slice(0, 140)
+        : DEFAULT_HERO_BANNER_SETTINGS.replacementGridTitle,
+    replacementGridSubtitle:
+      typeof parsed.replacementGridSubtitle === 'string'
+        ? parsed.replacementGridSubtitle.trim().slice(0, 220)
+        : DEFAULT_HERO_BANNER_SETTINGS.replacementGridSubtitle,
+    replacementProductIds:
+      parsedReplacementIds && parsedReplacementIds.length > 0
+        ? parsedReplacementIds
+        : undefined,
+    replacementMaxItems:
+      parsedMaxItems === 6 || parsedMaxItems === 8 ? parsedMaxItems : 4,
   };
 };
 

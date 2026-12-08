@@ -37,6 +37,13 @@ import {
   ResponsiveVideoAspectMap,
 } from './ResponsiveBannerVideo';
 import { normalizeCloudinaryVideoUrl } from '../utils/video';
+import {
+  SanitizedBannerLink,
+  buildCategoryHref,
+  buildProductDetailHref,
+  extractProductIdFromLink,
+  sanitizeBannerLinkUrl,
+} from '../utils/bannerLinks';
 
 export type PromoBannerVariant =
   | 'editorial-promo'
@@ -153,6 +160,8 @@ export interface PromoGridBlock {
   subtitleColor?: string;
   /** Color de la etiqueta superior del bloque */
   badgeColor?: string;
+  /** Oculta temporalmente este bloque en la portada de la tienda sin eliminarlo */
+  isHidden?: boolean;
   items: PromoBannerItem[];
 }
 
@@ -169,6 +178,8 @@ export interface PromoBannerGridConfig {
   desktopColumns: PromoGridColumns;
   items: PromoBannerItem[];
   blocks?: PromoGridBlock[];
+  modularInitialized?: boolean;
+  showVisualCategoriesOnHome?: boolean;
   visualCategoriesSectionStyle?: VisualCategoriesSectionStyle;
 }
 
@@ -193,6 +204,7 @@ export const DEFAULT_PROMO_BANNERS: PromoBannerItem[] = [
     mediaMode: 'images',
     imageAlt: 'Cafetera Espresso Automática y esenciales para el hogar',
     productId: 'PIR-1005',
+    linkUrl: buildProductDetailHref('PIR-1005'),
     categoryId: 'hogar',
     showFlashTimer: true,
     timerHours: 24,
@@ -209,6 +221,7 @@ export const DEFAULT_PROMO_BANNERS: PromoBannerItem[] = [
     image: '/src/assets/images/smart_fitness_watch_1794503214544.jpg',
     imageAlt: 'Smartwatch Deportivo Pro Amoled',
     productId: 'PIR-1007',
+    linkUrl: buildProductDetailHref('PIR-1007'),
     categoryId: 'electronica',
     showFlashTimer: true,
     timerHours: 24,
@@ -224,6 +237,7 @@ export const DEFAULT_PROMO_BANNERS: PromoBannerItem[] = [
     image: '/src/assets/images/solar_led_floodlight_1794535608579.jpg',
     imageAlt: 'Ofertas relámpago seleccionadas',
     flashProductIds: ['PIR-1003', 'PIR-1006', 'PIR-1004'],
+    linkUrl: '#ofertas',
     categoryId: 'all',
     showFlashTimer: true,
     timerHours: 48,
@@ -240,6 +254,7 @@ export const DEFAULT_PROMO_BANNERS: PromoBannerItem[] = [
     image: '/src/assets/images/cordless_drill_kit_1794535608234.jpg',
     imageAlt: 'Taladro Atornillador Inalámbrico 20V',
     productId: 'PIR-1002',
+    linkUrl: buildProductDetailHref('PIR-1002'),
     categoryId: 'herramientas',
     showFlashTimer: true,
     timerHours: 48,
@@ -256,6 +271,7 @@ export const DEFAULT_PROMO_BANNERS: PromoBannerItem[] = [
     videoUrl: '',
     imageAlt: 'Auriculares Inalámbricos Sonic Elite Cancelación de Ruido',
     productId: 'PIR-1006',
+    linkUrl: buildProductDetailHref('PIR-1006'),
     categoryId: 'electronica',
     showFlashTimer: true,
     timerHours: 72,
@@ -272,6 +288,7 @@ export const DEFAULT_PROMO_BANNERS: PromoBannerItem[] = [
     image: '/src/assets/images/smartphone_flagship_1794503214082.jpg',
     imageAlt: 'Smartphone Nexus Ultra Titanio 256GB',
     productId: 'PIR-1001',
+    linkUrl: buildProductDetailHref('PIR-1001'),
     categoryId: 'electronica',
     showFlashTimer: true,
     timerHours: 72,
@@ -290,6 +307,7 @@ export const DEFAULT_FEATURED_BLOCK_ITEMS: PromoBannerItem[] = [
     image: '/src/assets/images/solar_led_floodlight_1794535608579.jpg',
     imageAlt: 'Reflector LED Solar Exterior 200W',
     productId: 'PIR-1003',
+    linkUrl: buildProductDetailHref('PIR-1003'),
     categoryId: 'iluminacion',
     showFlashTimer: false,
     timerHours: 48,
@@ -305,6 +323,7 @@ export const DEFAULT_FEATURED_BLOCK_ITEMS: PromoBannerItem[] = [
     image: '/src/assets/images/espresso_home_maker_1794535609235.jpg',
     imageAlt: 'Cafetera Espresso Automática 15 Bares',
     productId: 'PIR-1005',
+    linkUrl: buildProductDetailHref('PIR-1005'),
     categoryId: 'hogar',
     showFlashTimer: false,
     timerHours: 48,
@@ -320,6 +339,7 @@ export const DEFAULT_FEATURED_BLOCK_ITEMS: PromoBannerItem[] = [
     image: '/src/assets/images/travel_usb_backpack_1794535608163.jpg',
     imageAlt: 'Mochila Antirrobo Impermeable Puerto USB',
     productId: 'PIR-1004',
+    linkUrl: buildProductDetailHref('PIR-1004'),
     categoryId: 'moda',
     showFlashTimer: false,
     timerHours: 48,
@@ -335,6 +355,7 @@ export const DEFAULT_FEATURED_BLOCK_ITEMS: PromoBannerItem[] = [
     image: '/src/assets/images/ultrabook_laptop_1794503213843.jpg',
     imageAlt: 'Notebook Ultrabook Slim 14" Core i7',
     productId: 'PIR-1008',
+    linkUrl: buildProductDetailHref('PIR-1008'),
     categoryId: 'gaming',
     showFlashTimer: false,
     timerHours: 48,
@@ -386,33 +407,20 @@ function sanitizeFiniteNonNegativeNumber(val: unknown): number | undefined {
   return Math.round(val);
 }
 
-export interface SanitizedPromoLink {
-  href: string;
-  kind: 'external' | 'hash' | 'internal';
-}
+export type SanitizedPromoLink = SanitizedBannerLink;
 
-export function sanitizePromoLinkUrl(rawUrl?: string): SanitizedPromoLink | null {
-  const clean = (rawUrl || '').trim();
-  if (!clean) return null;
-  if (/^(?:javascript|data|vbscript):/i.test(clean)) return null;
-  if (clean.startsWith('#')) {
-    return { href: clean, kind: 'hash' };
-  }
-  if (clean.startsWith('/') || clean.startsWith('?')) {
-    return { href: clean, kind: 'internal' };
-  }
-  if (/^(?:https?:\/\/|mailto:|tel:)/i.test(clean)) {
-    return { href: clean, kind: 'external' };
-  }
-  if (/^[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(clean)) {
-    return { href: `https://${clean}`, kind: 'external' };
-  }
-  return null;
-}
+export const sanitizePromoLinkUrl = sanitizeBannerLinkUrl;
 
-function sanitizePromoItems(rawItems: unknown, fallback: PromoBannerItem[]): PromoBannerItem[] {
-  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+function sanitizePromoItems(
+  rawItems: unknown,
+  fallback: PromoBannerItem[],
+  allowEmpty = false
+): PromoBannerItem[] {
+  if (!Array.isArray(rawItems)) {
     return fallback.map((item) => ({ ...item }));
+  }
+  if (rawItems.length === 0) {
+    return allowEmpty ? [] : fallback.map((item) => ({ ...item }));
   }
   return rawItems.map((item) => {
     const typed = item as PromoBannerItem;
@@ -512,48 +520,55 @@ export function resolvePromoGridBlocks(
     ? (config?.desktopColumns as PromoGridColumns)
     : 6;
 
-  if (Array.isArray(config?.blocks) && config.blocks.length > 0) {
-    return config.blocks.map((block, index) => {
-      const cols = validCols.includes(block.desktopColumns as PromoGridColumns)
-        ? (block.desktopColumns as PromoGridColumns)
-        : index === 0
-          ? fallbackDesktopCols
-          : 4;
-      return {
-        id: block.id || `block-${index + 1}`,
-        title: typeof block.title === 'string' ? block.title : `Bloque ${index + 1}`,
-        subtitle: typeof block.subtitle === 'string' ? block.subtitle : '',
-        badgeText: typeof block.badgeText === 'string' ? block.badgeText : '',
-        blockStyle: block.blockStyle || (index === 0 ? 'flash-offers' : 'featured'),
-        desktopColumns: cols,
-        mobileColumns: block.mobileColumns === 3 ? 3 : 2,
-        showHeader: block.showHeader !== false,
-        showBlockTimer: Boolean(block.showBlockTimer),
-        timerHours:
-          typeof block.timerHours === 'number' && block.timerHours > 0
-            ? block.timerHours
-            : 24,
-        timerExpiresAt: block.timerExpiresAt,
-        timerColor: normalizeFlashTimerColor(block.timerColor),
-        timerOpacity:
-          typeof block.timerOpacity === 'number' && Number.isFinite(block.timerOpacity)
-            ? Math.max(0, Math.min(100, Math.round(block.timerOpacity)))
-            : undefined,
-        showViewAllButton: block.showViewAllButton !== false,
-        viewAllFilterMode: block.viewAllFilterMode || (index === 0 ? 'offers' : 'all'),
-        viewAllCategoryId: block.viewAllCategoryId,
-        bgColor: sanitizeHexColor(block.bgColor),
-        bgColorEnd: sanitizeHexColor(block.bgColorEnd),
-        borderColor: sanitizeHexColor(block.borderColor),
-        titleColor: sanitizeHexColor(block.titleColor),
-        subtitleColor: sanitizeHexColor(block.subtitleColor),
-        badgeColor: sanitizeHexColor(block.badgeColor),
-        items: sanitizePromoItems(
-          block.items,
-          index === 0 ? DEFAULT_PROMO_BANNERS : DEFAULT_FEATURED_BLOCK_ITEMS
-        ),
-      };
-    });
+  if (Array.isArray(config?.blocks)) {
+    if (config.blocks.length === 0 && config.modularInitialized) {
+      return [];
+    }
+    if (config.blocks.length > 0) {
+      return config.blocks.map((block, index) => {
+        const cols = validCols.includes(block.desktopColumns as PromoGridColumns)
+          ? (block.desktopColumns as PromoGridColumns)
+          : index === 0
+            ? fallbackDesktopCols
+            : 4;
+        return {
+          id: block.id || `block-${index + 1}`,
+          title: typeof block.title === 'string' ? block.title : `Bloque ${index + 1}`,
+          subtitle: typeof block.subtitle === 'string' ? block.subtitle : '',
+          badgeText: typeof block.badgeText === 'string' ? block.badgeText : '',
+          blockStyle: block.blockStyle || (index === 0 ? 'flash-offers' : 'featured'),
+          desktopColumns: cols,
+          mobileColumns: block.mobileColumns === 3 ? 3 : 2,
+          showHeader: block.showHeader !== false,
+          showBlockTimer: Boolean(block.showBlockTimer),
+          timerHours:
+            typeof block.timerHours === 'number' && block.timerHours > 0
+              ? block.timerHours
+              : 24,
+          timerExpiresAt: block.timerExpiresAt,
+          timerColor: normalizeFlashTimerColor(block.timerColor),
+          timerOpacity:
+            typeof block.timerOpacity === 'number' && Number.isFinite(block.timerOpacity)
+              ? Math.max(0, Math.min(100, Math.round(block.timerOpacity)))
+              : undefined,
+          showViewAllButton: block.showViewAllButton !== false,
+          viewAllFilterMode: block.viewAllFilterMode || (index === 0 ? 'offers' : 'all'),
+          viewAllCategoryId: block.viewAllCategoryId,
+          bgColor: sanitizeHexColor(block.bgColor),
+          bgColorEnd: sanitizeHexColor(block.bgColorEnd),
+          borderColor: sanitizeHexColor(block.borderColor),
+          titleColor: sanitizeHexColor(block.titleColor),
+          subtitleColor: sanitizeHexColor(block.subtitleColor),
+          badgeColor: sanitizeHexColor(block.badgeColor),
+          isHidden: Boolean(block.isHidden),
+          items: sanitizePromoItems(
+            block.items,
+            index === 0 ? DEFAULT_PROMO_BANNERS : DEFAULT_FEATURED_BLOCK_ITEMS,
+            Boolean(config?.modularInitialized)
+          ),
+        };
+      });
+    }
   }
 
   const primaryItems = sanitizePromoItems(config?.items, DEFAULT_PROMO_BANNERS);
@@ -572,10 +587,15 @@ export function resolvePromoGridBlocks(
 
 export function syncConfigWithBlocks(
   blocks: PromoGridBlock[],
-  visualCategoriesSectionStyle?: VisualCategoriesSectionStyle
+  visualCategoriesSectionStyle?: VisualCategoriesSectionStyle,
+  options?: {
+    modularInitialized?: boolean;
+    showVisualCategoriesOnHome?: boolean;
+  }
 ): PromoBannerGridConfig {
+  const isModular = options?.modularInitialized ?? true;
   const safeBlocks =
-    blocks.length > 0
+    blocks.length > 0 || isModular
       ? blocks
       : DEFAULT_PROMO_GRID_BLOCKS.map((b) => ({
           ...b,
@@ -585,9 +605,13 @@ export function syncConfigWithBlocks(
     visualCategoriesSectionStyle
   );
   return {
-    desktopColumns: safeBlocks[0].desktopColumns,
-    items: safeBlocks[0].items,
+    desktopColumns: safeBlocks[0]?.desktopColumns ?? 6,
+    items: safeBlocks[0]?.items ?? [],
     blocks: safeBlocks,
+    modularInitialized: isModular,
+    ...(typeof options?.showVisualCategoriesOnHome === 'boolean'
+      ? { showVisualCategoriesOnHome: options.showVisualCategoriesOnHome }
+      : {}),
     ...(cleanSectionStyle ? { visualCategoriesSectionStyle: cleanSectionStyle } : {}),
   };
 }
@@ -626,6 +650,7 @@ export function createPromoCardFromProduct(
     imageAlt: product.title,
     categoryId: product.category,
     productId: product.id,
+    linkUrl: buildProductDetailHref(product.id),
     flashProductIds: [product.id],
     showFlashTimer: options?.showFlashTimer ?? false,
     timerHours: 24,
@@ -644,7 +669,10 @@ export function loadPromoBannerConfig(): PromoBannerGridConfig {
     if (!raw) return DEFAULT_PROMO_BANNER_CONFIG;
     const parsed = JSON.parse(raw) as Partial<PromoBannerGridConfig>;
     const blocks = resolvePromoGridBlocks(parsed);
-    return syncConfigWithBlocks(blocks, parsed.visualCategoriesSectionStyle);
+    return syncConfigWithBlocks(blocks, parsed.visualCategoriesSectionStyle, {
+      modularInitialized: parsed.modularInitialized,
+      showVisualCategoriesOnHome: parsed.showVisualCategoriesOnHome,
+    });
   } catch {
     return DEFAULT_PROMO_BANNER_CONFIG;
   }
@@ -653,7 +681,10 @@ export function loadPromoBannerConfig(): PromoBannerGridConfig {
 export function savePromoBannerConfig(config: PromoBannerGridConfig): boolean {
   try {
     const blocks = resolvePromoGridBlocks(config);
-    const normalized = syncConfigWithBlocks(blocks, config.visualCategoriesSectionStyle);
+    const normalized = syncConfigWithBlocks(blocks, config.visualCategoriesSectionStyle, {
+      modularInitialized: config.modularInitialized ?? true,
+      showVisualCategoriesOnHome: config.showVisualCategoriesOnHome,
+    });
     localStorage.setItem(PROMO_BANNERS_STORAGE_KEY, JSON.stringify(normalized));
     return true;
   } catch {
@@ -885,11 +916,14 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
     [propProductIndex, products]
   );
 
+  const explicitLinkProductId = extractProductIdFromLink(item.linkUrl);
+
   const matchedProduct = useMemo(() => {
     if (item.isFreeCard) return undefined;
 
-    const activeById = item.productId
-      ? resolvedIndex.byId.get(item.productId)
+    const targetProdId = item.productId || explicitLinkProductId;
+    const activeById = targetProdId
+      ? resolvedIndex.byId.get(targetProdId)
       : undefined;
 
     if (
@@ -938,12 +972,46 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
     item.image,
     item.title,
     item.categoryId,
+    explicitLinkProductId,
     activeEditorialImage,
     resolvedIndex,
     products,
   ]);
 
   const safeLink = useMemo(() => sanitizePromoLinkUrl(item.linkUrl), [item.linkUrl]);
+  const dynamicTargetHref = useMemo(() => {
+    if (item.variant === 'flash-list') {
+      return '#ofertas';
+    }
+    if (item.isFreeCard) {
+      if (safeLink?.href) return safeLink.href;
+      if (item.categoryId && item.categoryId !== 'all') {
+        return buildCategoryHref(item.categoryId);
+      }
+      return undefined;
+    }
+    if (safeLink?.kind === 'external') {
+      return safeLink.href;
+    }
+    if (matchedProduct) {
+      if (safeLink && !explicitLinkProductId) {
+        return safeLink.href;
+      }
+      return buildProductDetailHref(matchedProduct.id);
+    }
+    if (safeLink?.href) return safeLink.href;
+    if (item.categoryId && item.categoryId !== 'all') {
+      return buildCategoryHref(item.categoryId);
+    }
+    return '#catalogo';
+  }, [
+    item.variant,
+    item.isFreeCard,
+    item.categoryId,
+    safeLink,
+    explicitLinkProductId,
+    matchedProduct,
+  ]);
   const manualPrice =
     typeof item.customPrice === 'number' &&
     Number.isFinite(item.customPrice) &&
@@ -1033,20 +1101,38 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
 
   const openClickedProductOnly = () => {
     if (previewOnly) return;
-    if (!item.isFreeCard && matchedProduct && onSelectProduct) {
-      onSelectProduct(matchedProduct);
-    } else {
-      onSelect?.(item);
+    if (!item.isFreeCard && matchedProduct) {
+      if (safeLink && !explicitLinkProductId) {
+        onSelect?.(item);
+        return;
+      }
+      if (onSelectProduct) {
+        onSelectProduct(matchedProduct);
+        return;
+      }
     }
+    onSelect?.(item);
   };
 
   const isExternalAnchor = !previewOnly && safeLink?.kind === 'external';
-  const externalAnchorProps = isExternalAnchor && safeLink
-    ? {
-        href: safeLink.href,
-        target: '_blank' as const,
-        rel: 'noopener noreferrer',
-      }
+  const hasCardAnchor = !previewOnly && Boolean(dynamicTargetHref);
+  const externalAnchorProps = hasCardAnchor
+    ? isExternalAnchor && safeLink
+      ? {
+          href: safeLink.href,
+          target: '_blank' as const,
+          rel: 'noopener noreferrer',
+          'aria-label': `${item.title || 'Tarjeta promocional'} - Abrir enlace`,
+        }
+      : {
+          href: dynamicTargetHref!,
+          draggable: false,
+          onClick: (e: React.MouseEvent) => {
+            e.preventDefault();
+            openClickedProductOnly();
+          },
+          'aria-label': `${matchedProduct?.title || item.title || 'Tarjeta promocional'} - Ver detalle`,
+        }
     : {};
 
   const spanClass =
@@ -1229,22 +1315,11 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
     const editorialPrice = item.isFreeCard ? manualPrice : manualPrice;
     const editorialOriginalPrice = item.isFreeCard ? manualOriginalPrice : manualOriginalPrice;
 
-    const CardTag = previewOnly ? 'div' : isExternalAnchor ? 'a' : 'button';
+    const CardTag = hasCardAnchor ? 'a' : 'div';
 
     return (
       <CardTag
-        {...(!previewOnly
-          ? isExternalAnchor
-            ? {
-                ...externalAnchorProps,
-                'aria-label': `${item.title || 'Tarjeta promocional'} - Abrir enlace`,
-              }
-            : {
-                type: 'button' as const,
-                onClick: openClickedProductOnly,
-                'aria-label': `${item.title || 'Tarjeta promocional'} - Ver detalle`,
-              }
-          : {})}
+        {...externalAnchorProps}
         style={customCardSurfaceStyle}
         className={`group glass-card-frame relative overflow-hidden rounded-2xl border hover:scale-[1.015] transition duration-300 ease-out flex flex-col justify-between text-center no-underline ${
           compactDensity ? 'p-2.5 sm:p-3' : 'p-3 sm:p-3.5'
@@ -1542,43 +1617,32 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   // ESTILO 2: VIDEO / CLIPS VERTICAL (estilo tarjeta de video inferior derecha)
   // ===========================================================================
   if (item.variant === 'video-promo') {
-    const displayTitle = item.title || matchedProduct?.title || 'Producto en video';
-    const posterSrc = item.image || matchedProduct?.image || '';
+    const displayTitle = item.title?.trim() || matchedProduct?.title || 'Producto en video';
+    const posterSrc = item.image?.trim() || matchedProduct?.image || '';
     const displayPrice = item.isFreeCard
       ? manualPrice
-      : matchedProduct?.price ?? manualPrice;
+      : manualPrice ?? matchedProduct?.price;
     const displayOriginalPrice = item.isFreeCard
       ? manualOriginalPrice
-      : matchedProduct?.originalPrice ?? manualOriginalPrice;
+      : manualOriginalPrice ?? matchedProduct?.originalPrice;
     const discountPct =
       typeof displayPrice === 'number' &&
       typeof displayOriginalPrice === 'number' &&
       displayOriginalPrice > displayPrice
         ? computeDiscountPct(displayPrice, displayOriginalPrice)
-        : item.isFreeCard
+        : item.isFreeCard || manualPrice !== undefined || manualOriginalPrice !== undefined
           ? 0
           : matchedProduct
             ? getDiscountPct(matchedProduct)
             : 0;
     const hasPlayableVideo = showCardVideo;
 
-    const CardTag = previewOnly ? 'div' : isExternalAnchor ? 'a' : 'button';
+    const CardTag = hasCardAnchor ? 'a' : 'div';
 
     if (!useCustomDesign) {
       return (
         <CardTag
-          {...(!previewOnly
-            ? isExternalAnchor
-              ? {
-                  ...externalAnchorProps,
-                  'aria-label': `${displayTitle} - Abrir enlace`,
-                }
-              : {
-                  type: 'button' as const,
-                  onClick: openClickedProductOnly,
-                  'aria-label': `${displayTitle} - Ver detalle`,
-                }
-            : {})}
+          {...externalAnchorProps}
           style={customCardSurfaceStyle}
           className={`group no-underline ${
             hasCustomCardBg ? 'glass-card-frame' : 'glass-product-card'
@@ -1722,18 +1786,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
 
     return (
       <CardTag
-        {...(!previewOnly
-          ? isExternalAnchor
-            ? {
-                ...externalAnchorProps,
-                'aria-label': `${displayTitle} - Abrir enlace`,
-              }
-            : {
-                type: 'button' as const,
-                onClick: openClickedProductOnly,
-                'aria-label': `${displayTitle} - Ver detalle`,
-              }
-          : {})}
+        {...externalAnchorProps}
         style={customCardSurfaceStyle}
         className={`group no-underline glass-card-frame relative overflow-hidden rounded-2xl border ${
           customCardBorder ? '' : 'border-white/30 dark:border-white/15'
@@ -2071,6 +2124,9 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
       onShowAllOffers?.();
     };
 
+    const HeaderTag = previewOnly ? 'button' : 'a';
+    const FlashItemTag = previewOnly ? 'div' : 'a';
+
     return (
       <div
         onClick={triggerAllOffers}
@@ -2080,14 +2136,19 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
         }`}
       >
         {/* Cabecera: OFERTAS RELÁMPAGO + Reloj 03 : 48 : 30 (al tocar muestra todas las ofertas) */}
-        <button
-          type="button"
-          disabled={previewOnly}
-          onClick={(e) => {
-            e.stopPropagation();
-            triggerAllOffers();
-          }}
-          className={`flex flex-wrap items-center justify-between gap-1 px-0.5 pt-0.5 text-left w-full ${
+        <HeaderTag
+          {...(previewOnly
+            ? { type: 'button' as const, disabled: true }
+            : {
+                href: '#ofertas',
+                draggable: false,
+                onClick: (e: React.MouseEvent) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  triggerAllOffers();
+                },
+              })}
+          className={`flex flex-wrap items-center justify-between gap-1 px-0.5 pt-0.5 text-left w-full no-underline ${
             previewOnly ? '' : 'cursor-pointer'
           }`}
         >
@@ -2126,7 +2187,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
               </div>
             );
           })()}
-        </button>
+        </HeaderTag>
 
         {/* Video opcional del bloque si fue agregado desde el panel */}
         {showCardVideo && parsedVideo && (
@@ -2142,23 +2203,27 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
           </div>
         )}
 
-        {/* Lista blanca interna con 3 ofertas (clic en fila muestra el producto cliqueado) */}
+        {/* Lista blanca interna con 3 ofertas (clic en fila abre la página de detalles del producto) */}
         <div className="bg-white/82 dark:bg-slate-900/78 backdrop-blur-md border border-white/75 dark:border-white/14 rounded-xl overflow-hidden divide-y divide-sky-100/75 dark:divide-white/10 flex-1 flex flex-col justify-between shadow-2xs">
           {flashProducts.length > 0 ? (
             flashProducts.slice(0, 3).map((prod) => {
               const disc = getDiscountPct(prod);
               return (
-                <button
+                <FlashItemTag
                   key={prod.id}
-                  type="button"
-                  disabled={previewOnly}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (!previewOnly) {
-                      onSelectProduct?.(prod);
-                    }
-                  }}
-                  className={`flex-1 flex items-center gap-1.5 p-1.5 text-left transition-colors ${
+                  {...(previewOnly
+                    ? {}
+                    : {
+                        href: buildProductDetailHref(prod.id),
+                        draggable: false,
+                        'aria-label': `${prod.title} — Ver detalles del producto`,
+                        onClick: (e: React.MouseEvent) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onSelectProduct?.(prod);
+                        },
+                      })}
+                  className={`flex-1 flex items-center gap-1.5 p-1.5 text-left no-underline transition-colors ${
                     previewOnly
                       ? ''
                       : 'hover:bg-sky-50/70 dark:hover:bg-slate-800/70 cursor-pointer'
@@ -2204,7 +2269,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                       {formatARS(prod.price)}
                     </span>
                   </div>
-                </button>
+                </FlashItemTag>
               );
             })
           ) : (
@@ -2222,57 +2287,44 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   // ===========================================================================
   const displayTitle = item.isFreeCard
     ? item.title || 'Tarjeta promocional'
-    : matchedProduct?.title || item.title;
+    : item.title?.trim() || matchedProduct?.title || 'Producto destacado';
   const displayImage = item.isFreeCard
     ? item.image || ''
-    : matchedProduct?.image || item.image;
+    : item.image?.trim() || matchedProduct?.image || '';
   const displayPrice = item.isFreeCard
     ? manualPrice
-    : matchedProduct?.price ?? manualPrice ?? 164900;
+    : manualPrice ?? matchedProduct?.price ?? 164900;
   const displayOriginal = item.isFreeCard
     ? manualOriginalPrice
-    : matchedProduct?.originalPrice ?? manualOriginalPrice ?? 215000;
+    : manualOriginalPrice ?? matchedProduct?.originalPrice ?? 215000;
   const discountPct =
     typeof displayPrice === 'number' &&
     typeof displayOriginal === 'number' &&
     displayOriginal > displayPrice
       ? computeDiscountPct(displayPrice, displayOriginal)
-      : item.isFreeCard
+      : item.isFreeCard || manualPrice !== undefined || manualOriginalPrice !== undefined
         ? 0
         : matchedProduct
           ? getDiscountPct(matchedProduct)
           : 35;
-  const freeShippingLabel = item.isFreeCard
-    ? item.subtitle?.trim() || ''
-    : item.subtitle ||
-      (matchedProduct?.freeShipping ? 'Envío gratis' : 'Envío rápido');
-  const soldText = item.isFreeCard
-    ? item.installmentsText?.trim() || ''
-    : matchedProduct
+  const freeShippingLabel =
+    item.subtitle?.trim() ||
+    (item.isFreeCard
+      ? ''
+      : matchedProduct?.freeShipping
+        ? 'Envío gratis'
+        : 'Envío rápido');
+  const soldText =
+    item.installmentsText?.trim() ||
+    (!item.isFreeCard && matchedProduct
       ? `+${matchedProduct.soldQuantity} vendidos`
-      : '';
+      : '');
 
-  const SpotlightTag = isExternalAnchor ? 'a' : 'div';
+  const SpotlightTag = hasCardAnchor ? 'a' : 'div';
 
   return (
     <SpotlightTag
-      {...(isExternalAnchor
-        ? {
-            ...externalAnchorProps,
-            'aria-label': `${displayTitle} - Abrir enlace`,
-          }
-        : {
-            onClick: openClickedProductOnly,
-            role: previewOnly ? undefined : 'button',
-            tabIndex: previewOnly ? undefined : 0,
-            onKeyDown: (e: React.KeyboardEvent) => {
-              if (previewOnly) return;
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                openClickedProductOnly();
-              }
-            },
-          })}
+      {...externalAnchorProps}
       style={customCardSurfaceStyle}
       className={`group no-underline ${
         hasCustomCardBg
@@ -2379,25 +2431,40 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
 
         {/* Botón flotante circular de carrito */}
         {matchedProduct && (
-          <button
-            type="button"
-            disabled={previewOnly || matchedProduct.stock <= 0}
+          <span
+            role="button"
+            tabIndex={previewOnly || matchedProduct.stock <= 0 ? -1 : 0}
+            aria-disabled={previewOnly || matchedProduct.stock <= 0}
             onClick={(e) => {
+              e.preventDefault();
               e.stopPropagation();
-              if (!previewOnly) {
+              if (!previewOnly && matchedProduct.stock > 0) {
                 onAddToCart?.(matchedProduct, 1);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!previewOnly && matchedProduct.stock > 0) {
+                  onAddToCart?.(matchedProduct, 1);
+                }
               }
             }}
             aria-label={`Agregar ${displayTitle} al carrito`}
             title="Agregar al carrito"
-            className={`absolute bottom-1.5 right-1.5 z-10 w-8 h-8 rounded-full glass-btn-icon disabled:opacity-45 disabled:pointer-events-none flex items-center justify-center cursor-pointer ${
+            className={`absolute bottom-1.5 right-1.5 z-10 w-8 h-8 rounded-full glass-btn-icon flex items-center justify-center ${
+              previewOnly || matchedProduct.stock <= 0
+                ? 'opacity-45 pointer-events-none'
+                : 'cursor-pointer'
+            } ${
               useCustomDesign
                 ? 'text-[#0284C7] dark:text-sky-400 hover:bg-[#0284C7] hover:text-white hover:border-[#0284C7]'
                 : 'text-slate-700 dark:text-slate-200 hover:bg-slate-900 hover:text-white hover:border-slate-900'
             }`}
           >
             <ShoppingCart className="w-3.5 h-3.5" />
-          </button>
+          </span>
         )}
       </div>
 
@@ -2864,6 +2931,7 @@ export const PromoGridBlockSection: React.FC<PromoGridBlockSectionProps> = React
 
 interface PromoBannerGridProps {
   blocks?: PromoGridBlock[];
+  modularInitialized?: boolean;
   items?: PromoBannerItem[];
   products?: Product[];
   countdownEndTime?: string;
@@ -2881,6 +2949,7 @@ interface PromoBannerGridProps {
 
 export const PromoBannerGrid: React.FC<PromoBannerGridProps> = React.memo(({
   blocks,
+  modularInitialized = false,
   items = DEFAULT_PROMO_BANNERS,
   products = [],
   countdownEndTime,
@@ -2896,19 +2965,29 @@ export const PromoBannerGrid: React.FC<PromoBannerGridProps> = React.memo(({
   const productIndex = useMemo(() => buildPromoProductIndex(products), [products]);
 
   const resolvedBlocks = useMemo(() => {
-    if (Array.isArray(blocks) && blocks.length > 0) {
+    if (Array.isArray(blocks) && (blocks.length > 0 || modularInitialized)) {
       return blocks;
     }
-    return resolvePromoGridBlocks({ desktopColumns, items });
-  }, [blocks, desktopColumns, items]);
+    return resolvePromoGridBlocks({ desktopColumns, items, modularInitialized });
+  }, [blocks, modularInitialized, desktopColumns, items]);
+
+  const visibleBlocks = useMemo(
+    () => resolvedBlocks.filter((block) => !block.isHidden),
+    [resolvedBlocks]
+  );
+
+  if (visibleBlocks.length === 0 && !betweenBlocksSlot) {
+    return null;
+  }
 
   if (betweenBlocksSlot) {
-    const flashIndex = resolvedBlocks.findIndex(
+    const flashIndex = visibleBlocks.findIndex(
       (b) => b.blockStyle === 'flash-offers' || b.id === 'block-ofertas-relampago'
     );
+    const hasFlashOrFirst = visibleBlocks.length > 0;
     const splitIndex = flashIndex >= 0 ? flashIndex : 0;
-    const topBlocks = resolvedBlocks.slice(0, splitIndex + 1);
-    const bottomBlocks = resolvedBlocks.slice(splitIndex + 1);
+    const topBlocks = hasFlashOrFirst ? visibleBlocks.slice(0, splitIndex + 1) : [];
+    const bottomBlocks = hasFlashOrFirst ? visibleBlocks.slice(splitIndex + 1) : [];
 
     const renderBlock = (block: PromoGridBlock) => (
       <PromoGridBlockSection
@@ -2951,7 +3030,7 @@ export const PromoBannerGrid: React.FC<PromoBannerGridProps> = React.memo(({
       aria-label="Bloques de productos y promociones destacadas"
       className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 mb-6 space-y-4 sm:space-y-6"
     >
-      {resolvedBlocks.map((block) => (
+      {visibleBlocks.map((block) => (
         <PromoGridBlockSection
           key={block.id}
           block={block}

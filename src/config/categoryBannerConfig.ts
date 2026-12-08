@@ -5,6 +5,7 @@ import {
   getCategorySubcategories,
 } from '../utils/categoryCatalog';
 import { sanitizeHexColor } from '../utils/badgeColors';
+import { buildProductDetailHref, sanitizeBannerLinkUrl } from '../utils/bannerLinks';
 import {
   CategoryCarouselTexture,
   normalizeCategoryCarouselTexture,
@@ -149,6 +150,9 @@ export interface CategoryHeroSlide {
   backgroundImage: string;
   mediaMode?: 'image' | 'video';
   videoUrl?: string;
+  productId?: string;
+  linkUrl?: string;
+  ctaText?: string;
   isActive?: boolean;
 }
 
@@ -165,6 +169,8 @@ export interface CategoryFloatingSlide {
   extraColor?: string;
   bgColor?: string;
   bgColorEnd?: string;
+  productId?: string;
+  linkUrl?: string;
   isCustomUpload?: boolean;
   isActive?: boolean;
 }
@@ -796,6 +802,18 @@ export function getDefaultCategoryBannerConfig(
     categoryProducts.find((p) => p.isActive !== false && p.image)?.image ||
     '/src/assets/images/smartphone_flagship_1794503214082.jpg';
 
+  const findProdForImg = (img?: string) =>
+    categoryProducts.find(
+      (p) =>
+        p.isActive !== false &&
+        Boolean(img) &&
+        (p.image === img || p.additionalImages?.includes(img as string))
+    );
+
+  const primaryProd =
+    findProdForImg(fallbackImg) ||
+    categoryProducts.find((p) => p.isActive !== false);
+
   const primarySlide: CategoryHeroSlide = {
     id: `${category.id}-slide-1`,
     kicker: seed?.kicker || 'SELECCIÓN DESTACADA',
@@ -804,6 +822,9 @@ export function getDefaultCategoryBannerConfig(
       seed?.description ||
       `Explorá artículos importados de ${category.label} con despacho desde Córdoba y envío rápido.`,
     backgroundImage: fallbackImg,
+    productId: primaryProd?.id,
+    linkUrl: primaryProd ? buildProductDetailHref(primaryProd.id) : undefined,
+    ctaText: primaryProd ? 'Ver producto' : undefined,
     isActive: true,
   };
 
@@ -824,6 +845,7 @@ export function getDefaultCategoryBannerConfig(
 
   const defaultSlides: CategoryHeroSlide[] = [primarySlide];
   if (secondaryImages[0]) {
+    const prod2 = findProdForImg(secondaryImages[0]) || primaryProd;
     defaultSlides.push({
       id: `${category.id}-slide-2`,
       kicker: 'HASTA 6 CUOTAS SIN INTERÉS',
@@ -831,6 +853,9 @@ export function getDefaultCategoryBannerConfig(
       description:
         'Importación directa sin intermediarios. Despacho inmediato desde Córdoba a todo el país.',
       backgroundImage: secondaryImages[0],
+      productId: prod2?.id,
+      linkUrl: prod2 ? buildProductDetailHref(prod2.id) : undefined,
+      ctaText: prod2 ? 'Ver producto' : undefined,
       isActive: true,
     });
   } else {
@@ -841,11 +866,15 @@ export function getDefaultCategoryBannerConfig(
       description:
         'Precios por unidad y por bulto cerrado con garantía oficial El Pirata CBA.',
       backgroundImage: fallbackImg,
+      productId: primaryProd?.id,
+      linkUrl: primaryProd ? buildProductDetailHref(primaryProd.id) : undefined,
+      ctaText: primaryProd ? 'Ver producto' : undefined,
       isActive: true,
     });
   }
 
   if (secondaryImages[1]) {
+    const prod3 = findProdForImg(secondaryImages[1]) || primaryProd;
     defaultSlides.push({
       id: `${category.id}-slide-3`,
       kicker: 'ENVÍO RÁPIDO · STOCK REAL',
@@ -853,6 +882,9 @@ export function getDefaultCategoryBannerConfig(
       description:
         'Ingresos semanales directo de fábrica con la mejor relación precio-calidad del mercado.',
       backgroundImage: secondaryImages[1],
+      productId: prod3?.id,
+      linkUrl: prod3 ? buildProductDetailHref(prod3.id) : undefined,
+      ctaText: prod3 ? 'Ver producto' : undefined,
       isActive: true,
     });
   }
@@ -861,11 +893,7 @@ export function getDefaultCategoryBannerConfig(
   const promoPool = [...secondaryImages, fallbackImg].filter(Boolean);
   const uniquePool = Array.from(new Set(promoPool));
   uniquePool.slice(0, 4).forEach((imgUrl, idx) => {
-    const matchedProd = categoryProducts.find(
-      (p) =>
-        p.isActive !== false &&
-        (p.image === imgUrl || p.additionalImages?.includes(imgUrl))
-    );
+    const matchedProd = findProdForImg(imgUrl) || primaryProd;
     defaultFloatingSlides.push({
       id: `${category.id}-float-${idx + 1}`,
       image: imgUrl,
@@ -876,6 +904,8 @@ export function getDefaultCategoryBannerConfig(
           : idx === 1
           ? 'Envío rápido CBA a todo el país'
           : 'Stock permanente minorista y mayorista',
+      productId: matchedProd?.id,
+      linkUrl: matchedProd ? buildProductDetailHref(matchedProd.id) : undefined,
       isCustomUpload: false,
       isActive: true,
     });
@@ -1253,28 +1283,43 @@ export function resolveCategoryBannerConfig(
       : fallback.heroBackgroundImage;
 
   const resolvedSlides: CategoryHeroSlide[] = Array.isArray(custom.heroSlides)
-    ? custom.heroSlides.map((s, idx) => ({
-        id: s.id || `${category.id}-slide-${idx + 1}`,
-        kicker: typeof s.kicker === 'string' ? s.kicker : '',
-        title: typeof s.title === 'string' ? s.title : '',
-        description: typeof s.description === 'string' ? s.description : '',
-        extra: typeof s.extra === 'string' ? s.extra : '',
-        kickerColor: sanitizeHexColor(s.kickerColor),
-        titleColor: sanitizeHexColor(s.titleColor),
-        descriptionColor: sanitizeHexColor(s.descriptionColor),
-        extraColor: sanitizeHexColor(s.extraColor),
-        bgColor: sanitizeHexColor(s.bgColor),
-        bgColorEnd: sanitizeHexColor(s.bgColorEnd),
-        backgroundImage:
-          typeof s.backgroundImage === 'string' ? s.backgroundImage : '',
-        videoUrl: typeof s.videoUrl === 'string' ? s.videoUrl : '',
-        mediaMode:
-          s.mediaMode === 'video' ||
-          (s.mediaMode !== 'image' && typeof s.videoUrl === 'string' && Boolean(s.videoUrl.trim()))
-            ? 'video'
-            : 'image',
-        isActive: s.isActive !== false,
-      }))
+    ? custom.heroSlides.map((s, idx) => {
+        const cleanProdId =
+          typeof s.productId === 'string' && s.productId.trim()
+            ? s.productId.trim()
+            : undefined;
+        const cleanLink =
+          typeof s.linkUrl === 'string' && s.linkUrl.trim()
+            ? sanitizeBannerLinkUrl(s.linkUrl)?.href || s.linkUrl.trim().slice(0, 500)
+            : cleanProdId
+              ? buildProductDetailHref(cleanProdId)
+              : undefined;
+        return {
+          id: s.id || `${category.id}-slide-${idx + 1}`,
+          kicker: typeof s.kicker === 'string' ? s.kicker : '',
+          title: typeof s.title === 'string' ? s.title : '',
+          description: typeof s.description === 'string' ? s.description : '',
+          extra: typeof s.extra === 'string' ? s.extra : '',
+          kickerColor: sanitizeHexColor(s.kickerColor),
+          titleColor: sanitizeHexColor(s.titleColor),
+          descriptionColor: sanitizeHexColor(s.descriptionColor),
+          extraColor: sanitizeHexColor(s.extraColor),
+          bgColor: sanitizeHexColor(s.bgColor),
+          bgColorEnd: sanitizeHexColor(s.bgColorEnd),
+          backgroundImage:
+            typeof s.backgroundImage === 'string' ? s.backgroundImage : '',
+          videoUrl: typeof s.videoUrl === 'string' ? s.videoUrl : '',
+          mediaMode:
+            s.mediaMode === 'video' ||
+            (s.mediaMode !== 'image' && typeof s.videoUrl === 'string' && Boolean(s.videoUrl.trim()))
+              ? 'video'
+              : 'image',
+          productId: cleanProdId,
+          linkUrl: cleanLink,
+          ctaText: typeof s.ctaText === 'string' && s.ctaText.trim() ? s.ctaText.trim() : undefined,
+          isActive: s.isActive !== false,
+        };
+      })
     : [
         {
           id: `${category.id}-slide-1`,
@@ -1282,6 +1327,9 @@ export function resolveCategoryBannerConfig(
           title: resolvedPrimaryTitle,
           description: resolvedPrimaryDescription,
           backgroundImage: resolvedPrimaryBg,
+          productId: fallback.heroSlides?.[0]?.productId,
+          linkUrl: fallback.heroSlides?.[0]?.linkUrl,
+          ctaText: fallback.heroSlides?.[0]?.ctaText,
           isActive: true,
         },
         ...(fallback.heroSlides?.slice(1) || []),
@@ -1297,26 +1345,40 @@ export function resolveCategoryBannerConfig(
             ((typeof s.image === 'string' && s.image.trim()) ||
               (typeof s.videoUrl === 'string' && s.videoUrl.trim()))
         )
-        .map((s, idx) => ({
-          id: s.id || `${category.id}-float-${idx + 1}`,
-          image: typeof s.image === 'string' ? s.image : '',
-          videoUrl: typeof s.videoUrl === 'string' ? s.videoUrl : '',
-          mediaMode:
-            s.mediaMode === 'video' ||
-            (s.mediaMode !== 'image' && typeof s.videoUrl === 'string' && Boolean(s.videoUrl.trim()))
-              ? 'video'
-              : 'image',
-          title: typeof s.title === 'string' ? s.title : '',
-          caption: typeof s.caption === 'string' ? s.caption : '',
-          extra: typeof s.extra === 'string' ? s.extra : '',
-          titleColor: sanitizeHexColor(s.titleColor),
-          captionColor: sanitizeHexColor(s.captionColor),
-          extraColor: sanitizeHexColor(s.extraColor),
-          bgColor: sanitizeHexColor(s.bgColor),
-          bgColorEnd: sanitizeHexColor(s.bgColorEnd),
-          isCustomUpload: Boolean(s.isCustomUpload),
-          isActive: s.isActive !== false,
-        }))
+        .map((s, idx) => {
+          const cleanProdId =
+            typeof s.productId === 'string' && s.productId.trim()
+              ? s.productId.trim()
+              : undefined;
+          const cleanLink =
+            typeof s.linkUrl === 'string' && s.linkUrl.trim()
+              ? sanitizeBannerLinkUrl(s.linkUrl)?.href || s.linkUrl.trim().slice(0, 500)
+              : cleanProdId
+                ? buildProductDetailHref(cleanProdId)
+                : undefined;
+          return {
+            id: s.id || `${category.id}-float-${idx + 1}`,
+            image: typeof s.image === 'string' ? s.image : '',
+            videoUrl: typeof s.videoUrl === 'string' ? s.videoUrl : '',
+            mediaMode:
+              s.mediaMode === 'video' ||
+              (s.mediaMode !== 'image' && typeof s.videoUrl === 'string' && Boolean(s.videoUrl.trim()))
+                ? 'video'
+                : 'image',
+            title: typeof s.title === 'string' ? s.title : '',
+            caption: typeof s.caption === 'string' ? s.caption : '',
+            extra: typeof s.extra === 'string' ? s.extra : '',
+            titleColor: sanitizeHexColor(s.titleColor),
+            captionColor: sanitizeHexColor(s.captionColor),
+            extraColor: sanitizeHexColor(s.extraColor),
+            bgColor: sanitizeHexColor(s.bgColor),
+            bgColorEnd: sanitizeHexColor(s.bgColorEnd),
+            productId: cleanProdId,
+            linkUrl: cleanLink,
+            isCustomUpload: Boolean(s.isCustomUpload),
+            isActive: s.isActive !== false,
+          };
+        })
     : fallback.floatingSlides || [];
 
   return {

@@ -11,6 +11,7 @@ import {
   DollarSign,
   ExternalLink,
   Eye,
+  EyeOff,
   Film,
   Flame,
   Image as ImageIcon,
@@ -46,6 +47,7 @@ import {
   HeroBannerSettings,
   HeroBannerStyleConfig,
   HeroDesignStyle,
+  HeroInactiveMode,
   HeroPromoCountdownConfig,
   HeroSlideConfig,
   getDefaultCountdownExpirationISO,
@@ -93,6 +95,10 @@ import {
   getSolidBadgeStyle,
   sanitizeHexColor,
 } from '../../utils/badgeColors';
+import {
+  buildProductDetailHref,
+  extractProductIdFromLink,
+} from '../../utils/bannerLinks';
 
 interface AdminBannersStudioPanelProps {
   heroSettings: HeroBannerSettings;
@@ -342,7 +348,11 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
   const [promoDraft, setPromoDraft] = useState<PromoBannerGridConfig>(() =>
     syncConfigWithBlocks(
       resolvePromoGridBlocks(promoConfig),
-      promoConfig.visualCategoriesSectionStyle
+      promoConfig.visualCategoriesSectionStyle,
+      {
+        modularInitialized: promoConfig.modularInitialized ?? true,
+        showVisualCategoriesOnHome: promoConfig.showVisualCategoriesOnHome,
+      }
     )
   );
   const [selectedBlockIdx, setSelectedBlockIdx] = useState(0);
@@ -421,7 +431,10 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
       items: b.items.map((item) => ({ ...item })),
     }));
     setPromoDraft(
-      syncConfigWithBlocks(resolvedBlocks, promoConfig.visualCategoriesSectionStyle)
+      syncConfigWithBlocks(resolvedBlocks, promoConfig.visualCategoriesSectionStyle, {
+        modularInitialized: promoConfig.modularInitialized ?? true,
+        showVisualCategoriesOnHome: promoConfig.showVisualCategoriesOnHome,
+      })
     );
     setSelectedBlockIdx((prev) =>
       resolvedBlocks.length > 0 ? Math.min(prev, resolvedBlocks.length - 1) : 0
@@ -642,13 +655,38 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
   };
 
   // ---- Promo Helpers ----
+  const rebuildPromoConfig = (
+    blocks: PromoGridBlock[],
+    base?: Partial<PromoBannerGridConfig> | null
+  ): PromoBannerGridConfig =>
+    syncConfigWithBlocks(blocks, base?.visualCategoriesSectionStyle, {
+      modularInitialized: true,
+      showVisualCategoriesOnHome: base?.showVisualCategoriesOnHome,
+    });
+
   const updatePromoBlock = (patch: Partial<PromoGridBlock>) => {
     setPromoDraft((prev) => {
       const blocks = resolvePromoGridBlocks(prev).map((b, idx) =>
         idx === selectedBlockIdx ? { ...b, ...patch } : b
       );
-      return syncConfigWithBlocks(blocks, prev.visualCategoriesSectionStyle);
+      return rebuildPromoConfig(blocks, prev);
     });
+  };
+
+  const handleToggleBlockHidden = (idx: number) => {
+    const currentBlocks = resolvePromoGridBlocks(promoDraft);
+    const target = currentBlocks[idx];
+    if (!target) return;
+    const nextHidden = !target.isHidden;
+    const nextBlocks = currentBlocks.map((b, bIdx) =>
+      bIdx === idx ? { ...b, isHidden: nextHidden } : b
+    );
+    setPromoDraft((prev) => rebuildPromoConfig(nextBlocks, prev));
+    showToast(
+      nextHidden
+        ? `Bloque "${target.title}" ocultado temporalmente`
+        : `Bloque "${target.title}" visible nuevamente en la portada`
+    );
   };
 
   const handleAddPromoBlock = (presetStyle: PromoGridBlockStyle = 'featured') => {
@@ -686,18 +724,17 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
       showViewAllButton: true,
       viewAllFilterMode: presetStyle === 'flash-offers' ? 'offers' : 'all',
       viewAllCategoryId: selectableCategories[0]?.id,
+      isHidden: false,
       items:
         seedCards.length > 0
           ? seedCards
-          : activePromoBlock.items.slice(0, 2).map((i, idx) => ({
+          : (activePromoBlock?.items || []).slice(0, 2).map((i, idx) => ({
               ...i,
               id: `promo-${Date.now()}-${idx}`,
             })),
     };
     const nextBlocks = [...currentBlocks, newBlock];
-    setPromoDraft((prev) =>
-      syncConfigWithBlocks(nextBlocks, prev.visualCategoriesSectionStyle)
-    );
+    setPromoDraft((prev) => rebuildPromoConfig(nextBlocks, prev));
     setSelectedBlockIdx(nextBlocks.length - 1);
     setSelectedPromoIdx(0);
     showToast(`Bloque "${newBlock.title}" agregado`);
@@ -710,9 +747,7 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
     const nextBlocks = [...currentBlocks];
     const [moved] = nextBlocks.splice(index, 1);
     nextBlocks.splice(target, 0, moved);
-    setPromoDraft((prev) =>
-      syncConfigWithBlocks(nextBlocks, prev.visualCategoriesSectionStyle)
-    );
+    setPromoDraft((prev) => rebuildPromoConfig(nextBlocks, prev));
     setSelectedBlockIdx(target);
   };
 
@@ -731,9 +766,7 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
     };
     const nextBlocks = [...currentBlocks];
     nextBlocks.splice(index + 1, 0, copy);
-    setPromoDraft((prev) =>
-      syncConfigWithBlocks(nextBlocks, prev.visualCategoriesSectionStyle)
-    );
+    setPromoDraft((prev) => rebuildPromoConfig(nextBlocks, prev));
     setSelectedBlockIdx(index + 1);
     setSelectedPromoIdx(0);
     showToast('Bloque duplicado');
@@ -741,17 +774,13 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
 
   const handleDeletePromoBlock = (idx: number) => {
     const currentBlocks = resolvePromoGridBlocks(promoDraft);
-    if (currentBlocks.length <= 1) {
-      showToast('Debe quedar al menos 1 bloque de cuadrícula');
-      return;
-    }
     const nextBlocks = currentBlocks.filter((_, bIdx) => bIdx !== idx);
-    setPromoDraft((prev) =>
-      syncConfigWithBlocks(nextBlocks, prev.visualCategoriesSectionStyle)
-    );
-    setSelectedBlockIdx((prev) =>
-      prev >= idx ? Math.max(0, prev - 1) : prev
-    );
+    setPromoDraft((prev) => rebuildPromoConfig(nextBlocks, prev));
+    setSelectedBlockIdx((prev) => {
+      if (nextBlocks.length === 0) return 0;
+      if (prev >= idx) return Math.max(0, prev - 1);
+      return Math.min(prev, nextBlocks.length - 1);
+    });
     setSelectedPromoIdx(0);
     showToast('Bloque eliminado');
   };
@@ -770,7 +799,7 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
         setSelectedPromoIdx(nextItems.length - 1);
         return { ...b, items: nextItems };
       });
-      return syncConfigWithBlocks(blocks, prev.visualCategoriesSectionStyle);
+      return rebuildPromoConfig(blocks, prev);
     });
     showToast(`"${product.title.slice(0, 26)}..." agregado al bloque`);
   };
@@ -787,7 +816,7 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
             }
           : b
       );
-      return syncConfigWithBlocks(blocks, prev.visualCategoriesSectionStyle);
+      return rebuildPromoConfig(blocks, prev);
     });
   };
 
@@ -1024,7 +1053,7 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
         setSelectedPromoIdx(nextItems.length - 1);
         return { ...b, items: nextItems };
       });
-      return syncConfigWithBlocks(blocks, prev.visualCategoriesSectionStyle);
+      return rebuildPromoConfig(blocks, prev);
     });
     setIsCreatingFreeCard(false);
     showToast(`Tarjeta Libre "${newItem.title}" agregada al bloque`);
@@ -1041,7 +1070,7 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
         next.splice(target, 0, moved);
         return { ...b, items: next };
       });
-      return syncConfigWithBlocks(blocks, prev.visualCategoriesSectionStyle);
+      return rebuildPromoConfig(blocks, prev);
     });
     setSelectedPromoIdx(target);
   };
@@ -1061,27 +1090,25 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
         next.splice(index + 1, 0, copy);
         return { ...b, items: next };
       });
-      return syncConfigWithBlocks(blocks, prev.visualCategoriesSectionStyle);
+      return rebuildPromoConfig(blocks, prev);
     });
     setSelectedPromoIdx(index + 1);
   };
 
   const handleDeletePromoCard = (index: number) => {
-    if (!activePromoBlock || activePromoBlock.items.length <= 1) {
-      showToast('La cuadrícula necesita al menos 1 tarjeta');
-      return;
-    }
+    if (!activePromoBlock) return;
     setPromoDraft((prev) => {
       const blocks = resolvePromoGridBlocks(prev).map((b, bIdx) =>
         bIdx === selectedBlockIdx
           ? { ...b, items: b.items.filter((_, idx) => idx !== index) }
           : b
       );
-      return syncConfigWithBlocks(blocks, prev.visualCategoriesSectionStyle);
+      return rebuildPromoConfig(blocks, prev);
     });
     setSelectedPromoIdx((prev) =>
       prev >= index ? Math.max(0, prev - 1) : prev
     );
+    showToast('Tarjeta eliminada del bloque');
   };
 
   // ---- Save & Restore All ----
@@ -1095,6 +1122,8 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
         typeof s.customColorsEnabled === 'boolean'
           ? s.customColorsEnabled
           : s.bgGradient !== HERO_NO_BACKGROUND_VALUE;
+      const cleanProdId = s.productId?.trim() || undefined;
+      const cleanSecProdId = s.secondaryProductId?.trim() || undefined;
       return {
         ...s,
         id: s.id || `slide-${idx + 1}`,
@@ -1104,6 +1133,12 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
         videoUrl: s.videoUrl?.trim() || undefined,
         mediaMode:
           s.mediaMode === 'video' && s.videoUrl?.trim() ? 'video' : 'image',
+        productId: cleanProdId,
+        linkUrl: s.linkUrl?.trim() || (cleanProdId ? buildProductDetailHref(cleanProdId) : undefined),
+        secondaryProductId: cleanSecProdId,
+        secondaryLinkUrl:
+          s.secondaryLinkUrl?.trim() ||
+          (cleanSecProdId ? buildProductDetailHref(cleanSecProdId) : undefined),
         showTimer: Boolean(s.showTimer),
         timerHours:
           typeof s.timerHours === 'number' && s.timerHours > 0
@@ -1136,6 +1171,21 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
     });
 
     const heroPayload: HeroBannerSettings = {
+      isActive: heroDraft.isActive !== false,
+      inactiveMode:
+        heroDraft.inactiveMode === 'hidden' ? 'hidden' : 'product-grid',
+      replacementGridTitle:
+        heroDraft.replacementGridTitle?.trim() || undefined,
+      replacementGridSubtitle:
+        heroDraft.replacementGridSubtitle?.trim() || undefined,
+      replacementProductIds: Array.isArray(heroDraft.replacementProductIds)
+        ? heroDraft.replacementProductIds.slice(0, 8)
+        : undefined,
+      replacementMaxItems:
+        typeof heroDraft.replacementMaxItems === 'number' &&
+        Number.isFinite(heroDraft.replacementMaxItems)
+          ? Math.max(2, Math.min(8, Math.round(heroDraft.replacementMaxItems)))
+          : 4,
       autoplaySeconds: cleanSeconds,
       slides: cleanedSlides,
       style: normalizeHeroStyleConfig(heroDraft.style),
@@ -1157,6 +1207,7 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
 
     const cleanedBlocks = resolvePromoGridBlocks(promoDraft).map((b) => ({
       ...b,
+      isHidden: Boolean(b.isHidden),
       timerColor: normalizeFlashTimerColor(b.timerColor),
       timerOpacity:
         typeof b.timerOpacity === 'number' && Number.isFinite(b.timerOpacity)
@@ -1207,7 +1258,11 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
     }));
     const promoPayload: PromoBannerGridConfig = syncConfigWithBlocks(
       cleanedBlocks,
-      promoDraft.visualCategoriesSectionStyle
+      promoDraft.visualCategoriesSectionStyle,
+      {
+        modularInitialized: true,
+        showVisualCategoriesOnHome: promoDraft.showVisualCategoriesOnHome,
+      }
     );
 
     const heroOk = saveHeroBannerSettings(heroPayload);
@@ -1236,7 +1291,11 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
     } else {
       const restored = syncConfigWithBlocks(
         resolvePromoGridBlocks(DEFAULT_PROMO_BANNER_CONFIG),
-        promoDraft.visualCategoriesSectionStyle
+        promoDraft.visualCategoriesSectionStyle,
+        {
+          modularInitialized: false,
+          showVisualCategoriesOnHome: true,
+        }
       );
       setPromoDraft(restored);
       setSelectedBlockIdx(0);
@@ -1466,6 +1525,205 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
             }}
             className="hidden"
           />
+
+          {/* Adaptable Hero Switch + Inactive Behavior (Hide or Product Grid) */}
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+            <SwitchToggle
+              checked={heroDraft.isActive !== false}
+              onChange={(active) => {
+                setHeroDraft((prev) => ({
+                  ...prev,
+                  isActive: active,
+                  inactiveMode: prev.inactiveMode || 'product-grid',
+                }));
+                showToast(
+                  active
+                    ? 'Banner Hero principal activado'
+                    : heroDraft.inactiveMode === 'hidden'
+                      ? 'Banner Hero oculto en portada'
+                      : 'Banner Hero reemplazado por cuadrícula de productos'
+                );
+              }}
+              label="Banner Hero principal activo en la portada"
+              description="En escritorio reduce su altura al 50% con video centrado. Desactivalo para ocultarlo o mostrar una cuadrícula de productos en su lugar."
+            />
+
+            {heroDraft.isActive === false && (
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {(
+                    [
+                      {
+                        id: 'product-grid' as HeroInactiveMode,
+                        label: 'Reemplazar por cuadrícula de productos',
+                        hint: 'Muestra tarjetas reales del catálogo en lugar del banner.',
+                      },
+                      {
+                        id: 'hidden' as HeroInactiveMode,
+                        label: 'Ocultar completamente',
+                        hint: 'La portada inicia directamente con los bloques promocionales.',
+                      },
+                    ]
+                  ).map((opt) => {
+                    const selected =
+                      (heroDraft.inactiveMode || 'product-grid') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setHeroDraft((prev) => ({
+                            ...prev,
+                            inactiveMode: opt.id,
+                          }))
+                        }
+                        className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-[#0EA5E9] bg-sky-50 dark:bg-sky-950/50 text-[#0284C7] dark:text-sky-300'
+                            : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        <span className="block text-xs font-bold">{opt.label}</span>
+                        <span className="block text-[10.5px] opacity-80 mt-0.5">
+                          {opt.hint}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(heroDraft.inactiveMode || 'product-grid') !== 'hidden' && (
+                  <div className="p-3 rounded-xl border border-sky-200/80 dark:border-sky-900/50 bg-sky-50/45 dark:bg-sky-950/20 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                          Título de la cuadrícula
+                        </label>
+                        <input
+                          type="text"
+                          value={heroDraft.replacementGridTitle || ''}
+                          onChange={(e) =>
+                            setHeroDraft((prev) => ({
+                              ...prev,
+                              replacementGridTitle: e.target.value,
+                            }))
+                          }
+                          placeholder="Selección Destacada de la Tienda"
+                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                          Subtítulo
+                        </label>
+                        <input
+                          type="text"
+                          value={heroDraft.replacementGridSubtitle || ''}
+                          onChange={(e) =>
+                            setHeroDraft((prev) => ({
+                              ...prev,
+                              replacementGridSubtitle: e.target.value,
+                            }))
+                          }
+                          placeholder="Productos seleccionados con entrega rápida"
+                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                          Cantidad de tarjetas
+                        </label>
+                        <div className="grid grid-cols-3 gap-1 p-0.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md">
+                          {[4, 6, 8].map((count) => {
+                            const selected =
+                              (heroDraft.replacementMaxItems || 4) === count;
+                            return (
+                              <button
+                                key={count}
+                                type="button"
+                                onClick={() =>
+                                  setHeroDraft((prev) => ({
+                                    ...prev,
+                                    replacementMaxItems: count,
+                                  }))
+                                }
+                                className={`py-1 rounded text-[11px] font-bold cursor-pointer tabular-nums ${
+                                  selected
+                                    ? 'bg-[#0284C7] text-white'
+                                    : 'text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                {count}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {products.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                            Productos elegidos ({(heroDraft.replacementProductIds || []).length || 'automático'})
+                          </span>
+                          {(heroDraft.replacementProductIds || []).length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setHeroDraft((prev) => ({
+                                  ...prev,
+                                  replacementProductIds: [],
+                                }))
+                              }
+                              className="text-[10px] font-bold text-[#0284C7] dark:text-sky-400 hover:underline cursor-pointer"
+                            >
+                              Usar selección automática
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-1.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700">
+                          {products
+                            .filter((p) => p.isActive !== false)
+                            .slice(0, 20)
+                            .map((prod) => {
+                              const currentIds = heroDraft.replacementProductIds || [];
+                              const isChosen = currentIds.includes(prod.id);
+                              return (
+                                <button
+                                  key={prod.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setHeroDraft((prev) => {
+                                      const prevIds = prev.replacementProductIds || [];
+                                      const exists = prevIds.includes(prod.id);
+                                      const nextIds = exists
+                                        ? prevIds.filter((id) => id !== prod.id)
+                                        : [...prevIds, prod.id].slice(0, 8);
+                                      return {
+                                        ...prev,
+                                        replacementProductIds: nextIds,
+                                      };
+                                    });
+                                  }}
+                                  className={`px-2 py-1 rounded-md border text-[10.5px] font-semibold transition-colors cursor-pointer truncate max-w-[180px] ${
+                                    isChosen
+                                      ? 'border-[#0EA5E9] bg-sky-100 dark:bg-sky-950 text-[#0284C7] dark:text-sky-300'
+                                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-slate-300'
+                                  }`}
+                                >
+                                  {prod.title}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
 
           {/* Global Hero Bar: Autoplay + Global Countdown Switch */}
           <div className={embedded ? 'grid grid-cols-1 lg:grid-cols-2 gap-3' : 'grid grid-cols-1 lg:grid-cols-2 gap-4'}>
@@ -2055,6 +2313,13 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                       autoplaySeconds={0}
                       countdown={{ enabled: false, title: '', expiresAt: '' }}
                       styleConfig={currentHeroStyle}
+                      isActive={heroDraft.isActive !== false}
+                      inactiveMode={heroDraft.inactiveMode || 'product-grid'}
+                      replacementGridTitle={heroDraft.replacementGridTitle}
+                      replacementGridSubtitle={heroDraft.replacementGridSubtitle}
+                      replacementProductIds={heroDraft.replacementProductIds}
+                      replacementMaxItems={heroDraft.replacementMaxItems}
+                      products={products}
                       previewViewport={heroInlineViewport}
                       onSelectCategory={() => {}}
                     />
@@ -2922,6 +3187,100 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                         </select>
                       </div>
                     </div>
+
+                    {/* Destino dinámico al producto al hacer clic en banner o CTA */}
+                    <div className="sm:col-span-2 p-2.5 rounded-lg border border-sky-200/80 dark:border-sky-900/50 bg-sky-50/45 dark:bg-sky-950/20 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-800 dark:text-slate-100">
+                          <Link2 className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" />
+                          <span>Enlace dinámico al producto (clic en banner o botón)</span>
+                        </span>
+                        {activeSlide.productId && (
+                          <span className="text-[10px] font-semibold text-[#0284C7] dark:text-sky-300">
+                            Abre producto directo: {activeSlide.productId}
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            Producto principal al hacer clic
+                          </label>
+                          <select
+                            value={activeSlide.productId || ''}
+                            onChange={(e) => {
+                              const nextProdId = e.target.value || undefined;
+                              const isAutoOrEmpty =
+                                !activeSlide.linkUrl?.trim() ||
+                                Boolean(extractProductIdFromLink(activeSlide.linkUrl));
+                              updateSlide(selectedHeroIdx, {
+                                productId: nextProdId,
+                                linkUrl: isAutoOrEmpty
+                                  ? nextProdId
+                                    ? buildProductDetailHref(nextProdId)
+                                    : undefined
+                                  : activeSlide.linkUrl,
+                              });
+                            }}
+                            className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-white cursor-pointer"
+                          >
+                            <option value="">Usar categoría destino / enlace manual</option>
+                            {products.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.title.slice(0, 44)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            Enlace dinámico personalizado (opcional)
+                          </label>
+                          <input
+                            type="text"
+                            value={activeSlide.linkUrl || ''}
+                            onChange={(e) =>
+                              updateSlide(selectedHeroIdx, {
+                                linkUrl: e.target.value,
+                              })
+                            }
+                            placeholder={
+                              activeSlide.productId
+                                ? buildProductDetailHref(activeSlide.productId)
+                                : '?productId=PIR-1001, #ofertas o https://...'
+                            }
+                            className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-white"
+                          />
+                        </div>
+                        {activeSlide.secondaryCta && (
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                              Producto opcional para el Botón Secundario
+                            </label>
+                            <select
+                              value={activeSlide.secondaryProductId || ''}
+                              onChange={(e) => {
+                                const nextSecId = e.target.value || undefined;
+                                updateSlide(selectedHeroIdx, {
+                                  secondaryProductId: nextSecId,
+                                  secondaryLinkUrl: nextSecId
+                                    ? buildProductDetailHref(nextSecId)
+                                    : undefined,
+                                });
+                              }}
+                              className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-white cursor-pointer"
+                            >
+                              <option value="">Usar categoría secundaria ({activeSlide.secondaryCategory || 'all'})</option>
+                              {products.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.title.slice(0, 44)}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2992,12 +3351,17 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
             className="hidden"
           />
 
-          {/* Dynamic Unlimited Blocks Selector */}
+          {/* Modular Home Blocks Manager */}
           <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-slate-800 dark:text-slate-100">
-                Bloques de cuadrícula activos ({promoBlocks.length} — sin límite):
-              </span>
+              <div>
+                <span className="font-bold text-slate-800 dark:text-slate-100">
+                  Gestor de Bloques Modulares ({promoBlocks.length} bloques · orden en Inicio):
+                </span>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Añadí, ocultá temporalmente, reordená o eliminá bloques promocionales de la página principal.
+                </p>
+              </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
@@ -3026,35 +3390,148 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
               </div>
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              {promoBlocks.map((blk, bIdx) => (
-                <button
-                  key={blk.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedBlockIdx(bIdx);
-                    setSelectedPromoIdx(0);
-                  }}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-left whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
-                    bIdx === selectedBlockIdx
-                      ? 'border-[#0EA5E9] bg-sky-50 dark:bg-sky-950/50 text-[#0284C7] dark:text-sky-300 font-bold'
-                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-medium'
-                  }`}
-                >
-                  <span className="text-[10px] opacity-75 tabular-nums">#{bIdx + 1}</span>
-                  <span className="max-w-[150px] truncate">{blk.title}</span>
-                  <span className="text-[10px] opacity-75 tabular-nums">({blk.items.length})</span>
-                </button>
-              ))}
-            </div>
+            {promoBlocks.length === 0 ? (
+              <div className="p-4 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 text-center space-y-2">
+                <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  No hay bloques promocionales activos en la Home.
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Agregá un bloque nuevo arriba o restaurá los bloques predeterminados.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {promoBlocks.map((blk, bIdx) => {
+                  const isSelected = bIdx === selectedBlockIdx;
+                  const isHidden = Boolean(blk.isHidden);
+                  return (
+                    <div
+                      key={blk.id}
+                      className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg border transition-colors ${
+                        isSelected
+                          ? 'border-[#0EA5E9] bg-sky-50/90 dark:bg-sky-950/45'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+                      } ${isHidden ? 'opacity-65' : ''}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedBlockIdx(bIdx);
+                          setSelectedPromoIdx(0);
+                        }}
+                        className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
+                      >
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-extrabold text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
+                          #{bIdx + 1}
+                        </span>
+                        <span
+                          className={`font-bold truncate ${
+                            isSelected
+                              ? 'text-[#0284C7] dark:text-sky-300'
+                              : 'text-slate-800 dark:text-slate-100'
+                          }`}
+                        >
+                          {blk.title}
+                        </span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                          ({blk.items.length} tarjetas)
+                        </span>
+                        {isHidden && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[9.5px] font-bold shrink-0">
+                            Oculto
+                          </span>
+                        )}
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBlockHidden(bIdx)}
+                          title={isHidden ? 'Mostrar bloque en Home' : 'Ocultar temporalmente'}
+                          aria-label={isHidden ? 'Mostrar bloque' : 'Ocultar bloque'}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10.5px] font-bold cursor-pointer ${
+                            isHidden
+                              ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                          <span className="hidden md:inline">
+                            {isHidden ? 'Oculto' : 'Visible'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={bIdx === 0}
+                          onClick={() => handleMovePromoBlock(bIdx, -1)}
+                          title="Subir bloque"
+                          aria-label="Subir bloque"
+                          className="w-7 h-7 flex items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-35 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={bIdx === promoBlocks.length - 1}
+                          onClick={() => handleMovePromoBlock(bIdx, 1)}
+                          title="Bajar bloque"
+                          aria-label="Bajar bloque"
+                          className="w-7 h-7 flex items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-35 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDuplicatePromoBlock(bIdx)}
+                          title="Duplicar bloque"
+                          aria-label="Duplicar bloque"
+                          className="w-7 h-7 flex items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePromoBlock(bIdx)}
+                          title="Eliminar bloque"
+                          aria-label="Eliminar bloque"
+                          className="w-7 h-7 flex items-center justify-center rounded-md border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {activePromoBlock && (
               <div className="space-y-3 pt-2 border-t border-slate-200/80 dark:border-slate-700">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-slate-800 dark:text-slate-100">
-                    Bloque #{selectedBlockIdx + 1}: {activePromoBlock.title}
+                    Editando Bloque #{selectedBlockIdx + 1}: {activePromoBlock.title}
                   </span>
-                  <div className="flex flex-wrap items-center gap-1 max-w-full">
+                  <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleBlockHidden(selectedBlockIdx)}
+                      className={`min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 ${
+                        activePromoBlock.isHidden
+                          ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {activePromoBlock.isHidden ? (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {activePromoBlock.isHidden
+                          ? 'Bloque oculto · Mostrar'
+                          : 'Ocultar bloque'}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -3098,11 +3575,10 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                     </button>
                     <button
                       type="button"
-                      disabled={promoBlocks.length <= 1}
                       onClick={() => handleDeletePromoBlock(selectedBlockIdx)}
                       title="Eliminar bloque"
                       aria-label="Eliminar bloque"
-                      className="w-8 h-8 flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 disabled:opacity-40 cursor-pointer"
+                      className="w-8 h-8 flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -3451,11 +3927,11 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                     <span className="font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5">
                       <LayoutGrid className="w-3.5 h-3.5 text-[#0EA5E9]" />
                       <span>
-                        Categorías del catálogo — Color de fondo del bloque (con transparencia)
+                        Categorías del catálogo — Visibilidad y estilo en Inicio
                       </span>
                     </span>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Se aplica al contenedor de &quot;Categorías del catálogo&quot; tanto en Inicio como en la vista completa de categorías.
+                      Podés mostrar u ocultar la sección de categorías en la portada y personalizar sus colores.
                     </p>
                   </div>
                   {hasCatSecColors && (
@@ -3474,6 +3950,20 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                       <span>Restaurar bloque</span>
                     </button>
                   )}
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700">
+                  <SwitchToggle
+                    checked={promoDraft.showVisualCategoriesOnHome !== false}
+                    onChange={(show) =>
+                      setPromoDraft((prev) => ({
+                        ...prev,
+                        showVisualCategoriesOnHome: show,
+                      }))
+                    }
+                    label="Mostrar sección 'Categorías del catálogo' en la página de inicio"
+                    description="Ocultala temporalmente si querés dejar solo tus bloques modulares personalizados."
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -4062,10 +4552,9 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                     </button>
                     <button
                       type="button"
-                      disabled={activePromoItems.length <= 1}
                       onClick={() => handleDeletePromoCard(selectedPromoIdx)}
-                      aria-label="Eliminar"
-                      className="w-8 h-8 flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 disabled:opacity-40 cursor-pointer"
+                      aria-label="Eliminar tarjeta"
+                      className="w-8 h-8 flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -4674,7 +5163,7 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                       <span className="inline-flex items-center gap-1">
                         <Link2 className="w-3 h-3 text-[#0EA5E9]" />
-                        <span>Enlace de destino (URL, #ofertas, #catalogo o categoría)</span>
+                        <span>Ruta de navegación directa (URL, #ofertas, #catalogo o categoría)</span>
                       </span>
                     </label>
                     <div className="flex items-center gap-1.5">
@@ -4686,24 +5175,74 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                             linkUrl: e.target.value,
                           })
                         }
-                        placeholder="https://..., #ofertas, #catalogo o #categoria:hogar"
+                        placeholder={
+                          !activePromo.isFreeCard && activePromo.productId
+                            ? buildProductDetailHref(activePromo.productId)
+                            : 'https://..., #ofertas, #catalogo o #categoria:hogar'
+                        }
                         className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
                       />
                       {sanitizePromoLinkUrl(activePromo.linkUrl)?.kind === 'external' && (
                         <ExternalLink className="w-4 h-4 text-emerald-600 shrink-0" />
                       )}
                     </div>
+                    <div className="flex flex-wrap items-center gap-1 mt-1">
+                      {[
+                        { label: '#ofertas', value: '#ofertas' },
+                        { label: '#catalogo', value: '#catalogo' },
+                        ...selectableCategories.slice(0, 3).map((cat) => ({
+                          label: `#${cat.label}`,
+                          value: `#categoria:${cat.id}`,
+                        })),
+                      ].map((chip) => (
+                        <button
+                          key={chip.value}
+                          type="button"
+                          onClick={() =>
+                            updatePromoItem({ linkUrl: chip.value })
+                          }
+                          className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-[#0EA5E9] cursor-pointer"
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Texto de botón / acción (CTA)
+                    </label>
+                    <input
+                      type="text"
+                      value={activePromo.ctaLabel || ''}
+                      onChange={(e) =>
+                        updatePromoItem({ ctaLabel: e.target.value })
+                      }
+                      placeholder="Ej: Ver más / Agregar"
+                      className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
+                    />
                   </div>
                   {!activePromo.isFreeCard && (
-                    <div>
+                    <div className="sm:col-span-2">
                       <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        Producto vinculado
+                        Producto vinculado (respaldo si no hay texto/precio manual)
                       </label>
                       <select
                         value={activePromo.productId || ''}
-                        onChange={(e) =>
-                          updatePromoItem({ productId: e.target.value || undefined })
-                        }
+                        onChange={(e) => {
+                          const nextProdId = e.target.value || undefined;
+                          const isAutoOrEmpty =
+                            !activePromo.linkUrl?.trim() ||
+                            Boolean(extractProductIdFromLink(activePromo.linkUrl));
+                          updatePromoItem({
+                            productId: nextProdId,
+                            linkUrl: isAutoOrEmpty
+                              ? nextProdId
+                                ? buildProductDetailHref(nextProdId)
+                                : undefined
+                              : activePromo.linkUrl,
+                          });
+                        }}
                         className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white cursor-pointer"
                       >
                         {products.map((p) => (
@@ -5005,6 +5544,13 @@ export const AdminBannersStudioPanel: React.FC<AdminBannersStudioPanelProps> = (
                   autoplaySeconds={0}
                   countdown={currentCountdown}
                   styleConfig={currentHeroStyle}
+                  isActive={heroDraft.isActive !== false}
+                  inactiveMode={heroDraft.inactiveMode || 'product-grid'}
+                  replacementGridTitle={heroDraft.replacementGridTitle}
+                  replacementGridSubtitle={heroDraft.replacementGridSubtitle}
+                  replacementProductIds={heroDraft.replacementProductIds}
+                  replacementMaxItems={heroDraft.replacementMaxItems}
+                  products={products}
                   initialSlideIndex={selectedHeroIdx}
                   previewViewport={viewport}
                   onSelectCategory={() => {}}

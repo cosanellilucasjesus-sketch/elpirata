@@ -281,7 +281,7 @@ export function useGpuSwipeTrack({
       const targetEl = e.target as HTMLElement | null;
       if (
         targetEl?.closest(
-          'button, a, input, select, textarea, label, [role="button"], [role="tab"]'
+          'button, a:not([data-swipe-slide="true"]), input, select, textarea, label, [role="button"], [role="tab"]'
         )
       ) {
         return;

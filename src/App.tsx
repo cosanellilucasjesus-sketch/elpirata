@@ -43,8 +43,10 @@ import {
   PromoBannerGridConfig,
   PromoBannerItem,
   loadPromoBannerConfig,
+  resolvePromoGridBlocks,
   sanitizePromoLinkUrl,
   savePromoBannerConfig,
+  syncConfigWithBlocks,
 } from './components/PromoBannerGrid';
 import { ProductCard } from './components/ProductCard';
 import { CategoryFloatingNavButtons } from './components/CategoryFloatingNavButtons';
@@ -58,6 +60,11 @@ import {
 import type { AuthUser } from './components/AuthModal';
 import { PriceRangeFilter } from './components/PriceRangeFilter';
 import { Footer } from './components/Footer';
+import {
+  extractCategoryIdFromLink,
+  extractProductIdFromLink,
+  sanitizeBannerLinkUrl,
+} from './utils/bannerLinks';
 
 const BenefitsBar = lazy(() =>
   import('./components/BenefitsBar').then((m) => ({ default: m.BenefitsBar }))
@@ -705,9 +712,40 @@ export default function App() {
 
   const handledProductDeepLinkRef = useRef<string | null>(null);
 
+  const syncProductUrlParam = useCallback(
+    (productId: string | null, mode: 'push' | 'replace' = 'push') => {
+      if (typeof window === 'undefined') return;
+      try {
+        const url = new URL(window.location.href);
+        const current = url.searchParams.get('productId');
+        if (productId) {
+          if (current === productId) return;
+          url.searchParams.set('productId', productId);
+          url.searchParams.delete('producto');
+          const next = `${url.pathname}${url.search}${url.hash}`;
+          if (mode === 'push') {
+            window.history.pushState({ productId }, '', next);
+          } else {
+            window.history.replaceState({ productId }, '', next);
+          }
+        } else if (current || url.searchParams.has('producto')) {
+          url.searchParams.delete('productId');
+          url.searchParams.delete('producto');
+          const next = `${url.pathname}${url.search}${url.hash}`;
+          window.history.replaceState(null, '', next);
+        }
+      } catch {
+        // Ignore history mutation errors
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     if (typeof window === 'undefined' || products.length === 0) return;
-    const urlProductId = new URLSearchParams(window.location.search).get('productId');
+    const params = new URLSearchParams(window.location.search);
+    const urlProductId =
+      params.get('productId') || params.get('producto');
     if (!urlProductId || handledProductDeepLinkRef.current === urlProductId) return;
     const targetProduct = products.find((p) => p.id === urlProductId);
     if (targetProduct) {
@@ -715,6 +753,29 @@ export default function App() {
       setSelectedProduct(targetProduct);
     }
   }, [products]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const urlProductId =
+        params.get('productId') || params.get('producto');
+      if (!urlProductId) {
+        handledProductDeepLinkRef.current = null;
+        setSelectedProduct(null);
+        return;
+      }
+      const match = latestStoreSnapshotRef.current.products.find(
+        (p) => p.id === urlProductId
+      );
+      if (match) {
+        handledProductDeepLinkRef.current = urlProductId;
+        setSelectedProduct(match);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     if (!isOrdersModalOpen && !isAdminViewOpen) return;
@@ -806,12 +867,21 @@ export default function App() {
         });
       },
       onPromoBanner: (cloudPromo) => {
-        if (areJsonEqual(latestStoreSnapshotRef.current.promoBannerConfig, cloudPromo)) {
+        const blocks = resolvePromoGridBlocks(cloudPromo);
+        const normalizedPromo = syncConfigWithBlocks(
+          blocks,
+          cloudPromo?.visualCategoriesSectionStyle,
+          {
+            modularInitialized: cloudPromo?.modularInitialized,
+            showVisualCategoriesOnHome: cloudPromo?.showVisualCategoriesOnHome,
+          }
+        );
+        if (areJsonEqual(latestStoreSnapshotRef.current.promoBannerConfig, normalizedPromo)) {
           return;
         }
-        scheduleIdleTask('save_promo_banner', () => savePromoBannerConfig(cloudPromo));
+        scheduleIdleTask('save_promo_banner', () => savePromoBannerConfig(normalizedPromo));
         startTransition(() => {
-          setPromoBannerConfig(cloudPromo);
+          setPromoBannerConfig(normalizedPromo);
         });
       },
       onSeoSettings: (cloudSeo) => {
@@ -1793,9 +1863,14 @@ export default function App() {
     [handleAddToCart]
   );
 
-  const handleSelectProductStable = useCallback((product: Product) => {
-    setSelectedProduct(product);
-  }, []);
+  const handleSelectProductStable = useCallback(
+    (product: Product) => {
+      handledProductDeepLinkRef.current = product.id;
+      setSelectedProduct(product);
+      syncProductUrlParam(product.id, 'push');
+    },
+    [syncProductUrlParam]
+  );
 
   const handleRemoveFromCart = useCallback((productId: string) => {
     setCart((prev) => prev.filter((item) => item.product.id !== productId));
@@ -2141,6 +2216,56 @@ export default function App() {
     [scrollToCatalog]
   );
 
+  const handleNavigateBannerLink = useCallback(
+    (rawHref: string): boolean => {
+      const linkedProdId = extractProductIdFromLink(rawHref);
+      if (linkedProdId) {
+        const currentProducts = latestStoreSnapshotRef.current.products;
+        const matched = currentProducts.find((p) => p.id === linkedProdId);
+        if (matched) {
+          handleSelectProductStable(matched);
+          return true;
+        }
+      }
+
+      const linkedCatId = extractCategoryIdFromLink(rawHref);
+      if (linkedCatId) {
+        handlePromoSelectCategory(linkedCatId);
+        return true;
+      }
+
+      const safeLink = sanitizeBannerLinkUrl(rawHref);
+      if (!safeLink) return false;
+
+      if (safeLink.kind === 'hash') {
+        const lower = safeLink.href.toLowerCase();
+        if (lower === '#ofertas' || lower === '#offers') {
+          handleShowAllOffers();
+          return true;
+        }
+        if (lower === '#catalogo' || lower === '#catalog' || lower === '#all') {
+          handleShowAllCatalog();
+          return true;
+        }
+        const targetEl = document.getElementById(safeLink.href.slice(1));
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return true;
+        }
+        return false;
+      }
+
+      window.location.assign(safeLink.href);
+      return true;
+    },
+    [
+      handleShowAllOffers,
+      handleShowAllCatalog,
+      handlePromoSelectCategory,
+      handleSelectProductStable,
+    ]
+  );
+
   const handleSelectPromoBanner = useCallback(
     (banner: PromoBannerItem) => {
       if (banner.variant === 'flash-list') {
@@ -2149,47 +2274,8 @@ export default function App() {
       }
 
       if (banner.isFreeCard) {
-        const safeLink = sanitizePromoLinkUrl(banner.linkUrl);
-        if (safeLink) {
-          if (safeLink.kind === 'hash') {
-            const lower = safeLink.href.toLowerCase();
-            if (lower === '#ofertas' || lower === '#offers') {
-              handleShowAllOffers();
-              return;
-            }
-            if (lower === '#catalogo' || lower === '#catalog' || lower === '#all') {
-              handleShowAllCatalog();
-              return;
-            }
-            if (lower.startsWith('#categoria:') || lower.startsWith('#category:')) {
-              const catId = safeLink.href.split(':')[1]?.trim();
-              if (catId) {
-                handlePromoSelectCategory(catId);
-                return;
-              }
-            }
-            const targetEl = document.getElementById(safeLink.href.slice(1));
-            if (targetEl) {
-              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
-            return;
-          }
-          if (safeLink.kind === 'internal') {
-            try {
-              const parsed = new URL(safeLink.href, window.location.origin);
-              const catParam =
-                parsed.searchParams.get('categoria') ||
-                parsed.searchParams.get('category');
-              if (catParam) {
-                handlePromoSelectCategory(catParam);
-                return;
-              }
-            } catch {
-              // ignore parse failure
-            }
-            window.location.assign(safeLink.href);
-            return;
-          }
+        if (banner.linkUrl && handleNavigateBannerLink(banner.linkUrl)) {
+          return;
         }
         if (banner.categoryId && banner.categoryId !== 'all') {
           handlePromoSelectCategory(banner.categoryId);
@@ -2198,8 +2284,24 @@ export default function App() {
       }
 
       const currentProducts = latestStoreSnapshotRef.current.products;
+      const linkProductId = extractProductIdFromLink(banner.linkUrl);
+      const targetProdId = banner.productId || linkProductId;
+      const safeCustomLink = sanitizePromoLinkUrl(banner.linkUrl);
+
+      if (safeCustomLink && !linkProductId && safeCustomLink.kind !== 'internal') {
+        handleNavigateBannerLink(safeCustomLink.href);
+        return;
+      }
+
       const matched =
-        (banner.productId && currentProducts.find((p) => p.id === banner.productId)) ||
+        (targetProdId && currentProducts.find((p) => p.id === targetProdId)) ||
+        (banner.image &&
+          currentProducts.find(
+            (p) =>
+              p.isActive !== false &&
+              (p.image === banner.image ||
+                p.additionalImages?.includes(banner.image))
+          )) ||
         (banner.categoryId &&
           currentProducts.find(
             (p) => p.category === banner.categoryId && p.isActive !== false
@@ -2207,10 +2309,17 @@ export default function App() {
         currentProducts.find((p) => p.isActive !== false) ||
         currentProducts[0];
       if (matched) {
-        setSelectedProduct(matched);
+        handleSelectProductStable(matched);
+      } else if (banner.linkUrl) {
+        handleNavigateBannerLink(banner.linkUrl);
       }
     },
-    [handleShowAllOffers, handleShowAllCatalog, handlePromoSelectCategory]
+    [
+      handleShowAllOffers,
+      handlePromoSelectCategory,
+      handleNavigateBannerLink,
+      handleSelectProductStable,
+    ]
   );
 
   const activeCategoryObj = useMemo(
@@ -2547,7 +2656,11 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const handleCloseProductModal = useCallback(() => setSelectedProduct(null), []);
+  const handleCloseProductModal = useCallback(() => {
+    handledProductDeepLinkRef.current = null;
+    setSelectedProduct(null);
+    syncProductUrlParam(null, 'replace');
+  }, [syncProductUrlParam]);
 
   const handleReviewsStatsChange = useCallback(
     (productId: string, rating: number, reviewCount: number) => {
@@ -2863,7 +2976,9 @@ export default function App() {
 
   const promoBetweenBlocksSlot = useMemo(
     () =>
-      isStoreHomeView && !showAllCatalog ? (
+      isStoreHomeView &&
+      !showAllCatalog &&
+      promoBannerConfig.showVisualCategoriesOnHome !== false ? (
         <Suspense fallback={null}>
           <CategoryVisualBannersView
             mode="home-grid"
@@ -2880,6 +2995,7 @@ export default function App() {
     [
       isStoreHomeView,
       showAllCatalog,
+      promoBannerConfig.showVisualCategoriesOnHome,
       categories,
       products,
       categoryBannersMap,
@@ -3225,8 +3341,23 @@ export default function App() {
               autoplaySeconds={heroBannerSettings.autoplaySeconds}
               countdown={heroBannerSettings.countdown}
               styleConfig={heroBannerSettings.style}
+              isActive={heroBannerSettings.isActive}
+              inactiveMode={heroBannerSettings.inactiveMode}
+              replacementGridTitle={heroBannerSettings.replacementGridTitle}
+              replacementGridSubtitle={heroBannerSettings.replacementGridSubtitle}
+              replacementProductIds={heroBannerSettings.replacementProductIds}
+              replacementMaxItems={heroBannerSettings.replacementMaxItems}
+              favoritesSet={favoritesSet}
+              onToggleFavorite={handleToggleFavorite}
+              onAddToCart={handleAddOneToCart}
+              onBuyNow={handleBuyNowOne}
+              storeCardBackground={effectiveStoreCardBackground}
+              flashBannerPalette={flashBannerPalette}
+              products={products}
               scrollToCatalog={scrollToCatalog}
               onSelectCategory={handleHeroSelectCategory}
+              onSelectProduct={handleSelectProductStable}
+              onNavigateLink={handleNavigateBannerLink}
             />
             <div
               ref={isStoreHomeView && !showAllCatalog ? catalogRef : undefined}
@@ -3236,6 +3367,7 @@ export default function App() {
                 blocks={promoBannerConfig.blocks}
                 desktopColumns={promoBannerConfig.desktopColumns}
                 items={promoBannerConfig.items}
+                modularInitialized={promoBannerConfig.modularInitialized}
                 products={products}
                 countdownEndTime={heroBannerSettings.countdown?.expiresAt}
                 betweenBlocksSlot={promoBetweenBlocksSlot}
@@ -3287,10 +3419,13 @@ export default function App() {
                   activeFiltersCount={categoryActiveFiltersCount}
                   isFilterPanelOpen={showMobileFilters}
                   bannerConfig={activeCategoryBannerConfig}
+                  products={products}
                   onSelectBrand={handleSelectBrand}
                   onSelectSubcategory={handleSelectSubcategory}
                   onToggleFilterPanel={handleToggleMobileFilters}
                   onUpdateFilters={setFilters}
+                  onSelectProduct={handleSelectProductStable}
+                  onNavigateLink={handleNavigateBannerLink}
                   onReturnHome={handleReturnHomeFromCategory}
                 />
               </Suspense>

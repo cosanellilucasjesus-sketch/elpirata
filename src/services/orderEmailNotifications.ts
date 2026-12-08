@@ -32,6 +32,56 @@ export interface EmailVerificationResult {
   error?: string;
 }
 
+export interface EmailOrderItemPayload {
+  product: {
+    id: string;
+    title: string;
+    price: number;
+  };
+  quantity: number;
+}
+
+export interface EmailOrderPayload {
+  id: string;
+  items: EmailOrderItemPayload[];
+  total: number;
+  shippingAddress?: {
+    fullName?: string;
+    street?: string;
+    city?: string;
+    postalCode?: string;
+    state?: string;
+  };
+  customerEmail?: string;
+  customerPhone?: string;
+  paymentMethod?: string;
+  createdAt?: string;
+  status: string;
+  trackingNumber?: string;
+}
+
+export interface EmailCustomTemplatePayload {
+  enabled?: boolean;
+  subject?: string;
+  headline?: string;
+  body?: string;
+  ctaLabel?: string;
+  accentColor?: string;
+}
+
+export interface EmailBusinessInfoPayload {
+  tradeName?: string;
+  address?: string;
+  cityProvince?: string;
+  phone?: string;
+  whatsapp?: string;
+  email?: string;
+  businessHours?: string;
+  pickupNote?: string;
+  instagram?: string;
+  cuit?: string;
+}
+
 export interface EmailProviderConfigPayload {
   providerPreference?: EmailProviderPreference;
   resendApiKey?: string;
@@ -63,6 +113,87 @@ const EMAIL_LOGS_STORAGE_KEY = 'pirata_order_email_logs';
 export const EMAIL_BROADCAST_CHANNEL = 'pirata_order_email_channel';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function formatEmailHttpError(
+  status: number,
+  serverError?: string,
+  endpoint?: string
+): string {
+  if (status === 405) {
+    return (
+      serverError ||
+      `Error HTTP 405 (Método no permitido) en ${endpoint || 'la API de email'}: el servidor rechazó la solicitud POST. Verificá que el backend Node/Express o las funciones /api/email/* estén activas.`
+    );
+  }
+  return serverError || `Error HTTP ${status}`;
+}
+
+function serializeOrderForEmail(order?: Order): EmailOrderPayload | undefined {
+  if (!order || !order.id) return undefined;
+  return {
+    id: String(order.id),
+    items: Array.isArray(order.items)
+      ? order.items.map((entry) => ({
+          product: {
+            id: String(entry?.product?.id ?? ''),
+            title: String(entry?.product?.title ?? 'Artículo'),
+            price: Number.isFinite(Number(entry?.product?.price))
+              ? Number(entry.product.price)
+              : 0,
+          },
+          quantity: Math.max(1, Math.round(Number(entry?.quantity) || 1)),
+        }))
+      : [],
+    total: Number.isFinite(Number(order.total)) ? Number(order.total) : 0,
+    shippingAddress: order.shippingAddress
+      ? {
+          fullName: order.shippingAddress.fullName,
+          street: order.shippingAddress.street,
+          city: order.shippingAddress.city,
+          postalCode: order.shippingAddress.postalCode,
+          state: order.shippingAddress.state,
+        }
+      : undefined,
+    customerEmail: order.customerEmail,
+    customerPhone: order.customerPhone,
+    paymentMethod: order.paymentMethod,
+    createdAt: order.createdAt,
+    status: String(order.status || 'Pendiente'),
+    trackingNumber: order.trackingNumber,
+  };
+}
+
+function serializeTemplateForEmail(
+  template?: OrderEmailTemplate
+): EmailCustomTemplatePayload | undefined {
+  if (!template) return undefined;
+  return {
+    enabled: template.enabled,
+    subject: template.subject,
+    headline: template.headline,
+    body: template.body,
+    ctaLabel: template.ctaLabel,
+    accentColor: template.accentColor,
+  };
+}
+
+function serializeBusinessInfoForEmail(
+  info?: PirataBusinessInfo
+): EmailBusinessInfoPayload | undefined {
+  if (!info) return undefined;
+  return {
+    tradeName: info.tradeName,
+    address: info.address,
+    cityProvince: info.cityProvince,
+    phone: info.phone,
+    whatsapp: info.whatsapp,
+    email: info.email,
+    businessHours: info.businessHours,
+    pickupNote: info.pickupNote,
+    instagram: info.instagram,
+    cuit: info.cuit,
+  };
+}
 
 export function getStoredOrderEmailLogs(): OrderEmailLogItem[] {
   try {
@@ -149,7 +280,7 @@ export async function fetchEmailServiceStatus(
   try {
     const res = await workerFetchJson<Partial<EmailServiceStatus>>(
       '/api/email/status',
-      { cache: 'no-store', signal }
+      { method: 'GET', cache: 'no-store', signal }
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return parseEmailServiceStatus(res.data || {});
@@ -173,7 +304,10 @@ export async function verifyEmailProviderApi(params: {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(params),
+        body: JSON.stringify({
+          provider: params.provider,
+          apiKey: params.apiKey,
+        }),
       }
     );
     const data = res.data || {};
@@ -182,7 +316,9 @@ export async function verifyEmailProviderApi(params: {
       provider: params.provider,
       detail: data.detail,
       domains: Array.isArray(data.domains) ? data.domains : undefined,
-      error: data.error || (!res.ok ? `HTTP ${res.status}` : undefined),
+      error: res.ok
+        ? data.error
+        : formatEmailHttpError(res.status, data.error, '/api/email/verify'),
     };
   } catch (err) {
     return {
@@ -212,13 +348,21 @@ export async function saveEmailProviderConfigToServer(
     >('/api/email/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        providerPreference: payload.providerPreference,
+        resendApiKey: payload.resendApiKey,
+        sendgridApiKey: payload.sendgridApiKey,
+        fromAddress: payload.fromAddress,
+        replyTo: payload.replyTo,
+        verifyBeforeSave: payload.verifyBeforeSave,
+        clearProvider: payload.clearProvider,
+      }),
     });
     const data = res.data || {};
     if (!res.ok || data.ok === false) {
       return {
         ok: false,
-        error: data.error || `Error HTTP ${res.status}`,
+        error: formatEmailHttpError(res.status, data.error, '/api/email/config'),
       };
     }
     return {
@@ -400,16 +544,17 @@ export async function sendOrderStatusEmail(params: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         to,
-        order,
+        order: serializeOrderForEmail(order),
         newStatus,
         previousStatus,
-        customTemplate: resolvedTemplate,
+        customTemplate: serializeTemplateForEmail(resolvedTemplate),
         storeName: effectiveStoreName,
-        businessInfo: effectiveBusinessInfo,
+        businessInfo: serializeBusinessInfoForEmail(effectiveBusinessInfo),
       }),
     });
 
     const data = response.data || {};
+    const ok = Boolean(response.ok && data.ok);
 
     const entry: OrderEmailLogItem = {
       id: `email-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -419,11 +564,13 @@ export async function sendOrderStatusEmail(params: {
       previousStatus,
       subject: data.subject || `Pedido #${order.id}: ${newStatus}`,
       provider: data.provider || 'preview',
-      mode: response.ok && data.ok ? data.mode || 'sandbox' : 'error',
+      mode: ok ? data.mode || 'sandbox' : 'error',
       messageId: data.messageId || '',
       sentAt: data.sentAt || nowIso,
-      ok: Boolean(response.ok && data.ok),
-      error: response.ok && data.ok ? undefined : data.error || `Error HTTP ${response.status}`,
+      ok,
+      error: ok
+        ? undefined
+        : formatEmailHttpError(response.status, data.error, '/api/email/order-status'),
       htmlPreview: data.htmlPreview,
     };
 
@@ -461,11 +608,13 @@ export async function sendTestOrderEmail(
     statusOverride?: Order['status'];
     storeName?: string;
     businessInfo?: PirataBusinessInfo;
+    signal?: AbortSignal;
   }
 ): Promise<OrderEmailLogItem> {
   const nowIso = new Date().toISOString();
+  const cleanTo = String(to || '').trim();
   const storedSettings = readStoredEmailSettings();
-  const effectiveStatus = options?.statusOverride || sampleOrder?.status || 'Enviado';
+  const effectiveStatus = (options?.statusOverride || sampleOrder?.status || 'Enviado') as Order['status'];
   const effectiveStoreName = options?.storeName || storedSettings.storeName;
   const effectiveBusinessInfo = options?.businessInfo || storedSettings.businessInfo;
   const resolvedTemplate =
@@ -489,40 +638,50 @@ export async function sendTestOrderEmail(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        to,
-        order: sampleOrder,
+        to: cleanTo,
+        order: serializeOrderForEmail(sampleOrder),
         statusOverride: effectiveStatus,
-        customTemplate: resolvedTemplate,
+        customTemplate: serializeTemplateForEmail(resolvedTemplate),
         storeName: effectiveStoreName,
-        businessInfo: effectiveBusinessInfo,
+        businessInfo: serializeBusinessInfoForEmail(effectiveBusinessInfo),
       }),
+      signal: options?.signal,
     });
 
     const data = response.data || {};
+    const ok = Boolean(response.ok && data.ok);
 
     const entry: OrderEmailLogItem = {
       id: `email-test-${Date.now()}`,
       orderId: sampleOrder?.id || 'PIR-DEMO',
-      to,
-      status: sampleOrder?.status || 'Enviado',
+      to: cleanTo,
+      status: effectiveStatus,
       subject: data.subject || 'Prueba de notificación por email — El Pirata CBA',
       provider: data.provider || 'preview',
-      mode: response.ok && data.ok ? data.mode || 'sandbox' : 'error',
+      mode: ok ? data.mode || 'sandbox' : 'error',
       messageId: data.messageId || '',
       sentAt: data.sentAt || nowIso,
-      ok: Boolean(response.ok && data.ok),
-      error: response.ok && data.ok ? undefined : data.error || `Error HTTP ${response.status}`,
+      ok,
+      error: ok
+        ? undefined
+        : formatEmailHttpError(response.status, data.error, '/api/email/test'),
       htmlPreview: data.htmlPreview,
     };
 
     appendEmailLog(entry);
     return entry;
   } catch (err) {
+    if (
+      options?.signal?.aborted ||
+      (err instanceof DOMException && err.name === 'AbortError')
+    ) {
+      throw err;
+    }
     const failed: OrderEmailLogItem = {
       id: `email-test-${Date.now()}`,
       orderId: sampleOrder?.id || 'PIR-DEMO',
-      to,
-      status: sampleOrder?.status || 'Enviado',
+      to: cleanTo,
+      status: effectiveStatus,
       subject: 'Prueba de notificación por email — El Pirata CBA',
       provider: 'none',
       mode: 'error',
@@ -597,19 +756,19 @@ export async function sendQuestionAnsweredEmail(params: {
       body: JSON.stringify({
         to,
         customerName: params.customerName,
-        productId: params.productId,
-        productTitle: params.productTitle,
-        question: params.question,
-        answer: params.answer,
+        productId: String(params.productId || ''),
+        productTitle: String(params.productTitle || ''),
+        question: String(params.question || ''),
+        answer: String(params.answer || ''),
         answeredByName: params.answeredByName,
         storeName: effectiveStoreName,
-        businessInfo: effectiveBusinessInfo,
+        businessInfo: serializeBusinessInfoForEmail(effectiveBusinessInfo),
       }),
     });
 
     const data = response.data || {};
-
     const ok = Boolean(response.ok && data.ok);
+
     return {
       ok,
       to,
@@ -618,7 +777,13 @@ export async function sendQuestionAnsweredEmail(params: {
       mode: ok ? data.mode || 'sandbox' : 'error',
       messageId: data.messageId || '',
       sentAt: data.sentAt || nowIso,
-      error: ok ? undefined : data.error || `Error HTTP ${response.status}`,
+      error: ok
+        ? undefined
+        : formatEmailHttpError(
+            response.status,
+            data.error,
+            '/api/email/question-answered'
+          ),
     };
   } catch (err) {
     return {

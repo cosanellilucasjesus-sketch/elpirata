@@ -98,6 +98,10 @@ import {
   sanitizeHexColor,
   toColorWithOpacity,
 } from '../../utils/badgeColors';
+import {
+  buildProductDetailHref,
+  extractProductIdFromLink,
+} from '../../utils/bannerLinks';
 
 interface AdminCategoryBannersEditorProps {
   bannersMap: CategoryBannersMap;
@@ -380,10 +384,18 @@ export const AdminCategoryBannersEditor: React.FC<
   const quickGalleryPool = useMemo(
     () =>
       [
-        ...uploadedImages.map((img) => ({ src: img.dataUrl, label: img.name })),
+        ...uploadedImages.map((img) => ({
+          src: img.dataUrl,
+          label: img.name,
+          productId: undefined as string | undefined,
+        })),
         ...categoryProducts
           .slice(0, 8)
-          .map((p) => ({ src: p.image, label: p.title })),
+          .map((p) => ({
+            src: p.image,
+            label: p.title,
+            productId: p.id as string | undefined,
+          })),
       ].slice(0, 10),
     [uploadedImages, categoryProducts]
   );
@@ -1855,6 +1867,7 @@ export const AdminCategoryBannersEditor: React.FC<
                 activeFiltersCount={0}
                 isFilterPanelOpen={false}
                 bannerConfig={currentConfig}
+                products={products}
                 activeSlideIndex={previewActiveHeroIdx}
                 activeFloatingSlideIndex={previewActiveFloatingIdx}
                 previewViewport={previewViewport}
@@ -2702,6 +2715,11 @@ export const AdminCategoryBannersEditor: React.FC<
                             title: item.label.toUpperCase(),
                             description: '',
                             backgroundImage: item.src,
+                            productId: item.productId,
+                            linkUrl: item.productId
+                              ? buildProductDetailHref(item.productId)
+                              : undefined,
+                            ctaText: item.productId ? 'Ver producto' : undefined,
                             isActive: true,
                           };
                           const next = [...heroSlides, newSlide];
@@ -3051,6 +3069,95 @@ export const AdminCategoryBannersEditor: React.FC<
                       />
                     </div>
 
+                    {/* Destino al hacer clic en este slide del Carrusel 1 */}
+                    <div className="p-2.5 rounded-lg border border-sky-200/80 dark:border-sky-900/50 bg-sky-50/45 dark:bg-sky-950/20 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                          Producto al hacer clic
+                        </label>
+                        <select
+                          value={slide.productId || ''}
+                          onChange={(e) => {
+                            const nextProdId = e.target.value || undefined;
+                            const isAutoOrEmpty =
+                              !slide.linkUrl?.trim() ||
+                              Boolean(extractProductIdFromLink(slide.linkUrl));
+                            const next = heroSlides.map((s, i) =>
+                              i === idx
+                                ? {
+                                    ...s,
+                                    productId: nextProdId,
+                                    linkUrl: isAutoOrEmpty
+                                      ? nextProdId
+                                        ? buildProductDetailHref(nextProdId)
+                                        : undefined
+                                      : s.linkUrl,
+                                    ctaText:
+                                      nextProdId && !s.ctaText?.trim()
+                                        ? 'Ver producto'
+                                        : s.ctaText,
+                                  }
+                                : s
+                            );
+                            syncHeroSlides(next);
+                          }}
+                          className="w-full px-2 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white cursor-pointer"
+                        >
+                          <option value="">Detectar por foto / Enlace manual</option>
+                          {categoryProducts.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              ★ {p.title.slice(0, 38)}
+                            </option>
+                          ))}
+                          {products
+                            .filter((p) => !categoryProducts.some((cp) => cp.id === p.id))
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.title.slice(0, 40)}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                          Enlace dinámico
+                        </label>
+                        <input
+                          type="text"
+                          value={slide.linkUrl || ''}
+                          onChange={(e) => {
+                            const next = heroSlides.map((s, i) =>
+                              i === idx ? { ...s, linkUrl: e.target.value } : s
+                            );
+                            syncHeroSlides(next);
+                          }}
+                          placeholder={
+                            slide.productId
+                              ? buildProductDetailHref(slide.productId)
+                              : '?productId=..., #ofertas o URL'
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                          Texto botón CTA (opcional)
+                        </label>
+                        <input
+                          type="text"
+                          value={slide.ctaText || ''}
+                          onChange={(e) => {
+                            const next = heroSlides.map((s, i) =>
+                              i === idx ? { ...s, ctaText: e.target.value } : s
+                            );
+                            syncHeroSlides(next);
+                          }}
+                          placeholder="Ver producto"
+                          className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                        />
+                      </div>
+                    </div>
+
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1">
@@ -3386,6 +3493,10 @@ export const AdminCategoryBannersEditor: React.FC<
                             image: item.src,
                             title: item.label,
                             caption: 'Destacado',
+                            productId: item.productId,
+                            linkUrl: item.productId
+                              ? buildProductDetailHref(item.productId)
+                              : undefined,
                             isCustomUpload: false,
                             isActive: true,
                           };
@@ -3736,6 +3847,74 @@ export const AdminCategoryBannersEditor: React.FC<
                           placeholder="Texto extra / Envío gratis (opcional)"
                           className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
                         />
+                      </div>
+
+                      {/* Destino al hacer clic en este slide del Carrusel Flotante */}
+                      <div className="p-2.5 rounded-lg border border-sky-200/80 dark:border-sky-900/50 bg-sky-50/45 dark:bg-sky-950/20 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            Producto al hacer clic
+                          </label>
+                          <select
+                            value={slide.productId || ''}
+                            onChange={(e) => {
+                              const nextProdId = e.target.value || undefined;
+                              const isAutoOrEmpty =
+                                !slide.linkUrl?.trim() ||
+                                Boolean(extractProductIdFromLink(slide.linkUrl));
+                              const next = floatingSlides.map((s, i) =>
+                                i === idx
+                                  ? {
+                                      ...s,
+                                      productId: nextProdId,
+                                      linkUrl: isAutoOrEmpty
+                                        ? nextProdId
+                                          ? buildProductDetailHref(nextProdId)
+                                          : undefined
+                                        : s.linkUrl,
+                                    }
+                                  : s
+                              );
+                              syncFloatingSlides(next);
+                            }}
+                            className="w-full px-2 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white cursor-pointer"
+                          >
+                            <option value="">Detectar por foto / Enlace manual</option>
+                            {categoryProducts.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                ★ {p.title.slice(0, 38)}
+                              </option>
+                            ))}
+                            {products
+                              .filter((p) => !categoryProducts.some((cp) => cp.id === p.id))
+                              .map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.title.slice(0, 40)}
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            Enlace dinámico
+                          </label>
+                          <input
+                            type="text"
+                            value={slide.linkUrl || ''}
+                            onChange={(e) => {
+                              const next = floatingSlides.map((s, i) =>
+                                i === idx ? { ...s, linkUrl: e.target.value } : s
+                              );
+                              syncFloatingSlides(next);
+                            }}
+                            placeholder={
+                              slide.productId
+                                ? buildProductDetailHref(slide.productId)
+                                : '?productId=..., #ofertas o URL'
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                          />
+                        </div>
                       </div>
 
                       <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
@@ -5862,6 +6041,7 @@ export const AdminCategoryBannersEditor: React.FC<
                 activeFiltersCount={0}
                 isFilterPanelOpen={false}
                 bannerConfig={currentConfig}
+                products={products}
                 activeSlideIndex={previewActiveHeroIdx}
                 activeFloatingSlideIndex={previewActiveFloatingIdx}
                 previewViewport={viewport}

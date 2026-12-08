@@ -24,7 +24,7 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
-import { CategoryItem, FilterState } from '../types';
+import { CategoryItem, FilterState, Product } from '../types';
 import {
   CategoryBannerConfig,
   DEFAULT_CATEGORY_STYLE_CONFIG,
@@ -52,6 +52,7 @@ interface CategoryDetailHeaderProps {
   activeFiltersCount: number;
   isFilterPanelOpen: boolean;
   bannerConfig?: CategoryBannerConfig | null;
+  products?: Product[];
   activeSlideIndex?: number;
   activeFloatingSlideIndex?: number;
   previewViewport?: 'mobile' | 'desktop';
@@ -60,6 +61,8 @@ interface CategoryDetailHeaderProps {
   onSubcategoryPhotoUpload?: (subcategoryId: string, file: File) => void;
   onToggleFilterPanel: () => void;
   onUpdateFilters: (updater: (prev: FilterState) => FilterState) => void;
+  onSelectProduct?: (product: Product) => void;
+  onNavigateLink?: (href: string) => void;
   onReturnHome?: () => void;
   onReturnToAdmin?: () => void;
 }
@@ -148,11 +151,14 @@ export const CategoryDetailHeader: React.FC<CategoryDetailHeaderProps> = React.m
   subcategories,
   filters,
   bannerConfig,
+  products = [],
   activeSlideIndex,
   activeFloatingSlideIndex,
   previewViewport,
   onSelectSubcategory,
   onSubcategoryPhotoUpload,
+  onSelectProduct,
+  onNavigateLink,
   onReturnHome,
 }) => {
   React.useEffect(() => {
@@ -211,6 +217,9 @@ export const CategoryDetailHeader: React.FC<CategoryDetailHeaderProps> = React.m
         onSelectSubcategory={onSelectSubcategory}
         onSubcategoryPhotoUpload={onSubcategoryPhotoUpload}
         styleConfig={styleConfig}
+        products={products}
+        onSelectProduct={onSelectProduct}
+        onNavigateLink={onNavigateLink}
         previewViewport={previewViewport}
       />
     </section>

@@ -915,6 +915,9 @@ export async function saveCategoryBannerToFirestore(
         backgroundImage: bgRes.url,
         mediaMode: slide.mediaMode === 'video' ? 'video' : 'image',
         videoUrl: vidRes.url,
+        productId: slide.productId ? clampString(slide.productId, 128) : undefined,
+        linkUrl: slide.linkUrl ? clampString(slide.linkUrl.trim(), 500) : undefined,
+        ctaText: slide.ctaText ? clampString(slide.ctaText.trim(), 80) : undefined,
         isActive: slide.isActive !== false,
       })
     );
@@ -939,6 +942,8 @@ export async function saveCategoryBannerToFirestore(
         extraColor: sanitizeHexColor(slide.extraColor),
         bgColor: sanitizeHexColor(slide.bgColor),
         bgColorEnd: sanitizeHexColor(slide.bgColorEnd),
+        productId: slide.productId ? clampString(slide.productId, 128) : undefined,
+        linkUrl: slide.linkUrl ? clampString(slide.linkUrl.trim(), 500) : undefined,
         isCustomUpload: Boolean(slide.isCustomUpload),
         isActive: slide.isActive !== false,
       })
@@ -1120,12 +1125,46 @@ async function sanitizeStoreConfigData(
       }
       nextSlides.push({
         ...slide,
+        productId: slide.productId ? clampString(String(slide.productId).trim(), 128) : undefined,
+        linkUrl: slide.linkUrl ? clampString(String(slide.linkUrl).trim(), 500) : undefined,
+        secondaryProductId: slide.secondaryProductId
+          ? clampString(String(slide.secondaryProductId).trim(), 128)
+          : undefined,
+        secondaryLinkUrl: slide.secondaryLinkUrl
+          ? clampString(String(slide.secondaryLinkUrl).trim(), 500)
+          : undefined,
         image: imgRes.url || DEFAULT_FALLBACK_IMAGE,
         mobileImage: mobileImgRes.url || undefined,
         videoUrl: vidRes.url || '',
       });
     }
-    const payload = stripUndefinedDeep({ ...hero, slides: nextSlides }) as unknown as Record<string, unknown>;
+    const safeReplacementIds = Array.isArray(hero.replacementProductIds)
+      ? Array.from(
+          new Set(
+            hero.replacementProductIds
+              .map((pid) => clampString(String(pid || '').trim(), 128))
+              .filter(Boolean)
+          )
+        ).slice(0, 12)
+      : undefined;
+    const maxItems = Number(hero.replacementMaxItems);
+    const payload = stripUndefinedDeep({
+      ...hero,
+      isActive: typeof hero.isActive === 'boolean' ? hero.isActive : true,
+      inactiveMode: hero.inactiveMode === 'hidden' ? 'hidden' : 'product-grid',
+      replacementGridTitle:
+        typeof hero.replacementGridTitle === 'string' && hero.replacementGridTitle.trim()
+          ? clampString(hero.replacementGridTitle.trim(), 140)
+          : undefined,
+      replacementGridSubtitle:
+        typeof hero.replacementGridSubtitle === 'string'
+          ? clampString(hero.replacementGridSubtitle.trim(), 220)
+          : undefined,
+      replacementProductIds:
+        safeReplacementIds && safeReplacementIds.length > 0 ? safeReplacementIds : undefined,
+      replacementMaxItems: maxItems === 6 || maxItems === 8 ? maxItems : 4,
+      slides: nextSlides,
+    }) as unknown as Record<string, unknown>;
     return { data: payload, skippedOversizeMedia };
   }
 
@@ -1173,18 +1212,27 @@ async function sanitizeStoreConfigData(
     }
 
     const nextBlocks = [];
-    for (const block of (promo.blocks || []).slice(0, 10)) {
+    for (const block of (promo.blocks || []).slice(0, 12)) {
       const blockItems = [];
       for (const item of (block.items || []).slice(0, 24)) {
         blockItems.push(await sanitizeItem(item));
       }
-      nextBlocks.push({ ...block, items: blockItems });
+      nextBlocks.push({
+        ...block,
+        isHidden: block.isHidden ? true : undefined,
+        items: blockItems,
+      });
     }
 
     const payload = stripUndefinedDeep({
       desktopColumns: promo.desktopColumns,
       items: nextItems,
       blocks: nextBlocks,
+      modularInitialized: promo.modularInitialized ? true : undefined,
+      showVisualCategoriesOnHome:
+        typeof promo.showVisualCategoriesOnHome === 'boolean'
+          ? promo.showVisualCategoriesOnHome
+          : undefined,
       visualCategoriesSectionStyle: sanitizeVisualCategoriesSectionStyle(
         promo.visualCategoriesSectionStyle
       ),

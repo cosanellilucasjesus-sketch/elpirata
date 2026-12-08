@@ -27,9 +27,9 @@ import {
   fetchEmailServiceStatus,
   getEmailProviderLabel,
   saveEmailProviderConfigToServer,
+  sendTestOrderEmail,
   verifyEmailProviderApi,
 } from '../../services/orderEmailNotifications';
-import { workerFetchJson } from '../../utils/backgroundWorker';
 
 interface AdminEmailCredentialsPanelProps {
   emailServiceStatus?: EmailServiceStatus;
@@ -433,39 +433,27 @@ export const AdminEmailCredentialsPanel: React.FC<
     quickTestAbortRef.current = controller;
     setIsSendingQuickTest(true);
     try {
-      const response = await workerFetchJson<{
-        ok?: boolean;
-        provider?: string;
-        mode?: string;
-        messageId?: string;
-        error?: string;
-      }>('/api/email/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: targetEmail,
-          statusOverride: 'En preparación',
-        }),
+      const result = await sendTestOrderEmail(targetEmail, undefined, {
+        statusOverride: 'En preparación',
         signal: controller.signal,
       });
       if (controller.signal.aborted || !isEmailPanelMountedRef.current) return;
-      const data = response.data || {};
-      if (!response.ok || data.ok === false) {
+      if (!result.ok) {
         setQuickTestResult({
           ok: false,
           message:
-            data.error ||
-            `El proveedor rechazó el envío de prueba (HTTP ${response.status}).`,
+            result.error ||
+            'El proveedor rechazó el envío de prueba.',
         });
         return;
       }
       setQuickTestResult({
         ok: true,
         message:
-          data.mode === 'live'
+          result.mode === 'live'
             ? `Correo enviado vía ${
-                data.provider === 'sendgrid' ? 'SendGrid' : 'Resend'
-              } (ID: ${data.messageId || 'ok'}).`
+                result.provider === 'sendgrid' ? 'SendGrid' : 'Resend'
+              } (ID: ${result.messageId || 'ok'}).`
             : 'Prueba ejecutada en modo vista previa (sin API Key activa).',
       });
     } catch (err) {

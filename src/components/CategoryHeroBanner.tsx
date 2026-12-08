@@ -45,6 +45,11 @@ import {
   buildMarbleBevelOverlayStyle,
   buildPirateTextureStyle,
 } from '../utils/pirateTextures';
+import { Product } from '../types';
+import {
+  ResolvedBannerDestination,
+  resolveBannerDestination,
+} from '../utils/bannerLinks';
 
 function isLightOpaqueBg(raw?: string): boolean {
   const clean = sanitizeHexColor(raw);
@@ -76,6 +81,9 @@ export interface CategoryHeroBannerProps {
   onSelectSubcategory?: (subcategoryId: string | null) => void;
   onSubcategoryPhotoUpload?: (subcategoryId: string, file: File) => void;
   styleConfig?: Partial<CategoryBannerStyleConfig>;
+  products?: Product[];
+  onSelectProduct?: (product: Product) => void;
+  onNavigateLink?: (href: string) => void;
   previewViewport?: 'mobile' | 'desktop';
   className?: string;
 }
@@ -434,6 +442,9 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
   onSelectSubcategory,
   onSubcategoryPhotoUpload,
   styleConfig,
+  products = [],
+  onSelectProduct,
+  onNavigateLink,
   previewViewport,
   className = '',
 }) => {
@@ -1192,6 +1203,40 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                       } as React.CSSProperties)
                     : undefined;
 
+                const heroSlideDest = resolveBannerDestination(products, {
+                  productId: slide.productId,
+                  linkUrl: slide.linkUrl,
+                  image: slide.backgroundImage,
+                  title: slide.title,
+                  matchByImage: true,
+                });
+                const isPreviewMode = Boolean(previewViewport);
+
+                const handleCategoryBannerNav = (
+                  e: React.MouseEvent,
+                  dest: ResolvedBannerDestination | null
+                ) => {
+                  if (isPreviewMode || !dest) {
+                    e.preventDefault();
+                    return;
+                  }
+                  if (dest.type === 'link' && dest.kind === 'external') {
+                    return;
+                  }
+                  e.preventDefault();
+                  if (dest.type === 'product') {
+                    if (onSelectProduct) {
+                      onSelectProduct(dest.product);
+                    } else if (onNavigateLink) {
+                      onNavigateLink(dest.href);
+                    }
+                    return;
+                  }
+                  if (onNavigateLink) {
+                    onNavigateLink(dest.href);
+                  }
+                };
+
                 return (
                   <div
                     key={slide.id || idx}
@@ -1210,6 +1255,28 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                       hasCustomHeroSlideBg ? '' : 'bg-[var(--cat-banner-bg)]'
                     }`}
                   >
+                    {heroSlideDest && (
+                      <a
+                        data-swipe-slide="true"
+                        href={heroSlideDest.href}
+                        draggable={false}
+                        tabIndex={-1}
+                        aria-label={
+                          heroSlideDest.type === 'product'
+                            ? `${slide.title || heroSlideDest.product.title} — Ver detalles del producto`
+                            : `${slide.title || title} — Abrir enlace`
+                        }
+                        {...(heroSlideDest.type === 'link' &&
+                        heroSlideDest.kind === 'external' &&
+                        !isPreviewMode
+                          ? { target: '_blank', rel: 'noopener noreferrer' }
+                          : {})}
+                        onClick={(e) => handleCategoryBannerNav(e, heroSlideDest)}
+                        className={`absolute inset-0 z-[5] block focus:outline-hidden ${
+                          isPreviewMode ? 'pointer-events-none' : 'cursor-pointer'
+                        }`}
+                      />
+                    )}
                     {isVideoMode || slide.backgroundImage ? (
                       <>
                         {isVideoMode ? (
@@ -1347,7 +1414,7 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
 
                     {hasText && (
                       <div
-                        className={`relative z-10 w-full max-w-7xl mx-auto ${
+                        className={`relative z-10 pointer-events-none w-full max-w-7xl mx-auto ${
                           previewViewport === 'mobile'
                             ? hasMultipleHeroSlides
                               ? 'px-11 pt-5 pb-8'
@@ -1442,6 +1509,33 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                               </p>
                             );
                           })()}
+
+                          {heroSlideDest && (slide.ctaText?.trim() || heroSlideDest.type === 'product') && (
+                            <div className="pt-0.5 pointer-events-auto relative z-20">
+                              <a
+                                href={heroSlideDest.href}
+                                draggable={false}
+                                tabIndex={idx === currentHeroIdx ? 0 : -1}
+                                {...(heroSlideDest.type === 'link' &&
+                                heroSlideDest.kind === 'external' &&
+                                !isPreviewMode
+                                  ? { target: '_blank', rel: 'noopener noreferrer' }
+                                  : {})}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleCategoryBannerNav(e, heroSlideDest);
+                                }}
+                                className={`inline-flex items-center gap-1.5 min-h-[28px] sm:min-h-[32px] px-3 py-1 rounded-xl text-[11px] sm:text-xs font-bold no-underline cursor-pointer ${
+                                  isLightHeroSlideBg
+                                    ? 'glass-btn-dark'
+                                    : 'glass-btn-hero-light'
+                                }`}
+                              >
+                                <span>{slide.ctaText?.trim() || 'Ver producto'}</span>
+                                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                              </a>
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
@@ -1611,6 +1705,15 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                         }
                     : undefined;
 
+                const floatDest = resolveBannerDestination(products, {
+                  productId: slide.productId,
+                  linkUrl: slide.linkUrl,
+                  image: slide.image,
+                  title: slide.title,
+                  matchByImage: true,
+                });
+                const isPreviewMode = Boolean(previewViewport);
+
                 return (
                   <div
                     key={slide.id || idx}
@@ -1627,6 +1730,46 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                           : 'h-[156px] sm:h-[204px] lg:h-[232px]'
                     } overflow-hidden ${hasCustomFloatBg ? '' : 'bg-slate-900'}`}
                   >
+                    {floatDest && (
+                      <a
+                        data-swipe-slide="true"
+                        href={floatDest.href}
+                        draggable={false}
+                        tabIndex={-1}
+                        aria-label={
+                          floatDest.type === 'product'
+                            ? `${slide.title || floatDest.product.title} — Ver detalles del producto`
+                            : `${slide.title || 'Banner destacado'} — Abrir enlace`
+                        }
+                        {...(floatDest.type === 'link' &&
+                        floatDest.kind === 'external' &&
+                        !isPreviewMode
+                          ? { target: '_blank', rel: 'noopener noreferrer' }
+                          : {})}
+                        onClick={(e) => {
+                          if (isPreviewMode) {
+                            e.preventDefault();
+                            return;
+                          }
+                          if (floatDest.type === 'link' && floatDest.kind === 'external') {
+                            return;
+                          }
+                          e.preventDefault();
+                          if (floatDest.type === 'product') {
+                            if (onSelectProduct) {
+                              onSelectProduct(floatDest.product);
+                            } else if (onNavigateLink) {
+                              onNavigateLink(floatDest.href);
+                            }
+                            return;
+                          }
+                          onNavigateLink?.(floatDest.href);
+                        }}
+                        className={`absolute inset-0 z-[5] block focus:outline-hidden ${
+                          isPreviewMode ? 'pointer-events-none' : 'cursor-pointer'
+                        }`}
+                      />
+                    )}
                     {isVideoMode ? (
                       <CategoryBannerVideoLayer
                         videoUrl={slide.videoUrl}

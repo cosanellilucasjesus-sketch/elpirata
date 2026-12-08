@@ -127,7 +127,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.post('/api/visual-search', async (req, res) => {
     const result = await handleVisualSearchRequest(req.body);
-    res.status(result.statusCode).json(result.body);
+    res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com");res.status(result.statusCode).json(result.body);
   });
 
   app.post('/api/gemini/optimize-prompt', requireAdminMiddleware, async (req, res) => {

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { CategoryItem, Product } from '../../types';
 import { workerFetchJson } from '../../utils/backgroundWorker';
+import { getFirebaseAuthHeaders } from '../../firebase';
 
 export interface OptimizedPromptOutput {
   seoTitle: string;
@@ -206,13 +207,16 @@ export const AdminPromptOptimizer: React.FC<AdminPromptOptimizerProps> = ({
     setErrorMessage(null);
 
     try {
+      const headers = await getFirebaseAuthHeaders({
+        'Content-Type': 'application/json',
+      });
       const response = await workerFetchJson<{
         ok?: boolean;
         error?: string;
         result?: OptimizedPromptOutput;
       }>('/api/gemini/optimize-prompt', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           productTitle: productTitle.trim(),
           categoryLabel: categoryLabel.trim(),

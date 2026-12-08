@@ -1300,7 +1300,7 @@ export const ProductCardCustomizerModal: React.FC<ProductCardCustomizerModalProp
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !isCloudAdmin) return null;
 
   const effectiveForApply = resolveEffectiveCardBackground(
     draftConfig,
@@ -1365,9 +1365,7 @@ export const ProductCardCustomizerModal: React.FC<ProductCardCustomizerModalProp
         {/* Footer Actions */}
         <div className="sticky bottom-0 z-20 px-4 sm:px-6 py-3.5 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
           <span className="text-[11px] text-slate-500 dark:text-slate-400">
-            {isCloudAdmin
-              ? 'Modo Administrador: los cambios se guardarán en la nube para todos los clientes.'
-              : 'Diseño visual guardado para tu vista de catálogo.'}
+            Modo Administrador: los cambios se guardarán en la nube para todos los clientes.
           </span>
 
           <div className="flex flex-wrap items-center gap-2 ml-auto">

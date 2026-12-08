@@ -8,7 +8,6 @@ import {
   Play,
   Tag,
   Package,
-  Palette,
 } from 'lucide-react';
 import { Product, ProductCardBackgroundConfig } from '../types';
 import { OptimizedImage } from './OptimizedImage';
@@ -31,8 +30,6 @@ interface ProductCardProps {
   storeCardBackground?: ProductCardBackgroundConfig;
   overrideCardBackground?: ProductCardBackgroundConfig;
   flashBannerPalette?: FlashBannerResolvedPalette;
-  canCustomize?: boolean;
-  onCustomizeCard?: (product: Product) => void;
   isPreviewMode?: boolean;
 }
 
@@ -47,8 +44,6 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
   storeCardBackground,
   overrideCardBackground,
   flashBannerPalette,
-  canCustomize = false,
-  onCustomizeCard,
   isPreviewMode = false,
 }) => {
   const hasDiscount = Boolean(
@@ -339,25 +334,6 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
         )}
 
         <div className="flex items-center gap-1 pointer-events-auto shrink-0">
-          {canCustomize && onCustomizeCard && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onCustomizeCard(product);
-              }}
-              className={`w-7 h-7 rounded-full glass-btn-icon text-slate-600 dark:text-slate-200 hover:text-[#0284C7] dark:hover:text-sky-300 flex items-center justify-center cursor-pointer shrink-0 transition-opacity duration-150 ${
-                hasCustomSurface
-                  ? 'opacity-95'
-                  : 'sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100'
-              }`}
-              title="Personalizar fondo de tarjeta"
-              aria-label={`Personalizar fondo de ${product.title}`}
-            >
-              <Palette className="w-3.5 h-3.5" />
-            </button>
-          )}
-
           <button
             type="button"
             onClick={(e) => {

@@ -66,6 +66,7 @@ import {
   subscribeAllProductQuestionsForAdmin,
 } from '../services/firestoreSync';
 import { workerFetchJson } from '../utils/backgroundWorker';
+import { getFirebaseAuthHeaders } from '../firebase';
 import { mergeShippingZones } from '../utils/shippingCalculator';
 import {
   VideoFileMetadata,
@@ -1112,6 +1113,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setIsGeneratingProductSeo(true);
     setProductSeoError(null);
     try {
+      const headers = await getFirebaseAuthHeaders({
+        'Content-Type': 'application/json',
+      });
       const response = await workerFetchJson<{
         ok?: boolean;
         error?: string;
@@ -1121,7 +1125,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         };
       }>('/api/gemini/product-seo', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           title,
           description,
@@ -3253,73 +3257,75 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       />
                     </div>
 
-                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                          <Palette className="w-3.5 h-3.5 text-[#0EA5E9]" />
-                          <span>Estilo visual dinámico de esta tarjeta</span>
-                        </span>
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                          {prodCardBackground ? 'Personalizado' : 'Estilo automático / tienda'}
-                        </span>
+                    {isCloudAdmin && (
+                      <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                            <Palette className="w-3.5 h-3.5 text-[#0EA5E9]" />
+                            <span>Estilo visual dinámico de esta tarjeta</span>
+                          </span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                            {prodCardBackground ? 'Personalizado' : 'Estilo automático / tienda'}
+                          </span>
+                        </div>
+                        <ProductCardCustomizerEditor
+                          compact
+                          allowInheritStore
+                          value={prodCardBackground}
+                          storeDefault={storeSettings.productCardBackground}
+                          flashBannerPalette={flashBannerPalette}
+                          previewProduct={{
+                            id: editingProductId || 'preview-draft',
+                            title: prodTitle.trim() || 'Artículo importado El Pirata CBA',
+                            price: Number(prodPrice) || 49900,
+                            originalPrice:
+                              Number(prodOriginalPrice) > (Number(prodPrice) || 0)
+                                ? Number(prodOriginalPrice)
+                                : undefined,
+                            wholesaleNote: prodWholesaleNote.trim() || undefined,
+                            currency: '$',
+                            installments: {
+                              quantity: prodInstallments,
+                              amount: Math.round(
+                                (Number(prodPrice) || 49900) / Math.max(1, prodInstallments)
+                              ),
+                              hasInterest: false,
+                            },
+                            image: prodImage,
+                            additionalImages: prodAdditionalImages,
+                            category: prodCategory,
+                            categoryLabel:
+                              categories.find((c) => c.id === prodCategory)?.label || 'Catálogo',
+                            condition: 'Importado Directo',
+                            soldQuantity: 120,
+                            rating: 5,
+                            reviewCount: 18,
+                            isFull: prodIsFull,
+                            freeShipping: prodFreeShipping,
+                            offerBadgeColor: sanitizeHexColor(prodOfferBadgeColor),
+                            freeShippingBadgeColor: sanitizeHexColor(prodFreeShippingBadgeColor),
+                            shippingEstimation: prodIsFull
+                              ? 'Despacho inmediato desde Córdoba'
+                              : 'Envío en 24/48 hs hábiles',
+                            isActive: prodIsActive,
+                            stock: Number(prodStock) || 25,
+                            seller: {
+                              name: storeSettings.storeName || 'EL PIRATA CBA',
+                              level: 'Importador Directo Verificado',
+                              reputationScore: 5,
+                              salesLast60Days: 3250,
+                              goodAttention: true,
+                              dispatchOnTime: true,
+                            },
+                            specs: [],
+                            description: prodDescription,
+                            cardBackground: prodCardBackground,
+                          }}
+                          uploadedImages={uploadedImages}
+                          onChange={setProdCardBackground}
+                        />
                       </div>
-                      <ProductCardCustomizerEditor
-                        compact
-                        allowInheritStore
-                        value={prodCardBackground}
-                        storeDefault={storeSettings.productCardBackground}
-                        flashBannerPalette={flashBannerPalette}
-                        previewProduct={{
-                          id: editingProductId || 'preview-draft',
-                          title: prodTitle.trim() || 'Artículo importado El Pirata CBA',
-                          price: Number(prodPrice) || 49900,
-                          originalPrice:
-                            Number(prodOriginalPrice) > (Number(prodPrice) || 0)
-                              ? Number(prodOriginalPrice)
-                              : undefined,
-                          wholesaleNote: prodWholesaleNote.trim() || undefined,
-                          currency: '$',
-                          installments: {
-                            quantity: prodInstallments,
-                            amount: Math.round(
-                              (Number(prodPrice) || 49900) / Math.max(1, prodInstallments)
-                            ),
-                            hasInterest: false,
-                          },
-                          image: prodImage,
-                          additionalImages: prodAdditionalImages,
-                          category: prodCategory,
-                          categoryLabel:
-                            categories.find((c) => c.id === prodCategory)?.label || 'Catálogo',
-                          condition: 'Importado Directo',
-                          soldQuantity: 120,
-                          rating: 5,
-                          reviewCount: 18,
-                          isFull: prodIsFull,
-                          freeShipping: prodFreeShipping,
-                          offerBadgeColor: sanitizeHexColor(prodOfferBadgeColor),
-                          freeShippingBadgeColor: sanitizeHexColor(prodFreeShippingBadgeColor),
-                          shippingEstimation: prodIsFull
-                            ? 'Despacho inmediato desde Córdoba'
-                            : 'Envío en 24/48 hs hábiles',
-                          isActive: prodIsActive,
-                          stock: Number(prodStock) || 25,
-                          seller: {
-                            name: storeSettings.storeName || 'EL PIRATA CBA',
-                            level: 'Importador Directo Verificado',
-                            reputationScore: 5,
-                            salesLast60Days: 3250,
-                            goodAttention: true,
-                            dispatchOnTime: true,
-                          },
-                          specs: [],
-                          description: prodDescription,
-                          cardBackground: prodCardBackground,
-                        }}
-                        uploadedImages={uploadedImages}
-                        onChange={setProdCardBackground}
-                      />
-                    </div>
+                    )}
                   </div>
 
                   {/* Right: Image Upload + Live Validation Preview */}
@@ -5076,6 +5082,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       }
                     : undefined
                 }
+                isCloudAdmin={isCloudAdmin}
                 showToast={showToast}
               />
             )}

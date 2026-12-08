@@ -21,6 +21,8 @@ interface OrdersAndAlertsModalProps {
   hasMoreOrders?: boolean;
   isLoadingMoreOrders?: boolean;
   onLoadMoreOrders?: () => void;
+  onCancelOrder?: (orderId: string) => Promise<void> | void;
+  onPaymentVerified?: (orderId: string, status: OrderPaymentStatus) => void;
 }
 
 const getStatusStepIndex = (status: Order['status']): number => {
@@ -58,6 +60,8 @@ export const OrdersAndAlertsModal: React.FC<OrdersAndAlertsModalProps> = ({
   hasMoreOrders = false,
   isLoadingMoreOrders = false,
   onLoadMoreOrders,
+  onCancelOrder,
+  onPaymentVerified,
 }) => {
   const getPaymentBadgeStyle = (paymentStatus?: OrderPaymentStatus) => {
     switch (paymentStatus) {
@@ -78,6 +82,8 @@ export const OrdersAndAlertsModal: React.FC<OrdersAndAlertsModalProps> = ({
   const [verifiedPaymentMap, setVerifiedPaymentMap] = useState<
     Record<string, { status: OrderPaymentStatus; detail?: string }>
   >({});
+  const [confirmCancelOrderId, setConfirmCancelOrderId] = useState<string | null>(null);
+  const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
   const [ordersPage, setOrdersPage] = useState(1);
   const ORDERS_PAGE_SIZE = 8;
   const verifyAbortRef = useRef<AbortController | null>(null);
@@ -95,10 +101,16 @@ export const OrdersAndAlertsModal: React.FC<OrdersAndAlertsModalProps> = ({
     if (!isOpen) {
       verifyAbortRef.current?.abort();
       setVerifyingOrderId(null);
+      setConfirmCancelOrderId(null);
       return;
     }
-    setOrdersPage(1);
-  }, [isOpen]);
+    if (highlightedOrderId) {
+      const idx = orders.findIndex((o) => o.id === highlightedOrderId);
+      setOrdersPage(idx >= 0 ? Math.floor(idx / ORDERS_PAGE_SIZE) + 1 : 1);
+    } else {
+      setOrdersPage(1);
+    }
+  }, [isOpen, highlightedOrderId, orders]);
 
   const totalOrdersPages = Math.max(1, Math.ceil(orders.length / ORDERS_PAGE_SIZE));
   const safeOrdersPage = Math.min(ordersPage, totalOrdersPages);
@@ -138,6 +150,9 @@ export const OrdersAndAlertsModal: React.FC<OrdersAndAlertsModalProps> = ({
               : 'Todavía no figura acreditado en Mercado Pago',
           },
         }));
+        if (data.found) {
+          onPaymentVerified?.(orderId, nextStatus);
+        }
       }
     } catch {
       // Ignore abort / offline error
@@ -297,28 +312,82 @@ export const OrdersAndAlertsModal: React.FC<OrdersAndAlertsModalProps> = ({
                           <span>Pedido cancelado</span>
                         </div>
                       ) : (
-                        <div className="grid grid-cols-4 gap-1 pt-1">
-                          {steps.map((label, idx) => {
-                            const reached = stepIdx >= idx;
-                            return (
-                              <div key={label} className="space-y-1">
-                                <div
-                                  className={`h-1.5 rounded-full ${
-                                    reached ? 'bg-[#0EA5E9]' : 'bg-slate-200 dark:bg-slate-700'
-                                  }`}
-                                />
-                                <span
-                                  className={`block text-[10px] truncate ${
-                                    reached
-                                      ? 'font-bold text-[#0284C7] dark:text-sky-400'
-                                      : 'text-slate-400 dark:text-slate-500'
-                                  }`}
-                                >
-                                  {label}
-                                </span>
+                        <div className="space-y-2 pt-1">
+                          <div className="grid grid-cols-4 gap-1">
+                            {steps.map((label, idx) => {
+                              const reached = stepIdx >= idx;
+                              return (
+                                <div key={label} className="space-y-1">
+                                  <div
+                                    className={`h-1.5 rounded-full ${
+                                      reached ? 'bg-[#0EA5E9]' : 'bg-slate-200 dark:bg-slate-700'
+                                    }`}
+                                  />
+                                  <span
+                                    className={`block text-[10px] truncate ${
+                                      reached
+                                        ? 'font-bold text-[#0284C7] dark:text-sky-400'
+                                        : 'text-slate-400 dark:text-slate-500'
+                                    }`}
+                                  >
+                                    {label}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {onCancelOrder &&
+                            (order.status === 'Pendiente' ||
+                              order.status === 'En preparación' ||
+                              order.status === 'Preparando envío') && (
+                              <div className="flex justify-end pt-1 border-t border-slate-100 dark:border-slate-700/60">
+                                {confirmCancelOrderId === order.id ? (
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                                      ¿Cancelar este pedido?
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmCancelOrderId(null)}
+                                      className="px-2 py-1 rounded border border-slate-300 dark:border-slate-600 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                                    >
+                                      No
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={cancellingOrderId === order.id}
+                                      onClick={async () => {
+                                        setCancellingOrderId(order.id);
+                                        try {
+                                          await onCancelOrder(order.id);
+                                        } finally {
+                                          if (isMountedRef.current) {
+                                            setCancellingOrderId(null);
+                                            setConfirmCancelOrderId(null);
+                                          }
+                                        }
+                                      }}
+                                      className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                                    >
+                                      {cancellingOrderId === order.id && (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      )}
+                                      <span>Confirmar</span>
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmCancelOrderId(order.id)}
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" />
+                                    <span>Cancelar pedido</span>
+                                  </button>
+                                )}
                               </div>
-                            );
-                          })}
+                            )}
                         </div>
                       )}
                     </div>

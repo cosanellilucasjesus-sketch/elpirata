@@ -125,8 +125,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const questionsSectionRef = useRef<HTMLDivElement | null>(null);
   const reviewsMetaRef = useRef<FirestorePageMeta | null>(null);
   const questionsMetaRef = useRef<FirestorePageMeta | null>(null);
+  const extraCloudReviewsCountRef = useRef(0);
+  const extraCloudQuestionsCountRef = useRef(0);
   const activeProductIdRef = useRef<string | null>(null);
   const isModalMountedRef = useRef(true);
+
+  extraCloudReviewsCountRef.current = extraCloudReviews.length;
+  extraCloudQuestionsCountRef.current = extraCloudQuestions.length;
 
   useEffect(() => {
     isModalMountedRef.current = true;
@@ -247,7 +252,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         setReviewsLoadError('No pudimos cargar las reseñas en línea en este momento.');
       },
       (meta) => {
-        if (!reviewsMetaRef.current || extraCloudReviews.length === 0) {
+        if (!reviewsMetaRef.current || extraCloudReviewsCountRef.current === 0) {
           reviewsMetaRef.current = meta;
           setHasMoreCloudReviews(meta.hasMore);
         }
@@ -266,7 +271,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         setQuestionsLoadError('No pudimos cargar las preguntas en línea en este momento.');
       },
       (meta) => {
-        if (!questionsMetaRef.current || extraCloudQuestions.length === 0) {
+        if (!questionsMetaRef.current || extraCloudQuestionsCountRef.current === 0) {
           questionsMetaRef.current = meta;
           setHasMoreCloudQuestions(meta.hasMore);
         }

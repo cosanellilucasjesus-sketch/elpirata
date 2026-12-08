@@ -1,16 +1,28 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  authorizeOrderStatusEmailRequest,
+  requireVerifiedAdmin,
+} from './authGuard.ts';
+import {
   resolveSafeAppBaseUrl,
   type EmailHandlerResult,
 } from './emailService.ts';
 
 export interface ServerlessRequest extends IncomingMessage {
   body?: unknown;
+  query?: Record<string, string | string[] | undefined>;
 }
 
 export interface ServerlessResponse extends ServerResponse {
   status?: (code: number) => ServerlessResponse;
   json?: (payload: unknown) => void;
+}
+
+export interface ServerlessDispatchContext {
+  req: ServerlessRequest;
+  appBaseUrl: string;
+  query: Record<string, string | undefined>;
+  readHeader: (name: string) => string;
 }
 
 const MAX_BODY_BYTES = 6 * 1024 * 1024;
@@ -22,6 +34,28 @@ function readHeaderValue(
   const val = req.headers[name.toLowerCase()];
   if (Array.isArray(val)) return String(val[0] || '');
   return typeof val === 'string' ? val : '';
+}
+
+function parseQueryRecord(req: ServerlessRequest): Record<string, string | undefined> {
+  const out: Record<string, string | undefined> = {};
+  if (req.query && typeof req.query === 'object') {
+    for (const [k, v] of Object.entries(req.query)) {
+      if (Array.isArray(v)) out[k] = typeof v[0] === 'string' ? v[0] : undefined;
+      else if (typeof v === 'string') out[k] = v;
+    }
+  }
+  const urlStr = typeof req.url === 'string' ? req.url : '';
+  if (urlStr.includes('?')) {
+    try {
+      const parsed = new URL(urlStr, 'http://localhost');
+      for (const [k, v] of parsed.searchParams.entries()) {
+        if (out[k] === undefined) out[k] = v;
+      }
+    } catch {
+      // Ignore malformed URL query
+    }
+  }
+  return out;
 }
 
 function applySameOriginCorsHeaders(
@@ -124,7 +158,12 @@ export async function dispatchServerlessEmailHandler(
   res: ServerlessResponse,
   options: {
     allowedMethod: 'GET' | 'POST';
-    run: (body: unknown, appBaseUrl: string) => Promise<EmailHandlerResult> | EmailHandlerResult;
+    auth?: 'none' | 'admin' | 'order-status';
+    run: (
+      body: unknown,
+      appBaseUrl: string,
+      ctx: ServerlessDispatchContext
+    ) => Promise<EmailHandlerResult> | EmailHandlerResult;
   }
 ): Promise<void> {
   const method = String(req.method || 'GET').toUpperCase();
@@ -145,6 +184,17 @@ export async function dispatchServerlessEmailHandler(
     return;
   }
 
+  if (options.auth === 'admin') {
+    const guard = await requireVerifiedAdmin(req.headers);
+    if (!guard.ok) {
+      writeJsonResponse(res, guard.statusCode, {
+        ok: false,
+        error: guard.error,
+      });
+      return;
+    }
+  }
+
   let parsedBody: unknown = {};
   if (method === 'POST') {
     try {
@@ -160,6 +210,18 @@ export async function dispatchServerlessEmailHandler(
       });
       return;
     }
+  }
+
+  if (options.auth === 'order-status') {
+    const orderAuth = await authorizeOrderStatusEmailRequest(req.headers, parsedBody);
+    if (!orderAuth.ok) {
+      writeJsonResponse(res, orderAuth.statusCode, {
+        ok: false,
+        error: orderAuth.error,
+      });
+      return;
+    }
+    parsedBody = orderAuth.effectiveBody;
   }
 
   const forwardedProto = readHeaderValue(req, 'x-forwarded-proto')
@@ -180,6 +242,12 @@ export async function dispatchServerlessEmailHandler(
     res.setHeader('Cache-Control', 'no-store');
   }
 
-  const result = await options.run(parsedBody, appBaseUrl);
+  const query = parseQueryRecord(req);
+  const result = await options.run(parsedBody, appBaseUrl, {
+    req,
+    appBaseUrl,
+    query,
+    readHeader: (name) => readHeaderValue(req, name),
+  });
   writeJsonResponse(res, result.statusCode, result.body);
 }

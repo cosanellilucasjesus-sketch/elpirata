@@ -29,7 +29,6 @@ import {
   X,
   AlertTriangle,
   Loader2,
-  Palette,
 } from 'lucide-react';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useOrderPushNotifications } from './hooks/useOrderPushNotifications';
@@ -111,11 +110,6 @@ const VisualSearchModal = lazy(() =>
 const WelcomeAlertsPrompt = lazy(() =>
   import('./components/WelcomeAlertsPrompt').then((m) => ({
     default: m.WelcomeAlertsPrompt,
-  }))
-);
-const ProductCardCustomizerModal = lazy(() =>
-  import('./components/ProductCardCustomizerModal').then((m) => ({
-    default: m.ProductCardCustomizerModal,
   }))
 );
 import {
@@ -452,33 +446,13 @@ export default function App() {
       return DEFAULT_STORE_SETTINGS;
     }
   });
-  const [customizingCardTarget, setCustomizingCardTarget] = useState<
-    Product | 'store' | null
-  >(null);
-  const [localCardBackgrounds, setLocalCardBackgrounds] = useState<
-    Record<string, ProductCardBackgroundConfig | null>
-  >(() => {
+  // Purge any legacy client-side card background overrides so default visual design stays locked
+  useEffect(() => {
     try {
-      const saved = localStorage.getItem('pirata_local_card_backgrounds');
-      const parsed = saved ? JSON.parse(saved) : null;
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? parsed
-        : {};
-    } catch {
-      return {};
-    }
-  });
-  const [localStoreCardBg, setLocalStoreCardBg] = useState<
-    ProductCardBackgroundConfig | null | undefined
-  >(() => {
-    try {
-      const saved = localStorage.getItem('pirata_local_store_card_bg');
-      if (!saved) return undefined;
-      return JSON.parse(saved) as ProductCardBackgroundConfig | null;
-    } catch {
-      return undefined;
-    }
-  });
+      localStorage.removeItem('pirata_local_card_backgrounds');
+      localStorage.removeItem('pirata_local_store_card_bg');
+    } catch {}
+  }, []);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       return localStorage.getItem('pirata_theme') === 'dark' ? 'dark' : 'light';
@@ -1629,6 +1603,50 @@ export default function App() {
     showToast(`Logística y pago actualizados para el pedido #${orderId}`);
   };
 
+  const handleCancelCustomerOrder = useCallback(async (orderId: string) => {
+    const targetOrder = ordersRef.current.find((o) => o.id === orderId);
+    if (
+      !targetOrder ||
+      targetOrder.status === 'Entregado' ||
+      targetOrder.status === 'Cancelado'
+    ) {
+      return;
+    }
+    const previousStatus = targetOrder.status;
+    if (firebaseUserRef.current) {
+      try {
+        await updateOrderStatusInFirestore(orderId, 'Cancelado');
+      } catch (err) {
+        setCloudError(err instanceof Error ? err : new Error(String(err)));
+        showToast('No se pudo cancelar el pedido en la nube. Intentá nuevamente.');
+        return;
+      }
+    }
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, status: 'Cancelado' } : o))
+    );
+    void push.notifyOrderStatus(targetOrder, 'Cancelado', previousStatus);
+    showToast(`Pedido #${orderId} cancelado`);
+  }, [push]);
+
+  const handleVerifiedOrderPayment = useCallback(
+    (orderId: string, nextStatus: OrderPaymentStatus) => {
+      const target = ordersRef.current.find((o) => o.id === orderId);
+      if (!target || target.paymentStatus === nextStatus) return;
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId ? { ...o, paymentStatus: nextStatus } : o
+        )
+      );
+      if (isCloudAdmin) {
+        void updateOrderLogisticsInFirestore(orderId, {
+          paymentStatus: nextStatus,
+        }).catch(() => {});
+      }
+    },
+    [isCloudAdmin]
+  );
+
   const scrollToCatalog = useCallback(() => {
     window.requestAnimationFrame(() => {
       catalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1654,6 +1672,40 @@ export default function App() {
     if (!didMountStorageRef.current) return;
     scheduleIdleStorageWrite('pirata_cart', cart);
   }, [cart]);
+
+  useEffect(() => {
+    if (products.length === 0) return;
+    const productMap = new Map(products.map((p) => [p.id, p]));
+    setCart((prev) => {
+      if (prev.length === 0) return prev;
+      let changed = false;
+      const next = prev.map((item) => {
+        const live = productMap.get(item.product.id);
+        if (!live) return item;
+        const clampedQty =
+          live.stock > 0 ? Math.min(item.quantity, live.stock) : item.quantity;
+        const productDiffers =
+          item.product.price !== live.price ||
+          item.product.originalPrice !== live.originalPrice ||
+          item.product.title !== live.title ||
+          item.product.image !== live.image ||
+          item.product.stock !== live.stock ||
+          item.product.freeShipping !== live.freeShipping ||
+          item.product.isFull !== live.isFull ||
+          item.product.isActive !== live.isActive;
+        if (!productDiffers && clampedQty === item.quantity) {
+          return item;
+        }
+        changed = true;
+        return {
+          ...item,
+          product: live,
+          quantity: clampedQty,
+        };
+      });
+      return changed ? next : prev;
+    });
+  }, [products]);
 
   useEffect(() => {
     if (!didMountStorageRef.current) return;
@@ -1844,18 +1896,52 @@ export default function App() {
   }, [isCloudAdmin, isAdminUnlocked]);
 
   const handleAddToCart = useCallback((product: Product, quantity = 1) => {
+    const liveProduct =
+      latestStoreSnapshotRef.current.products.find((p) => p.id === product.id) ||
+      product;
+    if (liveProduct.isActive === false) {
+      showToast('Este producto no está disponible actualmente');
+      return;
+    }
+    if (liveProduct.stock <= 0) {
+      showToast('Sin stock disponible para este producto');
+      return;
+    }
+    const existingItem = cartRef.current.find(
+      (item) => item.product.id === liveProduct.id
+    );
+    if (existingItem && existingItem.quantity >= liveProduct.stock) {
+      showToast(
+        `Ya tenés el stock máximo disponible (${liveProduct.stock} u.) en tu carrito`
+      );
+      return;
+    }
+    const safeQuantity = Math.max(1, quantity);
     setCart((prev) => {
-      const existing = prev.find((item) => item.product.id === product.id);
+      const existing = prev.find((item) => item.product.id === liveProduct.id);
       if (existing) {
         return prev.map((item) =>
-          item.product.id === product.id
-            ? { ...item, quantity: Math.min(product.stock, item.quantity + quantity) }
+          item.product.id === liveProduct.id
+            ? {
+                ...item,
+                product: liveProduct,
+                quantity: Math.min(
+                  liveProduct.stock,
+                  item.quantity + safeQuantity
+                ),
+              }
             : item
         );
       }
-      return [...prev, { product, quantity }];
+      return [
+        ...prev,
+        {
+          product: liveProduct,
+          quantity: Math.min(liveProduct.stock, safeQuantity),
+        },
+      ];
     });
-    showToast(`¡Agregaste "${product.title.slice(0, 28)}..." al carrito!`);
+    showToast(`¡Agregaste "${liveProduct.title.slice(0, 28)}..." al carrito!`);
   }, []);
 
   const handleAddOneToCart = useCallback(
@@ -1883,9 +1969,30 @@ export default function App() {
         handleRemoveFromCart(productId);
         return;
       }
+      const liveProduct = latestStoreSnapshotRef.current.products.find(
+        (p) => p.id === productId
+      );
+      if (liveProduct && (liveProduct.isActive === false || liveProduct.stock <= 0)) {
+        showToast('Este producto ya no tiene stock disponible');
+        return;
+      }
+      const maxStock = liveProduct?.stock;
+      const nextQuantity =
+        typeof maxStock === 'number' && maxStock > 0
+          ? Math.min(quantity, maxStock)
+          : quantity;
+      if (typeof maxStock === 'number' && quantity > maxStock) {
+        showToast(`Stock máximo disponible: ${maxStock} u.`);
+      }
       setCart((prev) =>
         prev.map((item) =>
-          item.product.id === productId ? { ...item, quantity } : item
+          item.product.id === productId
+            ? {
+                ...item,
+                product: liveProduct || item.product,
+                quantity: nextQuantity,
+              }
+            : item
         )
       );
     },
@@ -1893,8 +2000,16 @@ export default function App() {
   );
 
   const handleBuyNow = useCallback((product: Product, quantity: number) => {
+    const liveProduct =
+      latestStoreSnapshotRef.current.products.find((p) => p.id === product.id) ||
+      product;
+    if (liveProduct.isActive === false || liveProduct.stock <= 0) {
+      showToast('Este producto no tiene stock disponible en este momento');
+      return;
+    }
+    const safeQuantity = Math.min(liveProduct.stock, Math.max(1, quantity));
     setCheckoutSource('buy-now');
-    setCheckoutItems([{ product, quantity }]);
+    setCheckoutItems([{ product: liveProduct, quantity: safeQuantity }]);
     setIsCheckoutOpen(true);
   }, []);
 
@@ -1904,8 +2019,26 @@ export default function App() {
   );
 
   const handleCheckoutFromCart = useCallback(() => {
+    const productMap = new Map(
+      latestStoreSnapshotRef.current.products.map((p) => [p.id, p])
+    );
+    const syncedItems = cartRef.current.map((item) => {
+      const live = productMap.get(item.product.id);
+      return live ? { ...item, product: live } : item;
+    });
+    if (syncedItems.length === 0) return;
+    const hasConflict = syncedItems.some(
+      (item) =>
+        item.product.isActive === false ||
+        item.product.stock <= 0 ||
+        item.quantity > item.product.stock
+    );
+    if (hasConflict) {
+      showToast('Revisá el stock disponible en tu carrito antes de continuar');
+      return;
+    }
     setCheckoutSource('cart');
-    setCheckoutItems(cartRef.current);
+    setCheckoutItems(syncedItems);
     setIsCheckoutOpen(true);
   }, []);
 
@@ -2740,127 +2873,16 @@ export default function App() {
     [scrollToCatalog]
   );
 
-  const effectiveStoreCardBackground = useMemo<
-    ProductCardBackgroundConfig | undefined
-  >(() => {
-    if (!isCloudAdmin && localStoreCardBg !== undefined) {
-      return localStoreCardBg ?? undefined;
-    }
-    return storeSettings.productCardBackground;
-  }, [isCloudAdmin, localStoreCardBg, storeSettings.productCardBackground]);
-
-  const handleOpenCardCustomizerForProduct = useCallback((product: Product) => {
-    setCustomizingCardTarget(product);
-  }, []);
-
-  const handleApplyCardBackgroundToProduct = useCallback(
-    (productId: string, config: ProductCardBackgroundConfig | undefined) => {
-      if (isCloudAdmin) {
-        let updatedProduct: Product | null = null;
-        setProducts((prev) =>
-          prev.map((p) => {
-            if (p.id !== productId) return p;
-            updatedProduct = { ...p, cardBackground: config };
-            return updatedProduct;
-          })
-        );
-        setLocalCardBackgrounds((prev) => {
-          if (!(productId in prev)) return prev;
-          const next = { ...prev };
-          delete next[productId];
-          try {
-            localStorage.setItem(
-              'pirata_local_card_backgrounds',
-              JSON.stringify(next)
-            );
-          } catch {}
-          return next;
-        });
-        if (updatedProduct) {
-          void saveProductToFirestore(updatedProduct)
-            .then(notifyMediaWarningIfNeeded)
-            .catch((err) =>
-              setCloudError(err instanceof Error ? err : new Error(String(err)))
-            );
-        }
-        showToast(
-          config
-            ? 'Fondo HD de tarjeta guardado y sincronizado en la nube'
-            : 'La tarjeta volvió a heredar el estilo general de la tienda'
-        );
-        return;
-      }
-
-      setLocalCardBackgrounds((prev) => {
-        const next: Record<string, ProductCardBackgroundConfig | null> = {
-          ...prev,
-          [productId]: config ?? null,
-        };
-        try {
-          localStorage.setItem(
-            'pirata_local_card_backgrounds',
-            JSON.stringify(next)
-          );
-        } catch {}
-        return next;
-      });
-      showToast(
-        config
-          ? 'Diseño HD aplicado a la tarjeta'
-          : 'La tarjeta volvió al estilo general de la tienda'
-      );
-    },
-    [isCloudAdmin, notifyMediaWarningIfNeeded]
-  );
-
-  const handleApplyCardBackgroundToStore = useCallback(
-    (config: ProductCardBackgroundConfig | undefined) => {
-      if (isCloudAdmin) {
-        const nextSettings: StoreSettings = {
-          ...latestStoreSnapshotRef.current.storeSettings,
-          productCardBackground: config,
-        };
-        setStoreSettings(nextSettings);
-        setLocalStoreCardBg(undefined);
-        try {
-          localStorage.setItem(
-            'pirata_store_settings',
-            JSON.stringify(nextSettings)
-          );
-          localStorage.removeItem('pirata_local_store_card_bg');
-        } catch {}
-        void saveStoreConfigToFirestore('settings', nextSettings)
-          .then(notifyMediaWarningIfNeeded)
-          .catch((err) =>
-            setCloudError(err instanceof Error ? err : new Error(String(err)))
-          );
-        showToast(
-          config
-            ? 'Fondo HD aplicado a todas las tarjetas de la tienda'
-            : 'Tarjetas restauradas al estilo cristalino clásico'
-        );
-        return;
-      }
-
-      const nextVal = config ?? null;
-      setLocalStoreCardBg(nextVal);
-      try {
-        localStorage.setItem(
-          'pirata_local_store_card_bg',
-          JSON.stringify(nextVal)
-        );
-      } catch {}
-      showToast(
-        config
-          ? 'Fondo HD aplicado a todas las tarjetas del catálogo'
-          : 'Tarjetas restauradas al estilo cristalino clásico'
-      );
-    },
-    [isCloudAdmin, notifyMediaWarningIfNeeded]
-  );
+  const effectiveStoreCardBackground = storeSettings.productCardBackground;
 
   const handleRetroactiveTextureMigration = useCallback(
     async (overwriteExisting = true) => {
+      if (!isCloudAdmin) {
+        return {
+          migratedCount: 0,
+          totalScanned: latestStoreSnapshotRef.current.products.length,
+        };
+      }
       const localResult = migrateProductsWithThematicTextures(
         latestStoreSnapshotRef.current.products,
         { overwriteExistingTextures: overwriteExisting }
@@ -2875,36 +2897,28 @@ export default function App() {
         );
         if (overwriteExisting) {
           localStorage.removeItem('pirata_local_card_backgrounds');
-          setLocalCardBackgrounds({});
         }
       } catch {}
 
-      if (isCloudAdmin) {
-        const cloudResult = await migrateExistingProductsTexturesInFirestore({
-          overwriteExistingTextures: overwriteExisting,
-        });
-        rawCloudNeedsTextureMigrationRef.current = false;
-        if (
-          latestStoreSnapshotRef.current.storeSettings.cardStylesVersion !==
-          THEMATIC_TEXTURE_MIGRATION_VERSION
-        ) {
-          const nextSettings: StoreSettings = {
-            ...latestStoreSnapshotRef.current.storeSettings,
-            cardStylesVersion: THEMATIC_TEXTURE_MIGRATION_VERSION,
-          };
-          setStoreSettings(nextSettings);
-          scheduleIdleStorageWrite('pirata_store_settings', nextSettings);
-          await saveStoreConfigToFirestore('settings', nextSettings).catch(() => {});
-        }
-        return {
-          migratedCount: Math.max(localResult.migratedCount, cloudResult.migratedCount),
-          totalScanned: Math.max(localResult.products.length, cloudResult.totalScanned),
+      const cloudResult = await migrateExistingProductsTexturesInFirestore({
+        overwriteExistingTextures: overwriteExisting,
+      });
+      rawCloudNeedsTextureMigrationRef.current = false;
+      if (
+        latestStoreSnapshotRef.current.storeSettings.cardStylesVersion !==
+        THEMATIC_TEXTURE_MIGRATION_VERSION
+      ) {
+        const nextSettings: StoreSettings = {
+          ...latestStoreSnapshotRef.current.storeSettings,
+          cardStylesVersion: THEMATIC_TEXTURE_MIGRATION_VERSION,
         };
+        setStoreSettings(nextSettings);
+        scheduleIdleStorageWrite('pirata_store_settings', nextSettings);
+        await saveStoreConfigToFirestore('settings', nextSettings).catch(() => {});
       }
-
       return {
-        migratedCount: localResult.migratedCount,
-        totalScanned: localResult.products.length,
+        migratedCount: Math.max(localResult.migratedCount, cloudResult.migratedCount),
+        totalScanned: Math.max(localResult.products.length, cloudResult.totalScanned),
       };
     },
     [isCloudAdmin]
@@ -2915,6 +2929,12 @@ export default function App() {
       config: ProductCardBackgroundConfig | undefined,
       options: { scope: 'full' | 'border-only' }
     ): Promise<{ updatedCount: number; totalScanned: number }> => {
+      if (!isCloudAdmin) {
+        return {
+          updatedCount: 0,
+          totalScanned: latestStoreSnapshotRef.current.products.length,
+        };
+      }
       const localApplied = applyCardPaletteToCatalogProducts(
         latestStoreSnapshotRef.current.products,
         config,
@@ -2928,42 +2948,27 @@ export default function App() {
           THEMATIC_TEXTURE_MIGRATION_VERSION
         );
         localStorage.removeItem('pirata_local_card_backgrounds');
-        setLocalCardBackgrounds({});
+        localStorage.removeItem('pirata_local_store_card_bg');
       } catch {}
 
-      if (isCloudAdmin) {
-        const nextSettings: StoreSettings = {
-          ...latestStoreSnapshotRef.current.storeSettings,
-          productCardBackground: config,
-          cardStylesVersion: THEMATIC_TEXTURE_MIGRATION_VERSION,
-        };
-        setStoreSettings(nextSettings);
-        scheduleIdleStorageWrite('pirata_store_settings', nextSettings);
-        await saveStoreConfigToFirestore('settings', nextSettings).catch((err) =>
-          setCloudError(err instanceof Error ? err : new Error(String(err)))
-        );
+      const nextSettings: StoreSettings = {
+        ...latestStoreSnapshotRef.current.storeSettings,
+        productCardBackground: config,
+        cardStylesVersion: THEMATIC_TEXTURE_MIGRATION_VERSION,
+      };
+      setStoreSettings(nextSettings);
+      scheduleIdleStorageWrite('pirata_store_settings', nextSettings);
+      await saveStoreConfigToFirestore('settings', nextSettings).catch((err) =>
+        setCloudError(err instanceof Error ? err : new Error(String(err)))
+      );
 
-        const cloudRes = await applyCardPaletteToFirestoreProducts(config, {
-          scope: options.scope,
-          preserveCustomUploads: true,
-        });
-        return {
-          updatedCount: Math.max(localApplied.updatedCount, cloudRes.updatedCount),
-          totalScanned: Math.max(localApplied.products.length, cloudRes.totalScanned),
-        };
-      }
-
-      setLocalStoreCardBg(config ?? null);
-      try {
-        localStorage.setItem(
-          'pirata_local_store_card_bg',
-          JSON.stringify(config ?? null)
-        );
-      } catch {}
-
+      const cloudRes = await applyCardPaletteToFirestoreProducts(config, {
+        scope: options.scope,
+        preserveCustomUploads: true,
+      });
       return {
-        updatedCount: localApplied.updatedCount,
-        totalScanned: localApplied.products.length,
+        updatedCount: Math.max(localApplied.updatedCount, cloudRes.updatedCount),
+        totalScanned: Math.max(localApplied.products.length, cloudRes.totalScanned),
       };
     },
     [isCloudAdmin]
@@ -3601,16 +3606,6 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCustomizingCardTarget('store')}
-                  className="min-h-[40px] sm:min-h-0 flex items-center gap-1.5 glass-btn-surface rounded-xl px-3 py-1.5 font-semibold text-[#0284C7] dark:text-sky-300 hover:border-sky-400/70 transition-colors cursor-pointer"
-                  title="Personalizar textura o fondo HD de las tarjetas"
-                >
-                  <Palette className="w-3.5 h-3.5 text-[#EA580C] dark:text-orange-400" />
-                  <span>Fondo tarjetas</span>
-                </button>
-
                 <div className="min-h-[40px] sm:min-h-0 flex items-center gap-1.5 glass-filter-bar rounded-xl px-3 py-1.5">
                   <ArrowUpDown className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" />
                   <span className="text-slate-500 dark:text-slate-400 font-medium hidden sm:inline">Ordenar:</span>
@@ -4059,13 +4054,6 @@ export default function App() {
                             variant={isCategoryDetailView ? 'category' : 'default'}
                             storeCardBackground={effectiveStoreCardBackground}
                             flashBannerPalette={flashBannerPalette}
-                            overrideCardBackground={
-                              !isCloudAdmin && product.id in localCardBackgrounds
-                                ? localCardBackgrounds[product.id] ?? { mode: 'default' }
-                                : undefined
-                            }
-                            canCustomize
-                            onCustomizeCard={handleOpenCardCustomizerForProduct}
                           />
                         </div>
                       ))}
@@ -4215,6 +4203,7 @@ export default function App() {
         onUpdateQuantity={handleUpdateCartQuantity}
         onRemoveItem={handleRemoveFromCart}
         onCheckout={handleCheckoutFromCart}
+        storeSettings={storeSettings}
       />
 
       <CheckoutModal
@@ -4222,6 +4211,7 @@ export default function App() {
         onClose={handleCloseCheckout}
         items={checkoutItems}
         onOrderCompleted={handleOrderCompleted}
+        onPaymentVerified={handleVerifiedOrderPayment}
         postalCode={postalCode}
         currentUser={currentUser}
         onOpenOrderTracker={handleOpenOrderTrackerFromCheckout}
@@ -4262,6 +4252,8 @@ export default function App() {
         hasMoreOrders={hasMoreCloudOrders}
         isLoadingMoreOrders={isLoadingMoreOrders}
         onLoadMoreOrders={() => void handleLoadMoreCloudOrders()}
+        onCancelOrder={handleCancelCustomerOrder}
+        onPaymentVerified={handleVerifiedOrderPayment}
       />
 
       <PriceAlertsModal
@@ -4321,30 +4313,6 @@ export default function App() {
         />
       )}
 
-      {customizingCardTarget && (
-        <ProductCardCustomizerModal
-          isOpen={Boolean(customizingCardTarget)}
-          onClose={() => setCustomizingCardTarget(null)}
-          targetProduct={
-            customizingCardTarget === 'store'
-              ? null
-              : !isCloudAdmin && customizingCardTarget.id in localCardBackgrounds
-              ? {
-                  ...customizingCardTarget,
-                  cardBackground:
-                    localCardBackgrounds[customizingCardTarget.id] ?? undefined,
-                }
-              : customizingCardTarget
-          }
-          fallbackProduct={products[0] || INITIAL_PRODUCTS[0]}
-          storeCardBackground={effectiveStoreCardBackground}
-          flashBannerPalette={flashBannerPalette}
-          uploadedImages={uploadedImages}
-          isCloudAdmin={isCloudAdmin}
-          onApplyToProduct={handleApplyCardBackgroundToProduct}
-          onApplyToStore={handleApplyCardBackgroundToStore}
-        />
-      )}
       </Suspense>
 
       {/* Ergonomic Mobile Bottom Navigation Bar */}

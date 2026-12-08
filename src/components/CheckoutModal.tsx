@@ -38,6 +38,7 @@ interface CheckoutModalProps {
   onClose: () => void;
   items: CartItem[];
   onOrderCompleted: (order: Order) => void;
+  onPaymentVerified?: (orderId: string, status: OrderPaymentStatus) => void;
   postalCode: string;
   currentUser?: AuthUser | null;
   onOpenOrderTracker?: () => void;
@@ -59,6 +60,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onClose,
   items,
   onOrderCompleted,
+  onPaymentVerified,
   postalCode,
   currentUser,
   onOpenOrderTracker,
@@ -168,6 +170,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     0
   );
 
+  const unavailableItems = useMemo(
+    () =>
+      items.filter(
+        (it) =>
+          it.product.isActive === false ||
+          it.product.stock <= 0 ||
+          it.quantity <= 0 ||
+          it.quantity > it.product.stock
+      ),
+    [items]
+  );
+  const hasStockConflict = items.length === 0 || unavailableItems.length > 0;
+
   const shippingQuote = useMemo(
     () =>
       calculateShippingQuote({
@@ -263,7 +278,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   const handleFinishPurchase = async () => {
-    if (isCreatingOrder) return;
+    if (isCreatingOrder || hasStockConflict) {
+      if (hasStockConflict) {
+        setMpPreferenceNote(
+          'Uno o más productos no tienen stock suficiente para completar este pedido.'
+        );
+      }
+      return;
+    }
     setIsCreatingOrder(true);
     setMpPreferenceNote(null);
 
@@ -412,6 +434,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             ? 'Modo manual activo: el comercio confirmará tu pago al verificar el comprobante.'
             : 'Todavía no recibimos la confirmación de pago desde Mercado Pago.',
         });
+        if (data.found) {
+          onPaymentVerified?.(completedOrder.id, nextStatus);
+        }
       }
     } catch {
       // Ignore abort / transient error
@@ -1121,6 +1146,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
             </div>
 
+              {hasStockConflict && (
+                <div className="p-3 rounded-xl bg-amber-50/85 dark:bg-amber-950/45 border border-amber-300/80 dark:border-amber-600/40 text-xs text-amber-800 dark:text-amber-200 font-semibold">
+                  Uno o más productos ya no cuentan con stock disponible. Volvé al carrito para ajustar las cantidades.
+                </div>
+              )}
+
             <div className="flex justify-between items-center pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
               <button
                 type="button"
@@ -1134,9 +1165,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
               <button
                 type="button"
-                disabled={isCreatingOrder}
+                disabled={isCreatingOrder || hasStockConflict}
                 onClick={() => void handleFinishPurchase()}
-                className="glass-btn-accent min-h-[48px] px-7 sm:px-8 py-3 disabled:opacity-65 text-white text-sm font-bold rounded-xl active:scale-[0.98] inline-flex items-center gap-2 cursor-pointer"
+                className="glass-btn-accent min-h-[48px] px-7 sm:px-8 py-3 disabled:opacity-65 text-white text-sm font-bold rounded-xl active:scale-[0.98] inline-flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
               >
                 {isCreatingOrder && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>

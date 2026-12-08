@@ -1,6 +1,17 @@
 import React from 'react';
-import { X, Trash2, Plus, Minus, ShoppingBag, Truck, ArrowRight, ShieldCheck } from 'lucide-react';
+import {
+  X,
+  Trash2,
+  Plus,
+  Minus,
+  ShoppingBag,
+  Truck,
+  ArrowRight,
+  ShieldCheck,
+  AlertTriangle,
+} from 'lucide-react';
 import { CartItem } from '../types';
+import { DEFAULT_STORE_SETTINGS, StoreSettings } from '../data/adminMockData';
 import { OptimizedImage } from './OptimizedImage';
 
 interface CartDrawerProps {
@@ -10,9 +21,15 @@ interface CartDrawerProps {
   onUpdateQuantity: (productId: string, quantity: number) => void;
   onRemoveItem: (productId: string) => void;
   onCheckout: () => void;
+  storeSettings?: StoreSettings;
 }
 
-const FREE_SHIPPING_THRESHOLD = 30000;
+const formatARS = (amount: number) =>
+  new Intl.NumberFormat('es-AR', {
+    style: 'currency',
+    currency: 'ARS',
+    maximumFractionDigits: 0,
+  }).format(amount);
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   isOpen,
@@ -21,26 +38,57 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onUpdateQuantity,
   onRemoveItem,
   onCheckout,
+  storeSettings,
 }) => {
   if (!isOpen) return null;
+
+  const effectiveSettings = storeSettings || DEFAULT_STORE_SETTINGS;
+  const freeShippingThreshold = Math.max(
+    0,
+    Number(effectiveSettings.freeShippingThreshold) || 0
+  );
+  const standardShippingCost = Math.max(
+    0,
+    Number(effectiveSettings.standardShippingCost) || 0
+  );
 
   const totalAmount = cart.reduce(
     (sum, item) => sum + item.product.price * item.quantity,
     0
   );
 
-  const missingForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - totalAmount);
-  const freeShippingProgress = Math.min(100, (totalAmount / FREE_SHIPPING_THRESHOLD) * 100);
+  const allItemsFreeShipping =
+    effectiveSettings.freeShippingForMarkedProducts !== false &&
+    cart.length > 0 &&
+    cart.every((item) => Boolean(item.product.freeShipping));
 
-  const formattedTotal = new Intl.NumberFormat('es-AR', {
-    style: 'currency',
-    currency: 'ARS',
-    maximumFractionDigits: 0,
-  }).format(totalAmount);
+  const qualifiesFreeShipping =
+    allItemsFreeShipping ||
+    freeShippingThreshold <= 0 ||
+    totalAmount >= freeShippingThreshold;
+
+  const missingForFreeShipping = qualifiesFreeShipping
+    ? 0
+    : Math.max(0, freeShippingThreshold - totalAmount);
+
+  const freeShippingProgress = qualifiesFreeShipping
+    ? 100
+    : freeShippingThreshold > 0
+    ? Math.min(100, (totalAmount / freeShippingThreshold) * 100)
+    : 100;
+
+  const hasUnavailableItems = cart.some(
+    (item) =>
+      item.product.isActive === false ||
+      item.product.stock <= 0 ||
+      item.quantity > item.product.stock
+  );
+
+  const formattedTotal = formatARS(totalAmount);
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden animate-in fade-in duration-200">
-      <div 
+      <div
         className="absolute inset-0 glass-modal-backdrop transition-opacity"
         onClick={onClose}
       />
@@ -70,7 +118,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             <div className="flex items-center gap-2 text-xs font-semibold text-[#EA580C] dark:text-orange-400">
               <Truck className="w-4 h-4 shrink-0" />
               {missingForFreeShipping === 0 ? (
-                <span>¡Felicitaciones! Tenés envío gratis con FULL</span>
+                <span>¡Felicitaciones! Tenés envío gratis en tu compra</span>
               ) : (
                 <span>
                   Sumá $
@@ -111,16 +159,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             ) : (
               cart.map((item) => {
                 const itemPrice = item.product.price * item.quantity;
-                const formattedItemPrice = new Intl.NumberFormat('es-AR', {
-                  style: 'currency',
-                  currency: 'ARS',
-                  maximumFractionDigits: 0,
-                }).format(itemPrice);
+                const formattedItemPrice = formatARS(itemPrice);
+                const outOfStock =
+                  item.product.isActive === false || item.product.stock <= 0;
+                const exceedsStock =
+                  !outOfStock && item.quantity > item.product.stock;
+                const atMaxStock =
+                  outOfStock || item.quantity >= item.product.stock;
 
                 return (
                   <div
                     key={item.product.id}
-                    className="glass-card-frame bg-white/75 dark:bg-slate-800/55 border border-sky-100/90 dark:border-white/10 rounded-xl p-3 flex gap-3.5"
+                    className={`glass-card-frame bg-white/75 dark:bg-slate-800/55 border rounded-xl p-3 flex gap-3.5 ${
+                      outOfStock || exceedsStock
+                        ? 'border-amber-400/90 dark:border-amber-500/60'
+                        : 'border-sky-100/90 dark:border-white/10'
+                    }`}
                   >
                     {/* Thumbnail */}
                     <div className="w-16 h-16 shrink-0 bg-white/95 dark:bg-slate-900/85 border border-white/80 dark:border-white/15 rounded-lg shadow-xs p-1 flex items-center justify-center">
@@ -139,6 +193,17 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       <h4 className="text-xs font-medium text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
                         {item.product.title}
                       </h4>
+
+                      {(outOfStock || exceedsStock) && (
+                        <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                          <span>
+                            {outOfStock
+                              ? 'Sin stock disponible (quitalo para continuar)'
+                              : `Solo quedan ${item.product.stock} u. en stock`}
+                          </span>
+                        </p>
+                      )}
 
                       <div className="flex items-center justify-between pt-1">
                         <span className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
@@ -163,14 +228,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           </span>
                           <button
                             type="button"
+                            disabled={atMaxStock}
                             onClick={() =>
                               onUpdateQuantity(
                                 item.product.id,
                                 Math.min(item.product.stock, item.quantity + 1)
                               )
                             }
-                            className="min-w-[36px] min-h-[36px] flex items-center justify-center hover:bg-sky-100/70 dark:hover:bg-slate-700/70 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
-                            title="Sumar uno"
+                            className="min-w-[36px] min-h-[36px] flex items-center justify-center hover:bg-sky-100/70 dark:hover:bg-slate-700/70 text-slate-600 dark:text-slate-300 disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                            title={atMaxStock ? 'Stock máximo alcanzado' : 'Sumar uno'}
                             aria-label="Sumar uno"
                           >
                             <Plus className="w-3.5 h-3.5" />
@@ -214,28 +280,36 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <span className="tabular-nums font-medium">{formattedTotal}</span>
                 </div>
                 <div className="flex items-center justify-between text-[#0284C7] dark:text-sky-400 font-semibold">
-                  <span>Envío</span>
-                  {missingForFreeShipping === 0 ? (
+                  <span>Envío estimado</span>
+                  {qualifiesFreeShipping || standardShippingCost === 0 ? (
                     <span className="glass-badge-emerald px-2 py-0.5 rounded-md text-[10px] font-bold leading-none">
                       Gratis
                     </span>
                   ) : (
-                    <span className="tabular-nums">$ 3.500</span>
+                    <span className="tabular-nums">{formatARS(standardShippingCost)}</span>
                   )}
                 </div>
                 <div className="flex justify-between text-base font-extrabold text-slate-900 dark:text-white pt-2 border-t border-slate-200/70 dark:border-white/10">
-                  <span>Total</span>
+                  <span>Subtotal</span>
                   <span className="tabular-nums">{formattedTotal}</span>
                 </div>
               </div>
 
+              {hasUnavailableItems && (
+                <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 text-center">
+                  Revisá los productos sin stock o ajustá cantidades antes de continuar.
+                </p>
+              )}
+
               <button
                 type="button"
+                disabled={hasUnavailableItems}
                 onClick={() => {
+                  if (hasUnavailableItems) return;
                   onCheckout();
                   onClose();
                 }}
-                className="w-full min-h-[48px] py-3 glass-btn-primary text-sm font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[48px] py-3 glass-btn-primary disabled:opacity-50 text-sm font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
               >
                 <span>Continuar compra</span>
                 <ArrowRight className="w-4 h-4" />

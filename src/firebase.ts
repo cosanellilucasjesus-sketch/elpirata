@@ -155,6 +155,24 @@ export async function checkUserIsAdmin(user: User | null): Promise<boolean> {
   }
 }
 
+export async function getFirebaseAuthHeaders(
+  extra?: Record<string, string>
+): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { ...(extra || {}) };
+  const user = auth.currentUser;
+  if (user) {
+    try {
+      const token = await user.getIdToken();
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    } catch {
+      // Ignore transient token errors
+    }
+  }
+  return headers;
+}
+
 export function isEmbeddedIframe(): boolean {
   if (typeof window === 'undefined') return false;
   try {

@@ -6,6 +6,7 @@ import {
   resolveOrderEmailTemplate,
 } from '../utils/emailTemplates';
 import { workerFetchJson } from '../utils/backgroundWorker';
+import { auth, getFirebaseAuthHeaders } from '../firebase';
 
 export type EmailProviderType = 'resend' | 'sendgrid' | 'preview';
 export type EmailProviderPreference = 'auto' | 'resend' | 'sendgrid';
@@ -299,11 +300,14 @@ export async function verifyEmailProviderApi(params: {
   apiKey?: string;
 }): Promise<EmailVerificationResult> {
   try {
+    const headers = await getFirebaseAuthHeaders({
+      'Content-Type': 'application/json',
+    });
     const res = await workerFetchJson<Partial<EmailVerificationResult>>(
       '/api/email/verify',
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           provider: params.provider,
           apiKey: params.apiKey,
@@ -340,6 +344,9 @@ export async function saveEmailProviderConfigToServer(
   error?: string;
 }> {
   try {
+    const headers = await getFirebaseAuthHeaders({
+      'Content-Type': 'application/json',
+    });
     const res = await workerFetchJson<
       Partial<EmailServiceStatus> & {
         ok?: boolean;
@@ -347,7 +354,7 @@ export async function saveEmailProviderConfigToServer(
       }
     >('/api/email/config', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         providerPreference: payload.providerPreference,
         resendApiKey: payload.resendApiKey,
@@ -529,7 +536,30 @@ export async function sendOrderStatusEmail(params: {
     return skipped;
   }
 
+  if (!auth.currentUser && !forceSend) {
+    const skipped: OrderEmailLogItem = {
+      id: `email-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      orderId: order.id,
+      to,
+      status: newStatus,
+      previousStatus,
+      subject: `Pedido #${order.id}: ${newStatus}`,
+      provider: 'none',
+      mode: 'skipped',
+      messageId: '',
+      sentAt: nowIso,
+      ok: false,
+      skippedReason:
+        'Iniciá sesión en tu cuenta para enviar la confirmación por correo electrónico.',
+    };
+    appendEmailLog(skipped);
+    return skipped;
+  }
+
   try {
+    const headers = await getFirebaseAuthHeaders({
+      'Content-Type': 'application/json',
+    });
     const response = await workerFetchJson<{
       ok?: boolean;
       provider?: EmailProviderType;
@@ -541,7 +571,7 @@ export async function sendOrderStatusEmail(params: {
       error?: string;
     }>('/api/email/order-status', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         to,
         order: serializeOrderForEmail(order),
@@ -625,6 +655,9 @@ export async function sendTestOrderEmail(
     );
 
   try {
+    const headers = await getFirebaseAuthHeaders({
+      'Content-Type': 'application/json',
+    });
     const response = await workerFetchJson<{
       ok?: boolean;
       provider?: EmailProviderType;
@@ -636,7 +669,7 @@ export async function sendTestOrderEmail(
       error?: string;
     }>('/api/email/test', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         to: cleanTo,
         order: serializeOrderForEmail(sampleOrder),
@@ -742,6 +775,9 @@ export async function sendQuestionAnsweredEmail(params: {
   }
 
   try {
+    const headers = await getFirebaseAuthHeaders({
+      'Content-Type': 'application/json',
+    });
     const response = await workerFetchJson<{
       ok?: boolean;
       provider?: EmailProviderType;
@@ -752,7 +788,7 @@ export async function sendQuestionAnsweredEmail(params: {
       error?: string;
     }>('/api/email/question-answered', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         to,
         customerName: params.customerName,

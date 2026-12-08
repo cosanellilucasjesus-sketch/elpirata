@@ -37,6 +37,7 @@ import type { PromoBannerGridConfig } from '../PromoBannerGrid';
 import type { HeroBannerSettings } from '../../config/heroBannerConfig';
 import { mergeShippingZones } from '../../utils/shippingCalculator';
 import { workerFetchJson } from '../../utils/backgroundWorker';
+import { getFirebaseAuthHeaders } from '../../firebase';
 
 interface AdminCustomersViewProps {
   customers: AdminCustomer[];
@@ -279,6 +280,7 @@ interface AdminSettingsViewProps {
     config: ProductCardBackgroundConfig | undefined,
     options: { scope: 'full' | 'border-only' }
   ) => Promise<{ updatedCount: number; totalScanned: number }>;
+  isCloudAdmin?: boolean;
   showToast?: (msg: string) => void;
 }
 
@@ -292,6 +294,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   heroBannerSettings,
   catalogCount,
   onApplyCardPaletteRetroactively,
+  isCloudAdmin = false,
   showToast,
 }) => {
   const [form, setForm] = useState<StoreSettings>(() => ({
@@ -419,6 +422,9 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     setIsSavingMp(true);
     setMpFeedback(null);
     try {
+      const headers = await getFirebaseAuthHeaders({
+        'Content-Type': 'application/json',
+      });
       const res = await workerFetchJson<{
         ok?: boolean;
         configured?: boolean;
@@ -427,7 +433,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
         error?: string;
       }>('/api/payments/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ accessToken: cleanToken }),
         signal: controller.signal,
       });
@@ -484,11 +490,14 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     setIsSavingMp(true);
     setMpFeedback(null);
     try {
+      const headers = await getFirebaseAuthHeaders({
+        'Content-Type': 'application/json',
+      });
       const res = await workerFetchJson<MercadoPagoStatusResponse>(
         '/api/payments/config',
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ clear: true }),
           signal: controller.signal,
         }
@@ -968,23 +977,25 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
             </div>
           </div>
 
-          <ProductCardCustomizerEditor
-            value={form.productCardBackground}
-            previewProduct={previewProduct || INITIAL_PRODUCTS[0]}
-            uploadedImages={uploadedImages}
-            flashBannerPalette={flashBannerPalette}
-            onChange={(next: ProductCardBackgroundConfig | undefined) => {
-              setRetroFeedback(null);
-              setForm((f) => ({ ...f, productCardBackground: next }));
-              if (next?.cardBorderColor && !next?.cardBgColor) {
-                setRetroScope('border-only');
-              } else if (next?.cardBgColor) {
-                setRetroScope('full');
-              }
-            }}
-          />
+          {isCloudAdmin ? (
+            <>
+              <ProductCardCustomizerEditor
+                value={form.productCardBackground}
+                previewProduct={previewProduct || INITIAL_PRODUCTS[0]}
+                uploadedImages={uploadedImages}
+                flashBannerPalette={flashBannerPalette}
+                onChange={(next: ProductCardBackgroundConfig | undefined) => {
+                  setRetroFeedback(null);
+                  setForm((f) => ({ ...f, productCardBackground: next }));
+                  if (next?.cardBorderColor && !next?.cardBgColor) {
+                    setRetroScope('border-only');
+                  } else if (next?.cardBgColor) {
+                    setRetroScope('full');
+                  }
+                }}
+              />
 
-          {onApplyCardPaletteRetroactively && (
+              {onApplyCardPaletteRetroactively && (
             <div className="p-4 rounded-xl bg-gradient-to-r from-amber-50/90 via-white to-sky-50/70 dark:from-slate-800/80 dark:via-slate-900 dark:to-slate-800/70 border border-amber-300/70 dark:border-amber-500/30 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5 min-w-0">
@@ -1081,6 +1092,15 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   <span>{retroFeedback}</span>
                 </p>
               )}
+            </div>
+          )}
+            </>
+          ) : (
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-slate-500 shrink-0" />
+              <span>
+                Configuración de estilos bloqueada: solo administradores verificados pueden modificar el diseño visual predeterminado de las tarjetas del catálogo.
+              </span>
             </div>
           )}
         </section>

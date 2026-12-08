@@ -24,7 +24,7 @@ const PAYMENT_VERIFIED_TTL_MS = 5 * 60 * 1000;
 
 async function startServer() {
   const app = express();
-  app.disable('x-powered-by');
+  app.disable('x-powered-by');app.use(express.json());
   const port = Number(process.env.PORT) || 3000;
 
   app.use('/api', (req, res, next) => {

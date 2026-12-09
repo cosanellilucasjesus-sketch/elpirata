@@ -20,6 +20,7 @@ import {
   handleOptimizePromptRequest,
   handleProductSeoRequest,
   handleRecommendationsRequest,
+  handleVisualSearchRequest,
 } from './server/geminiService.ts';
 import {
   handleCreatePreferenceRequest,
@@ -50,7 +51,7 @@ async function requireAdminMiddleware(
 
 async function startServer() {
   const app = express();
-  app.disable('x-powered-by');app.use(express.json());
+  app.disable('x-powered-by');
   const port = Number(process.env.PORT) || 3000;
 
   app.use('/api', (req, res, next) => {
@@ -124,6 +125,25 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   // AI & Catalog Search Endpoints
   // ---------------------------------------------------------------------------
+  app.post('/api/visual-search', async (req, res) => {
+    try {
+      const result = await handleVisualSearchRequest(req.body);
+      if (result.statusCode === 200) {
+        res.setHeader('Cache-Control', 'no-store');
+      }
+      res.status(result.statusCode).json(result.body);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'No pudimos procesar la imagen en este momento.';
+      res.status(500).json({
+        ok: false,
+        error: message,
+      });
+    }
+  });
+
   app.post('/api/gemini/optimize-prompt', requireAdminMiddleware, async (req, res) => {
     const result = await handleOptimizePromptRequest(req.body);
     res.status(result.statusCode).json(result.body);
@@ -263,6 +283,7 @@ async function startServer() {
       '/email/send',
       '/email/test',
       '/email/question-answered',
+      '/visual-search',
       '/gemini/optimize-prompt',
       '/gemini/product-seo',
       '/gemini/recommendations',

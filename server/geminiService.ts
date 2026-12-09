@@ -52,13 +52,21 @@ export async function handleVisualSearchRequest(
         : {};
 
     const rawBase64 = String(body.imageBase64 || '').trim();
-    const cleanedBase64 = rawBase64.replace(/^data:[^;]+;base64,/, '');
-    const mimeType = String(body.mimeType || 'image/jpeg').trim();
+    const dataUrlMatch = rawBase64.match(/^data:([^;,]+)(?:;[^,]*)?;base64,(.*)$/is);
+    const extractedMimeType = dataUrlMatch?.[1]?.trim().toLowerCase();
+    const cleanedBase64 = (dataUrlMatch ? dataUrlMatch[2] : rawBase64)
+      .replace(/^data:[^;]+;base64,/i, '')
+      .replace(/\s+/g, '');
+    const rawMimeType = String(body.mimeType || extractedMimeType || 'image/jpeg')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+    const mimeType = rawMimeType === 'image/jpg' ? 'image/jpeg' : rawMimeType;
 
     if (
       !cleanedBase64 ||
       cleanedBase64.length > MAX_VISUAL_SEARCH_BASE64_CHARS ||
-      !/^image\/(jpeg|jpg|png|webp|gif|heic|heif)$/i.test(mimeType)
+      !/^image\/(jpeg|png|webp|gif|heic|heif)$/i.test(mimeType)
     ) {
       return {
         statusCode: 400,
@@ -100,59 +108,83 @@ export async function handleVisualSearchRequest(
       '- confidence: "alta", "media" o "baja".',
     ].join('\n');
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
-              data: cleanedBase64,
+    const runVisualSearch = async () =>
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType,
+                data: cleanedBase64,
+              },
             },
-          },
-          { text: prompt },
-        ],
-      },
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            detectedObject: {
-              type: Type.STRING,
-              description: 'Nombre corto del producto detectado en español.',
-            },
-            searchQuery: {
-              type: Type.STRING,
-              description: 'Consulta breve de búsqueda en español (1 a 3 palabras).',
-            },
-            suggestedCategory: {
-              type: Type.STRING,
-              description: 'ID de categoría sugerida o "all".',
-            },
-            matchedProductIds: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-              description: 'IDs ordenados de productos coincidentes del catálogo.',
-            },
-            confidence: {
-              type: Type.STRING,
-              description: 'Nivel de confianza: alta, media o baja.',
-            },
-          },
-          required: [
-            'detectedObject',
-            'searchQuery',
-            'suggestedCategory',
-            'matchedProductIds',
-            'confidence',
+            { text: prompt },
           ],
         },
-      },
-    });
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              detectedObject: {
+                type: Type.STRING,
+                description: 'Nombre corto del producto detectado en español.',
+              },
+              searchQuery: {
+                type: Type.STRING,
+                description: 'Consulta breve de búsqueda en español (1 a 3 palabras).',
+              },
+              suggestedCategory: {
+                type: Type.STRING,
+                description: 'ID de categoría sugerida o "all".',
+              },
+              matchedProductIds: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'IDs ordenados de productos coincidentes del catálogo.',
+              },
+              confidence: {
+                type: Type.STRING,
+                description: 'Nivel de confianza: alta, media o baja.',
+              },
+            },
+            required: [
+              'detectedObject',
+              'searchQuery',
+              'suggestedCategory',
+              'matchedProductIds',
+              'confidence',
+            ],
+          },
+        },
+      });
 
-    const rawText = (response.text ?? '{}').trim();
-    const parsed = JSON.parse(rawText) as {
+    let response;
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        response = await runVisualSearch();
+        lastError = null;
+        break;
+      } catch (err) {
+        lastError = err;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 600));
+        }
+      }
+    }
+
+    if (!response) {
+      throw lastError || new Error('No se obtuvo respuesta del modelo Gemini.');
+    }
+
+    const rawText = (response.text ?? '{}')
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/```\s*$/i, '')
+      .trim();
+    const parsed = JSON.parse(rawText || '{}') as {
       detectedObject?: string;
       searchQuery?: string;
       suggestedCategory?: string;

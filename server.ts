@@ -20,7 +20,6 @@ import {
   handleOptimizePromptRequest,
   handleProductSeoRequest,
   handleRecommendationsRequest,
-  handleVisualSearchRequest,
 } from './server/geminiService.ts';
 import {
   handleCreatePreferenceRequest,
@@ -125,11 +124,6 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   // AI & Catalog Search Endpoints
   // ---------------------------------------------------------------------------
-  app.post('/api/visual-search', async (req, res) => {
-    const result = await handleVisualSearchRequest(req.body);
-    res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com");res.status(result.statusCode).json(result.body);
-  });
-
   app.post('/api/gemini/optimize-prompt', requireAdminMiddleware, async (req, res) => {
     const result = await handleOptimizePromptRequest(req.body);
     res.status(result.statusCode).json(result.body);
@@ -269,7 +263,6 @@ async function startServer() {
       '/email/send',
       '/email/test',
       '/email/question-answered',
-      '/visual-search',
       '/gemini/optimize-prompt',
       '/gemini/product-seo',
       '/gemini/recommendations',

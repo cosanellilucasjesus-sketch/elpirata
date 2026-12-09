@@ -14,4 +14,4 @@ export default async function handler(
     auth: 'admin',
     run: (body) => handleEmailVerifyRequest(body),
   });
-}
+} 

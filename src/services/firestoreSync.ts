@@ -1737,6 +1737,15 @@ export async function updateOrderLogisticsInFirestore(
   }
 }
 
+export async function deleteOrderFromFirestore(orderId: string): Promise<void> {
+  const safeOrderId = sanitizeId(orderId);
+  try {
+    await deleteDoc(doc(db, 'orders', safeOrderId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `orders/${safeOrderId}`);
+  }
+}
+
 export async function seedInitialStorefrontToFirestore(params: {
   products: Product[];
   categories: CategoryItem[];

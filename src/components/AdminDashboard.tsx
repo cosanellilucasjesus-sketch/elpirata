@@ -194,6 +194,7 @@ interface AdminDashboardProps {
       dispatchNotes?: string;
     }
   ) => Promise<void> | void;
+  onDeleteOrder?: (orderId: string) => Promise<void> | void;
   onNotifyOrderStatus?: (
     order: Order,
     status: Order['status'],
@@ -309,6 +310,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onSaveStoreSettings,
   onUpdateOrderStatus,
   onUpdateOrderLogistics,
+  onDeleteOrder,
   onNotifyOrderStatus,
   pushPermission = 'default',
   onRequestPushPermission,
@@ -600,6 +602,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setSelectedOrderDetail((prev) => (prev ? { ...prev, ...updates } : null));
     }
     showToast(`Logística y pago del pedido #${orderId} actualizados`);
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    const isStorefrontOrder = storefrontOrders.some((o) => o.id === orderId);
+    const isMockOrder = mockOrders.some((o) => o.id === orderId);
+
+    if (isStorefrontOrder && onDeleteOrder) {
+      await onDeleteOrder(orderId);
+    }
+    if (isMockOrder) {
+      setMockOrders((prev) => prev.filter((o) => o.id !== orderId));
+    }
+    if (selectedOrderDetail?.id === orderId) {
+      setSelectedOrderDetail(null);
+    }
+    showToast(`Pedido #${orderId} eliminado`);
   };
 
   // Merged Customers Directory (from mock + live orders)
@@ -4763,6 +4781,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onSelectOrder={setSelectedOrderDetail}
                 onChangeOrderStatus={handleOrderStatusChange}
                 onUpdateOrderLogistics={handleOrderLogisticsUpdate}
+                onDeleteOrder={handleDeleteOrder}
                 pushPermission={pushPermission}
                 onRequestPushPermission={onRequestPushPermission}
                 emailServiceStatus={emailServiceStatus}

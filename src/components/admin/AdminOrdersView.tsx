@@ -28,6 +28,7 @@ import {
   ExternalLink,
   ChevronLeft,
   ChevronRight,
+  Trash2,
 } from 'lucide-react';
 import { Order, OrderPaymentStatus } from '../../types';
 import { PirataBusinessInfo, mergePirataBusinessInfo } from '../../data/adminMockData';
@@ -111,6 +112,7 @@ interface AdminOrdersViewProps {
     orderId: string,
     updates: OrderLogisticsUpdates
   ) => Promise<void> | void;
+  onDeleteOrder?: (orderId: string) => Promise<void> | void;
   onSendPushAlert?: (order: Order) => Promise<OrderEmailLogItem | void> | void;
   pushPermission?: PushPermissionState;
   onRequestPushPermission?: () => void;
@@ -141,6 +143,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   onSelectOrder,
   onChangeOrderStatus,
   onUpdateOrderLogistics,
+  onDeleteOrder,
   onSendPushAlert,
   pushPermission = 'default',
   onRequestPushPermission,
@@ -176,6 +179,8 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
   const [qrPreviewUrl, setQrPreviewUrl] = useState<string>('');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState<'label' | 'remito' | null>(null);
   const [copiedField, setCopiedField] = useState<'phone' | 'shipping' | null>(null);
+  const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
+  const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
   const mpVerifyAbortRef = useRef<AbortController | null>(null);
   const copyEmailTimerRef = useRef<number | null>(null);
   const copyFieldTimerRef = useRef<number | null>(null);
@@ -239,6 +244,26 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
     } finally {
       if (isMountedRef.current) {
         setIsSavingLogistics(false);
+      }
+    }
+  };
+
+  const handleConfirmDeleteOrder = async (orderId: string) => {
+    if (!onDeleteOrder || deletingOrderId) return;
+    setDeletingOrderId(orderId);
+    try {
+      await onDeleteOrder(orderId);
+      if (isMountedRef.current) {
+        setConfirmDeleteOrderId((prev) => (prev === orderId ? null : prev));
+        if (selectedOrder?.id === orderId) {
+          onSelectOrder(null);
+        }
+      }
+    } catch {
+      // Error feedback is handled by the caller
+    } finally {
+      if (isMountedRef.current) {
+        setDeletingOrderId((prev) => (prev === orderId ? null : prev));
       }
     }
   };
@@ -730,6 +755,46 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                         <Eye className="w-3.5 h-3.5" />
                         <span>Ver Detalle</span>
                       </button>
+
+                      {onDeleteOrder &&
+                        (confirmDeleteOrderId === order.id ? (
+                          <div className="w-full flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60">
+                            <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-200">
+                              ¿Eliminar este pedido?
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={deletingOrderId === order.id}
+                                onClick={() => setConfirmDeleteOrderId(null)}
+                                className="min-h-[30px] px-2.5 py-1 rounded-md bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingOrderId === order.id}
+                                onClick={() => void handleConfirmDeleteOrder(order.id)}
+                                className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                              >
+                                {deletingOrderId === order.id && (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                )}
+                                <span>Confirmar</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteOrderId(order.id)}
+                            aria-label={`Eliminar pedido ${order.id}`}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-600 hover:text-white text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Eliminar pedido</span>
+                          </button>
+                        ))}
                     </div>
                   </div>
                 );
@@ -853,14 +918,52 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                         </select>
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => onSelectOrder(order)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-[#0EA5E9] hover:text-white text-slate-800 dark:text-slate-200 font-semibold rounded-lg transition-colors cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Ver Detalle</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onSelectOrder(order)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-[#0EA5E9] hover:text-white text-slate-800 dark:text-slate-200 font-semibold rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Ver Detalle</span>
+                          </button>
+
+                          {onDeleteOrder &&
+                            (confirmDeleteOrderId === order.id ? (
+                              <div className="inline-flex items-center gap-1 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 px-2 py-1 rounded-lg">
+                                <button
+                                  type="button"
+                                  disabled={deletingOrderId === order.id}
+                                  onClick={() => setConfirmDeleteOrderId(null)}
+                                  className="px-2 py-1 rounded-md bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                                >
+                                  Cancelar
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingOrderId === order.id}
+                                  onClick={() => void handleConfirmDeleteOrder(order.id)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                                >
+                                  {deletingOrderId === order.id && (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  )}
+                                  <span>Confirmar</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteOrderId(order.id)}
+                                title={`Eliminar pedido #${order.id}`}
+                                aria-label={`Eliminar pedido #${order.id}`}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-600 hover:text-white text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 font-semibold rounded-lg transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Eliminar pedido</span>
+                              </button>
+                            ))}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1035,6 +1138,50 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                     {selectedOrder.customerEmail || 'Sin email'}
                   </span>
                 </div>
+
+                {onDeleteOrder && (
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                    {confirmDeleteOrderId === selectedOrder.id ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60">
+                        <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-200">
+                          ¿Eliminar definitivamente este pedido?
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={deletingOrderId === selectedOrder.id}
+                            onClick={() => setConfirmDeleteOrderId(null)}
+                            className="min-h-[30px] px-2.5 py-1 rounded-md bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingOrderId === selectedOrder.id}
+                            onClick={() =>
+                              void handleConfirmDeleteOrder(selectedOrder.id)
+                            }
+                            className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                          >
+                            {deletingOrderId === selectedOrder.id && (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            )}
+                            <span>Confirmar eliminación</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteOrderId(selectedOrder.id)}
+                        className="w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25 hover:bg-rose-600 hover:text-white text-rose-600 dark:text-rose-400 font-semibold transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Eliminar pedido</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Customer Delivery & Contact Details (Top priority for dispatching) */}

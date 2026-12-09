@@ -280,6 +280,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
               onOpenOrders();
             }}
             aria-current={isOrdersActive ? 'page' : undefined}
+            aria-label={`Mis Compras (${ordersBadge})`}
             className={`glass-nav-tap relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 my-1 rounded-2xl cursor-pointer ${
               isOrdersActive
                 ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-sky-500/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'

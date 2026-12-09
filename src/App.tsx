@@ -201,6 +201,7 @@ import {
   seedInitialStorefrontToFirestore,
   subscribePublicStorefront,
   subscribeUserCloudState,
+  deleteOrderFromFirestore,
   updateOrderLogisticsInFirestore,
   updateOrderStatusInFirestore,
   upsertUserPreferencesToFirestore,
@@ -373,6 +374,17 @@ export default function App() {
       return [];
     }
   });
+  const [dismissedCustomerOrderIds, setDismissedCustomerOrderIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('pirata_dismissed_customer_orders');
+      const parsed = saved ? JSON.parse(saved) : null;
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+        : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => {
     try {
@@ -515,6 +527,11 @@ export default function App() {
   cartRef.current = cart;
   const ordersRef = useRef(orders);
   ordersRef.current = orders;
+  const customerVisibleOrders = useMemo(() => {
+    if (dismissedCustomerOrderIds.length === 0) return orders;
+    const dismissedSet = new Set(dismissedCustomerOrderIds);
+    return orders.filter((o) => !dismissedSet.has(o.id));
+  }, [orders, dismissedCustomerOrderIds]);
   const [emailServiceStatus, setEmailServiceStatus] = useState<EmailServiceStatus>({
     configured: false,
     provider: 'preview',
@@ -1646,6 +1663,40 @@ export default function App() {
     },
     [isCloudAdmin]
   );
+
+  const handleDeleteAdminOrder = useCallback(
+    async (orderId: string) => {
+      if (isCloudAdmin) {
+        try {
+          await deleteOrderFromFirestore(orderId);
+        } catch (err) {
+          setCloudError(err instanceof Error ? err : new Error(String(err)));
+          showToast('No se pudo eliminar el pedido en la nube. Intentá nuevamente.');
+          throw err;
+        }
+      }
+      extraCloudOrdersRef.current = extraCloudOrdersRef.current.filter(
+        (o) => o.id !== orderId
+      );
+      setOrders((prev) => prev.filter((o) => o.id !== orderId));
+      setHighlightedOrderId((prev) => (prev === orderId ? null : prev));
+    },
+    [isCloudAdmin]
+  );
+
+  const handleRemoveCustomerOrderFromView = useCallback((orderId: string) => {
+    setDismissedCustomerOrderIds((prev) => {
+      if (prev.includes(orderId)) return prev;
+      const next = [...prev, orderId];
+      try {
+        localStorage.setItem('pirata_dismissed_customer_orders', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
+    setHighlightedOrderId((prev) => (prev === orderId ? null : prev));
+    showToast(`Pedido #${orderId} ocultado de Mis Compras`);
+  }, []);
 
   const scrollToCatalog = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -3086,6 +3137,7 @@ export default function App() {
           }}
           onUpdateOrderStatus={handleUpdateOrderStatus}
           onUpdateOrderLogistics={handleUpdateOrderLogistics}
+          onDeleteOrder={handleDeleteAdminOrder}
           onNotifyOrderStatus={async (order, status, prevStatus) => {
             void push.notifyOrderStatus(order, status, prevStatus, true);
             return dispatchOrderEmailAndSync({
@@ -3326,7 +3378,7 @@ export default function App() {
         onOpenAdmin={handleOpenAdmin}
         isAdmin={authReady && isCloudAdmin}
         userRole={userRole}
-        ordersCount={orders.length}
+        ordersCount={customerVisibleOrders.length}
         unreadAlertsCount={push.unreadCount}
         onOpenOrders={handleOpenOrdersFromNav}
         onOpenPriceAlerts={handleOpenPriceAlerts}
@@ -4233,7 +4285,7 @@ export default function App() {
         onClose={handleCloseAuthModal}
         currentUser={currentUser}
         defaultPostalCode={postalCode}
-        orders={orders}
+        orders={customerVisibleOrders}
         onOpenAdmin={
           authReady && isCloudAdmin && userRole === 'admin'
             ? handleOpenAdmin
@@ -4247,12 +4299,13 @@ export default function App() {
       <OrdersAndAlertsModal
         isOpen={isOrdersModalOpen}
         onClose={handleCloseOrdersModal}
-        orders={orders}
+        orders={customerVisibleOrders}
         highlightedOrderId={highlightedOrderId}
         hasMoreOrders={hasMoreCloudOrders}
         isLoadingMoreOrders={isLoadingMoreOrders}
         onLoadMoreOrders={() => void handleLoadMoreCloudOrders()}
         onCancelOrder={handleCancelCustomerOrder}
+        onRemoveOrder={handleRemoveCustomerOrderFromView}
         onPaymentVerified={handleVerifiedOrderPayment}
       />
 
@@ -4325,7 +4378,7 @@ export default function App() {
         isCartOpen={isCartOpen}
         isOrdersOpen={isOrdersModalOpen}
         cartCount={cartCount}
-        ordersCount={orders.length}
+        ordersCount={customerVisibleOrders.length}
         unreadAlertsCount={push.unreadCount}
         onGoHome={handleGoHomeFromNav}
         onOpenVisualCategories={handleOpenVisualCategories}

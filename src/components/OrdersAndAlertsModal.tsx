@@ -22,6 +22,7 @@ interface OrdersAndAlertsModalProps {
   isLoadingMoreOrders?: boolean;
   onLoadMoreOrders?: () => void;
   onCancelOrder?: (orderId: string) => Promise<void> | void;
+  onRemoveOrder?: (orderId: string) => Promise<void> | void;
   onPaymentVerified?: (orderId: string, status: OrderPaymentStatus) => void;
 }
 
@@ -61,6 +62,7 @@ export const OrdersAndAlertsModal: React.FC<OrdersAndAlertsModalProps> = ({
   isLoadingMoreOrders = false,
   onLoadMoreOrders,
   onCancelOrder,
+  onRemoveOrder,
   onPaymentVerified,
 }) => {
   const getPaymentBadgeStyle = (paymentStatus?: OrderPaymentStatus) => {
@@ -84,6 +86,7 @@ export const OrdersAndAlertsModal: React.FC<OrdersAndAlertsModalProps> = ({
   >({});
   const [confirmCancelOrderId, setConfirmCancelOrderId] = useState<string | null>(null);
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
+  const [removingOrderId, setRemovingOrderId] = useState<string | null>(null);
   const [ordersPage, setOrdersPage] = useState(1);
   const ORDERS_PAGE_SIZE = 8;
   const verifyAbortRef = useRef<AbortController | null>(null);
@@ -102,6 +105,7 @@ export const OrdersAndAlertsModal: React.FC<OrdersAndAlertsModalProps> = ({
       verifyAbortRef.current?.abort();
       setVerifyingOrderId(null);
       setConfirmCancelOrderId(null);
+      setRemovingOrderId(null);
       return;
     }
     if (highlightedOrderId) {
@@ -110,15 +114,42 @@ export const OrdersAndAlertsModal: React.FC<OrdersAndAlertsModalProps> = ({
     } else {
       setOrdersPage(1);
     }
-  }, [isOpen, highlightedOrderId, orders]);
+  }, [isOpen, highlightedOrderId]);
 
   const totalOrdersPages = Math.max(1, Math.ceil(orders.length / ORDERS_PAGE_SIZE));
+
+  useEffect(() => {
+    setOrdersPage((prev) => (prev > totalOrdersPages ? totalOrdersPages : prev));
+  }, [totalOrdersPages]);
+
   const safeOrdersPage = Math.min(ordersPage, totalOrdersPages);
   const ordersStartIdx = (safeOrdersPage - 1) * ORDERS_PAGE_SIZE;
   const paginatedOrders = useMemo(
     () => orders.slice(ordersStartIdx, ordersStartIdx + ORDERS_PAGE_SIZE),
     [orders, ordersStartIdx]
   );
+
+  const handleRemoveOrderCard = async (orderId: string) => {
+    if (!onRemoveOrder || removingOrderId === orderId) return;
+    setRemovingOrderId(orderId);
+    try {
+      await onRemoveOrder(orderId);
+      if (isMountedRef.current) {
+        setConfirmCancelOrderId((prev) => (prev === orderId ? null : prev));
+        setVerifyingOrderId((prev) => (prev === orderId ? null : prev));
+        setVerifiedPaymentMap((prev) => {
+          if (!(orderId in prev)) return prev;
+          const next = { ...prev };
+          delete next[orderId];
+          return next;
+        });
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setRemovingOrderId((prev) => (prev === orderId ? null : prev));
+      }
+    }
+  };
 
   const handleCheckOrderPayment = async (orderId: string) => {
     verifyAbortRef.current?.abort();
@@ -268,9 +299,27 @@ export const OrdersAndAlertsModal: React.FC<OrdersAndAlertsModalProps> = ({
                           )}
                         </div>
 
-                        <span className="font-extrabold text-[#0284C7] dark:text-sky-400 tabular-nums shrink-0 text-sm">
-                          ${new Intl.NumberFormat('es-AR').format(order.total)}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-extrabold text-[#0284C7] dark:text-sky-400 tabular-nums text-sm">
+                            ${new Intl.NumberFormat('es-AR').format(order.total)}
+                          </span>
+                          {onRemoveOrder && (
+                            <button
+                              type="button"
+                              disabled={removingOrderId === order.id}
+                              onClick={() => void handleRemoveOrderCard(order.id)}
+                              aria-label={`Ocultar pedido #${order.id} de mi vista`}
+                              title="Ocultar de Mis Compras"
+                              className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 border border-transparent hover:border-rose-200 dark:hover:border-rose-900/60 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {removingOrderId === order.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <X className="w-4 h-4" />
+                              )}
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {livePayment?.detail && (

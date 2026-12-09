@@ -7,6 +7,63 @@ export interface GeminiHandlerResult {
 }
 
 const MAX_VISUAL_SEARCH_BASE64_CHARS = 5_500_000;
+const MAX_VISUAL_SEARCH_IMAGE_BYTES = 4 * 1024 * 1024;
+const ALLOWED_VISUAL_SEARCH_MIME_REGEX = /^image\/(jpeg|png|webp|gif|heic|heif)$/i;
+
+function formatGeminiVisualSearchError(err: unknown): {
+  statusCode: number;
+  message: string;
+} {
+  const rawMessage = err instanceof Error ? err.message : String(err || '');
+  let extractedMessage = rawMessage;
+  let apiCode: number | undefined;
+
+  try {
+    const parsed = JSON.parse(rawMessage) as {
+      error?: { code?: number; message?: string; status?: string };
+    };
+    if (parsed?.error) {
+      apiCode = typeof parsed.error.code === 'number' ? parsed.error.code : undefined;
+      if (parsed.error.message) {
+        extractedMessage = parsed.error.message;
+      }
+    }
+  } catch {
+    // rawMessage is not JSON
+  }
+
+  const lower = extractedMessage.toLowerCase();
+  if (
+    apiCode === 400 ||
+    lower.includes('unable to process input image') ||
+    lower.includes('invalid_argument')
+  ) {
+    return {
+      statusCode: 400,
+      message:
+        'No pudimos leer la imagen enviada. Probá con otra foto en formato JPG, PNG o WebP.',
+    };
+  }
+  if (apiCode === 403 || lower.includes('permission_denied') || lower.includes('api_key')) {
+    return {
+      statusCode: 503,
+      message:
+        'La clave de Gemini no tiene permisos válidos en el servidor. Revisá GEMINI_API_KEY en Settings > Secrets.',
+    };
+  }
+  if (apiCode === 429 || lower.includes('resource_exhausted') || lower.includes('quota')) {
+    return {
+      statusCode: 429,
+      message:
+        'El servicio de búsqueda visual recibió demasiadas solicitudes. Intentá nuevamente en unos segundos.',
+    };
+  }
+
+  return {
+    statusCode: 502,
+    message: 'No pudimos analizar la imagen en este momento. Intentá nuevamente.',
+  };
+}
 
 function createGenAiClient(): GoogleGenAI | null {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
@@ -25,6 +82,86 @@ export async function handleVisualSearchRequest(
   rawBody: unknown
 ): Promise<GeminiHandlerResult> {
   try {
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      return {
+        statusCode: 400,
+        body: {
+          ok: false,
+          error: 'El cuerpo de la solicitud debe ser un objeto JSON válido.',
+        },
+      };
+    }
+
+    const body = rawBody as {
+      imageBase64?: unknown;
+      mimeType?: unknown;
+      catalog?: unknown;
+    };
+
+    if (typeof body.imageBase64 !== 'string') {
+      return {
+        statusCode: 400,
+        body: {
+          ok: false,
+          error: 'Enviá una imagen válida codificada en base64 para analizar.',
+        },
+      };
+    }
+
+    const rawBase64 = body.imageBase64.trim();
+    const dataUrlMatch = rawBase64.match(/^data:([^;,]+)(?:;[^,]*)?;base64,(.*)$/is);
+    const extractedMimeType = dataUrlMatch?.[1]?.trim().toLowerCase();
+    const normalizedBase64 = (dataUrlMatch ? dataUrlMatch[2] : rawBase64)
+      .replace(/^data:[^;]+;base64,/i, '')
+      .replace(/\s+/g, '')
+      .replace(/-/g, '+')
+      .replace(/_/g, '/');
+
+    const padLen = normalizedBase64.length % 4;
+    const cleanedBase64 =
+      padLen === 0 ? normalizedBase64 : normalizedBase64 + '='.repeat(4 - padLen);
+
+    const rawMimeType = String(
+      typeof body.mimeType === 'string' && body.mimeType.trim()
+        ? body.mimeType
+        : extractedMimeType || 'image/jpeg'
+    )
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+    const mimeType = rawMimeType === 'image/jpg' ? 'image/jpeg' : rawMimeType;
+
+    if (
+      !cleanedBase64 ||
+      cleanedBase64.length > MAX_VISUAL_SEARCH_BASE64_CHARS ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanedBase64) ||
+      !ALLOWED_VISUAL_SEARCH_MIME_REGEX.test(mimeType)
+    ) {
+      return {
+        statusCode: 400,
+        body: {
+          ok: false,
+          error:
+            'Enviá una imagen válida (JPG, PNG o WebP, máximo 4 MB) para analizar.',
+        },
+      };
+    }
+
+    const decodedBuffer = Buffer.from(cleanedBase64, 'base64');
+    if (
+      decodedBuffer.byteLength < 12 ||
+      decodedBuffer.byteLength > MAX_VISUAL_SEARCH_IMAGE_BYTES
+    ) {
+      return {
+        statusCode: 400,
+        body: {
+          ok: false,
+          error:
+            'La imagen está vacía, dañada o supera el límite permitido de 4 MB.',
+        },
+      };
+    }
+
     const ai = createGenAiClient();
     if (!ai) {
       return {
@@ -37,59 +174,40 @@ export async function handleVisualSearchRequest(
       };
     }
 
-    const body =
-      rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)
-        ? (rawBody as {
-            imageBase64?: string;
-            mimeType?: string;
-            catalog?: Array<{
-              id: string;
-              title: string;
-              category: string;
-              categoryLabel?: string;
-            }>;
-          })
-        : {};
+    const rawCatalog = Array.isArray(body.catalog) ? body.catalog : [];
+    const catalogList: Array<{
+      id: string;
+      title: string;
+      category: string;
+      categoryLabel: string;
+    }> = [];
+    const catalogIdSet = new Set<string>();
 
-    const rawBase64 = String(body.imageBase64 || '').trim();
-    const dataUrlMatch = rawBase64.match(/^data:([^;,]+)(?:;[^,]*)?;base64,(.*)$/is);
-    const extractedMimeType = dataUrlMatch?.[1]?.trim().toLowerCase();
-    const cleanedBase64 = (dataUrlMatch ? dataUrlMatch[2] : rawBase64)
-      .replace(/^data:[^;]+;base64,/i, '')
-      .replace(/\s+/g, '');
-    const rawMimeType = String(body.mimeType || extractedMimeType || 'image/jpeg')
-      .split(';')[0]
-      .trim()
-      .toLowerCase();
-    const mimeType = rawMimeType === 'image/jpg' ? 'image/jpeg' : rawMimeType;
-
-    if (
-      !cleanedBase64 ||
-      cleanedBase64.length > MAX_VISUAL_SEARCH_BASE64_CHARS ||
-      !/^image\/(jpeg|png|webp|gif|heic|heif)$/i.test(mimeType)
-    ) {
-      return {
-        statusCode: 400,
-        body: {
-          ok: false,
-          error:
-            'Enviá una imagen válida (JPG, PNG o WebP, máximo 4 MB) para analizar.',
-        },
-      };
+    for (const rawItem of rawCatalog) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const item = rawItem as Record<string, unknown>;
+      const id = String(item.id ?? '').trim().slice(0, 64);
+      const title = String(item.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+      if (!id || !title || catalogIdSet.has(id)) continue;
+      catalogIdSet.add(id);
+      catalogList.push({
+        id,
+        title,
+        category: String(item.category ?? '').trim().slice(0, 60),
+        categoryLabel: String(item.categoryLabel ?? item.category ?? '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 80),
+      });
+      if (catalogList.length >= 80) break;
     }
-
-    const catalogList = Array.isArray(body.catalog)
-      ? body.catalog.slice(0, 60)
-      : [];
 
     const catalogText = catalogList
       .map(
         (item) =>
-          `- ID: ${String(item?.id || '').slice(0, 64)} | Categoría: ${String(
-            item?.category || ''
-          ).slice(0, 60)} (${String(
-            item?.categoryLabel || item?.category || ''
-          ).slice(0, 80)}) | Título: ${String(item?.title || '').slice(0, 160)}`
+          `- ID: ${item.id} | Categoría: ${item.category} (${
+            item.categoryLabel || item.category
+          }) | Título: ${item.title}`
       )
       .join('\n');
 
@@ -169,6 +287,10 @@ export async function handleVisualSearchRequest(
         break;
       } catch (err) {
         lastError = err;
+        const formatted = formatGeminiVisualSearchError(err);
+        if (formatted.statusCode === 400 || formatted.statusCode === 503) {
+          break;
+        }
         if (attempt === 0) {
           await new Promise((r) => setTimeout(r, 600));
         }
@@ -184,37 +306,90 @@ export async function handleVisualSearchRequest(
       .replace(/^```(?:json)?\s*/i, '')
       .replace(/```\s*$/i, '')
       .trim();
-    const parsed = JSON.parse(rawText || '{}') as {
-      detectedObject?: string;
-      searchQuery?: string;
-      suggestedCategory?: string;
-      matchedProductIds?: string[];
-      confidence?: string;
-    };
+
+    let parsed: {
+      detectedObject?: unknown;
+      searchQuery?: unknown;
+      suggestedCategory?: unknown;
+      matchedProductIds?: unknown;
+      confidence?: unknown;
+    } = {};
+
+    try {
+      const candidate = JSON.parse(rawText || '{}');
+      if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+        parsed = candidate;
+      }
+    } catch {
+      return {
+        statusCode: 502,
+        body: {
+          ok: false,
+          error:
+            'No pudimos interpretar la respuesta del análisis visual. Intentá nuevamente.',
+        },
+      };
+    }
+
+    const detectedObject =
+      String(parsed.detectedObject || 'Artículo detectado')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 120) || 'Artículo detectado';
+
+    const searchQuery =
+      String(parsed.searchQuery || detectedObject)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 80) || detectedObject;
+
+    const suggestedCategory =
+      String(parsed.suggestedCategory || 'all')
+        .trim()
+        .toLowerCase()
+        .slice(0, 60) || 'all';
+
+    const seenMatchedIds = new Set<string>();
+    const matchedProductIds: string[] = [];
+    if (Array.isArray(parsed.matchedProductIds)) {
+      for (const rawId of parsed.matchedProductIds) {
+        const id = String(rawId ?? '').trim();
+        if (!id || seenMatchedIds.has(id)) continue;
+        if (catalogIdSet.size > 0 && !catalogIdSet.has(id)) continue;
+        seenMatchedIds.add(id);
+        matchedProductIds.push(id);
+        if (matchedProductIds.length >= 6) break;
+      }
+    }
+
+    const rawConfidence = String(parsed.confidence || 'media')
+      .trim()
+      .toLowerCase();
+    const confidence =
+      rawConfidence === 'alta' || rawConfidence === 'high'
+        ? 'alta'
+        : rawConfidence === 'baja' || rawConfidence === 'low'
+        ? 'baja'
+        : 'media';
 
     return {
       statusCode: 200,
       body: {
         ok: true,
-        detectedObject: String(parsed.detectedObject || 'Artículo detectado').trim(),
-        searchQuery: String(parsed.searchQuery || parsed.detectedObject || '').trim(),
-        suggestedCategory: String(parsed.suggestedCategory || 'all').trim(),
-        matchedProductIds: Array.isArray(parsed.matchedProductIds)
-          ? parsed.matchedProductIds.map((id) => String(id))
-          : [],
-        confidence: String(parsed.confidence || 'media'),
+        detectedObject,
+        searchQuery,
+        suggestedCategory,
+        matchedProductIds,
+        confidence,
       },
     };
   } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.message
-        : 'No pudimos analizar la imagen en este momento.';
+    const formatted = formatGeminiVisualSearchError(err);
     return {
-      statusCode: 502,
+      statusCode: formatted.statusCode,
       body: {
         ok: false,
-        error: message,
+        error: formatted.message,
       },
     };
   }

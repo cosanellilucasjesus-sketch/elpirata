@@ -154,9 +154,10 @@ export default defineConfig(() => {
             }
             return undefined;
           },
-        },
+        }, 
       },
-    },
+    }, 
+    chunkSizeWarningLimit: 1600,
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

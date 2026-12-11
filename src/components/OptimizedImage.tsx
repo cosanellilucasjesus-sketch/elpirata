@@ -1,3 +1,4 @@
+ /// <reference types="vite/client" />import Compressor from 'compressorjs'
 import React, { useEffect, useState } from 'react';
 import {
   getCachedDataUrlThumbnail,

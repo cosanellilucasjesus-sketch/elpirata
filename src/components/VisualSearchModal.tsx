@@ -1,21 +1,10 @@
-import Compressor from 'compressorjs'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Camera,
-  ImagePlus,
-  Loader2,
-  Search,
-  Sparkles,
-  Upload,
-  X,
-  AlertCircle,
-  ArrowRight,
-  RotateCcw,
-} from 'lucide-react';
-import { Product } from '../types';
+import { Camera, ImagePlus, Loader2, Search, Sparkles, Upload, X, AlertCircle, ArrowRight, RotateCcw } from 'lucide-react';
+
+import * as types from '../types';
 import { OptimizedImage } from './OptimizedImage';
 import { compressImageFile } from '../services/imageCompression';
 import { workerFetchJson } from '../utils/backgroundWorker';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 interface VisualSearchResult {
   detectedObject: string;
@@ -27,9 +16,9 @@ interface VisualSearchResult {
 
 interface VisualSearchModalProps {
   isOpen: boolean;
-  products: Product[];
+  products: types.Product[];
   onClose: () => void;
-  onSelectProduct: (product: Product) => void;
+  onSelectProduct: (product: types.Product) => void;
   onApplySearch: (searchQuery: string, suggestedCategory?: string) => void;
 }
 
@@ -150,106 +139,98 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
     };
   }, [abortInFlightAnalysis]);
 
-  const handleSearch = useCallback(async (file: File) => {
-    async (file: File) => {
-      if (!file.type.startsWith('image/')) {
-        setErrorMessage('Por favor seleccioná un archivo de imagen válido (JPG, PNG o WebP).');
-        return;
-      }
+  const analyzeFile = useCallback(async (file: File) => {
+    abortInFlightAnalysis();
 
-      abortInFlightAnalysis();
-      const requestId = analyzeRequestIdRef.current;
-      const controller = new AbortController();
-      analyzeAbortRef.current = controller;
+    const requestId = ++analyzeRequestIdRef.current;
+    const controller = new AbortController();
+    analyzeAbortRef.current = controller;
 
-      setErrorMessage(null);
-      setResult(null);
-      const cacheKey = `visual_search_${file.name}_${file.size}`;
-const cachedData = sessionStorage.getItem(cacheKey);
-if (cachedData) { setResult(JSON.parse(cachedData)); return; }
-setIsAnalyzing(true);
-new Compressor(file, { quality: 0.6, success(result) {
-  const activeCatalog = products
-          .filter((p) => p.isActive !== false)
-          .map((p) => ({
-            id: p.id,
-            title: p.title,
-            category: p.category,
-            categoryLabel: p.categoryLabel,
-          }));try{ 
-            try {
-        const { base64, mimeType, previewUrl: compressedPreview } =
-          await compressImageForVisualSearch(file);
-        if (controller.signal.aborted || analyzeRequestIdRef.current !== requestId) {
-          return;
-        }
-        setPreviewUrl(compressedPreview);
+    setIsAnalyzing(true);
+    setErrorMessage(null);
+    setResult(null);
 
+    try {
+      const compressed = await compressImageForVisualSearch(file);
+      if (controller.signal.aborted) return;
 
-        const response = await workerFetchJson<
-          Partial<VisualSearchResult> & {
-            ok?: boolean;
-            error?: string;
-          }
-        >('/api/visual-search', {
+      setPreviewUrl(compressed.previewUrl);
+
+      const activeCatalog = products
+        .filter((p) => p.isActive !== false)
+        .map((p) => ({
+          id: p.id,
+          title: p.title,
+          category: p.category,
+          categoryLabel: p.categoryLabel,
+        }));
+
+      const response = await workerFetchJson<{
+        detectedObject?: string;
+        searchQuery?: string;
+        suggestedCategory?: string;
+        suggestedCatalog?: Array<{ data?: string }>;
+        matchedProductIds?: string[];
+        confidence?: string;
+      }>(
+        '/api/visual-search',
+        {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            imageBase64: base64,
-            mimeType,
+            image64: compressed.base64,
+            mimeType: compressed.mimeType,
+            filename: file.name,
             catalog: activeCatalog,
+            confidenceThreshold: 0.6,
           }),
           signal: controller.signal,
-          timeoutMs: 35_000,
-        });
-
-        if (controller.signal.aborted || analyzeRequestIdRef.current !== requestId) {
-          return;
         }
+      );
 
-        const data = response.data || {};
+      if (controller.signal.aborted || analyzeRequestIdRef.current !== requestId) return;
+      if (!response.ok || !response.data) {
+        throw new Error(
+          response.status === 413
+            ? 'La imagen es demasiado grande. Probá con otra más liviana.'
+            : 'Ocurrió un error al buscar por foto. Intentá nuevamente.'
+        );
+      }
 
-        if (!response.ok || !data.ok) {
-          throw new Error(
-            data.error || 'No se pudo analizar la fotografía en este momento.'
-          );
-        }
-  })
-      
-        
-
-        setResult({
-          detectedObject: data.detectedObject || 'Artículo detectado',
-          searchQuery: data.searchQuery || data.detectedObject || '',
-          suggestedCategory: data.suggestedCategory || 'all',
-          matchedProductIds: Array.isArray(data.matchedProductIds)
-            ? data.matchedProductIds
-            : [],
-          confidence: data.confidence || 'media',
-        });
-      } catch (err) {
-        if (
-          controller.signal.aborted ||
-          (err instanceof DOMException && err.name === 'AbortError')
-        ) {
-          return;
-        }
+      const data = response.data;
+      setResult({
+        detectedObject: data.detectedObject || 'Artículo detectado',
+        searchQuery: data.searchQuery || data.detectedObject || '',
+        suggestedCategory:
+          data.suggestedCategory || data.suggestedCatalog?.[0]?.data || 'all',
+        matchedProductIds: Array.isArray(data.matchedProductIds)
+          ? data.matchedProductIds
+          : [],
+        confidence: data.confidence || 'media',
+      });
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      if (analyzeRequestIdRef.current === requestId) {
         setErrorMessage(
           err instanceof Error
             ? err.message
             : 'Ocurrió un error al buscar por foto. Intentá nuevamente.'
         );
-      } finally {
-        if (analyzeRequestIdRef.current === requestId) {
-          setIsAnalyzing(false);
-          if (analyzeAbortRef.current === controller) {
-            analyzeAbortRef.current = null;
-          }
+      }
+    } finally {
+      if (analyzeRequestIdRef.current === requestId) {
+        setIsAnalyzing(false);
+        if (analyzeAbortRef.current === controller) {
+          analyzeAbortRef.current = null;
         }
       }
-    },
-    [products, abortInFlightAnalysis]
-  );
+    }
+  }, [products, abortInFlightAnalysis]);
 
   // Soporte de pegado rápido en escritorio (Ctrl+V / Cmd+V)
   useEffect(() => {
@@ -275,7 +256,7 @@ new Compressor(file, { quality: 0.6, success(result) {
   const matchedProducts = useMemo(() => {
     if (!result) return [];
     const byId = new Map(products.map((p) => [p.id, p]));
-    const ordered: Product[] = [];
+    const ordered: types.Product[] = [];
 
     for (const id of result.matchedProductIds) {
       const match = byId.get(id);

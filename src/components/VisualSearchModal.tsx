@@ -176,8 +176,7 @@ new Compressor(file, { quality: 0.6, success(result) {
             title: p.title,
             category: p.category,
             categoryLabel: p.categoryLabel,
-          }));try{
-            try {
+          }));try{ 
         const { base64, mimeType, previewUrl: compressedPreview } =
           await compressImageForVisualSearch(file);
         if (controller.signal.aborted || analyzeRequestIdRef.current !== requestId) {

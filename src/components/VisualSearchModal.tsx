@@ -150,7 +150,7 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
     };
   }, [abortInFlightAnalysis]);
 
-  const analyzeFile = useCallback(
+  const analyzeFile = useCallback(async (file: File) => {
     async (file: File) => {
       if (!file.type.startsWith('image/')) {
         setErrorMessage('Por favor seleccioná un archivo de imagen válido (JPG, PNG o WebP).');

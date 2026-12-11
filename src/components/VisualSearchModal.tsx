@@ -164,7 +164,7 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
 
       setErrorMessage(null);
       setResult(null);
-      const cacheKey = visual_search_{file.name}_{file.size};
+      const cacheKey = `visual_search_${file.name}_${file.size}`;
 const cachedData = sessionStorage.getItem(cacheKey);
 if (cachedData) { setResult(JSON.parse(cachedData)); return; }
 setIsAnalyzing(true);

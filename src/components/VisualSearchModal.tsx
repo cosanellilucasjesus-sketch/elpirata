@@ -1,3 +1,4 @@
+import Compressor from 'compressorjs'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
@@ -163,9 +164,20 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
 
       setErrorMessage(null);
       setResult(null);
-      setIsAnalyzing(true);
-
-      try {
+      const cacheKey = visual_search_{file.name}_{file.size};
+const cachedData = sessionStorage.getItem(cacheKey);
+if (cachedData) { setResult(JSON.parse(cachedData)); return; }
+setIsAnalyzing(true);
+new Compressor(file, { quality: 0.6, success(result) {
+  const activeCatalog = products
+          .filter((p) => p.isActive !== false)
+          .map((p) => ({
+            id: p.id,
+            title: p.title,
+            category: p.category,
+            categoryLabel: p.categoryLabel,
+          }));try{
+            try {
         const { base64, mimeType, previewUrl: compressedPreview } =
           await compressImageForVisualSearch(file);
         if (controller.signal.aborted || analyzeRequestIdRef.current !== requestId) {
@@ -173,14 +185,6 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
         }
         setPreviewUrl(compressedPreview);
 
-        const activeCatalog = products
-          .filter((p) => p.isActive !== false)
-          .map((p) => ({
-            id: p.id,
-            title: p.title,
-            category: p.category,
-            categoryLabel: p.categoryLabel,
-          }));
 
         const response = await workerFetchJson<
           Partial<VisualSearchResult> & {
@@ -210,6 +214,9 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
             data.error || 'No se pudo analizar la fotografía en este momento.'
           );
         }
+  })
+      
+        
 
         setResult({
           detectedObject: data.detectedObject || 'Artículo detectado',

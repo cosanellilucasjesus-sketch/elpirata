@@ -178,7 +178,7 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            image64: compressed.base64.split(',')[1],
+            image64: compressed.base64 ? compressed.base64.split(',')[1] : '',
             mimeType: compressed.mimeType,
             filename: file.name,
             catalog: activeCatalog,

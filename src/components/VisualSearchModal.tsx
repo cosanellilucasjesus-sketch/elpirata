@@ -164,7 +164,7 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
           category: p.category,
           categoryLabel: p.categoryLabel,
         }));
-
+      console.log(compressed);
       const response = await workerFetchJson<{
         detectedObject?: string;
         searchQuery?: string;
@@ -174,7 +174,7 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
         confidence?: string;
       }>(
         '/api/visual-search',
-        {
+        {  
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

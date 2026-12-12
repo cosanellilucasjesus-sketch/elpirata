@@ -3,7 +3,6 @@ import { Camera, ImagePlus, Loader2, Search, Sparkles, Upload, X, AlertCircle, A
 import * as types from '../types';
 import { OptimizedImage } from './OptimizedImage';
 import { compressImageFile } from '../services/imageCompression';
-import { workerFetchJson } from '../utils/backgroundWorker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 interface VisualSearchResult {
@@ -140,6 +139,17 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
   }, [abortInFlightAnalysis]);
 
   const analyzeFile = useCallback(async (file: File) => {
+    if (
+      file.type &&
+      !file.type.startsWith('image/') &&
+      !/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name)
+    ) {
+      setErrorMessage(
+        'Por favor seleccioná un archivo de imagen válido (JPG, PNG, WebP o GIF).'
+      );
+      return;
+    }
+
     abortInFlightAnalysis();
 
     const requestId = ++analyzeRequestIdRef.current;
@@ -152,7 +162,17 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
 
     try {
       const compressed = await compressImageForVisualSearch(file);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || analyzeRequestIdRef.current !== requestId) return;
+
+      if (!compressed.base64) {
+        const msg = 'No se pudo codificar la imagen seleccionada en base64.';
+        console.error('[VisualSearchModal] Compresión sin base64:', {
+          fileName: file.name,
+          fileType: file.type,
+          fileSize: file.size,
+        });
+        throw new Error(msg);
+      }
 
       setPreviewUrl(compressed.previewUrl);
 
@@ -164,40 +184,102 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
           category: p.category,
           categoryLabel: p.categoryLabel,
         }));
-      console.log(compressed);
-      const response = await workerFetchJson<{
-        detectedObject?: string;
-        searchQuery?: string;
-        suggestedCategory?: string;
-        suggestedCatalog?: Array<{ data?: string }>;
-        matchedProductIds?: string[];
-        confidence?: string;
-      }>(
-        '/api/visual-search',
-        {  
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            image64: compressed.base64 ? compressed.base64.split(',')[1] : '',
-            mimeType: compressed.mimeType,
-            filename: file.name,
-            catalog: activeCatalog,
-            confidenceThreshold: 0.6,
-          }),
-          signal: controller.signal,
+
+      const requestBody = JSON.stringify({
+        imageBase64: compressed.base64,
+        mimeType: compressed.mimeType,
+        catalog: activeCatalog,
+      });
+
+      const sendVisualSearchPost = async (targetUrl: string): Promise<Response> => {
+        const timeoutController = new AbortController();
+        const timeoutId = window.setTimeout(() => {
+          timeoutController.abort();
+        }, 35_000);
+        const onParentAbort = () => timeoutController.abort();
+        controller.signal.addEventListener('abort', onParentAbort, { once: true });
+
+        try {
+          return await fetch(targetUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+            body: requestBody,
+            credentials: 'same-origin',
+            cache: 'no-store',
+            signal: timeoutController.signal,
+          });
+        } finally {
+          window.clearTimeout(timeoutId);
+          controller.signal.removeEventListener('abort', onParentAbort);
         }
-      );
+      };
+
+      let httpResponse = await sendVisualSearchPost('/api/visual-search');
+
+      // Si un proxy o dominio (ej. www <-> raíz) hizo redirect 301/302 convirtiendo POST en GET (405),
+      // reintentar el POST directamente sobre la URL final ya resuelta.
+      if (
+        httpResponse.status === 405 &&
+        httpResponse.redirected &&
+        httpResponse.url &&
+        !controller.signal.aborted
+      ) {
+        httpResponse = await sendVisualSearchPost(httpResponse.url);
+      }
 
       if (controller.signal.aborted || analyzeRequestIdRef.current !== requestId) return;
-      if (!response.ok || !response.data) {
+
+      const rawText = await httpResponse.text();
+      let parsedData:
+        | (Partial<VisualSearchResult> & {
+            ok?: boolean;
+            error?: string;
+            code?: string;
+            details?: string;
+            suggestedCatalog?: Array<{ data?: string }>;
+          })
+        | null = null;
+      if (rawText) {
+        try {
+          parsedData = JSON.parse(rawText);
+        } catch {
+          parsedData = null;
+        }
+      }
+
+      const data = parsedData || {};
+      if (!httpResponse.ok || data.ok === false) {
+        const serverMessage =
+          typeof data.error === 'string' && data.error.trim()
+            ? data.error.trim()
+            : '';
+        const serverDetails =
+          typeof data.details === 'string' && data.details.trim()
+            ? data.details.trim()
+            : '';
+
+        console.error('[VisualSearchModal] Error en /api/visual-search:', {
+          status: httpResponse.status,
+          url: httpResponse.url,
+          redirected: httpResponse.redirected,
+          code: data.code,
+          error: serverMessage || httpResponse.statusText,
+          details: serverDetails || undefined,
+          rawText: !parsedData ? rawText : undefined,
+        });
+
         throw new Error(
-          response.status === 413
-            ? 'La imagen es demasiado grande. Probá con otra más liviana.'
-            : 'Ocurrió un error al buscar por foto. Intentá nuevamente.'
+          httpResponse.status === 413
+            ? serverMessage ||
+              'La imagen es demasiado grande. Probá con otra más liviana.'
+            : serverMessage ||
+              `Error del servidor (${httpResponse.status || 'desconocido'}) al analizar la imagen.`
         );
       }
 
-      const data = response.data;
       setResult({
         detectedObject: data.detectedObject || 'Artículo detectado',
         searchQuery: data.searchQuery || data.detectedObject || '',

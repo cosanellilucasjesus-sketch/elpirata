@@ -74,7 +74,14 @@ function applySameOriginCorsHeaders(
         .split(',')[0]
         .trim()
         .toLowerCase();
-      if (requestHost && parsedOrigin.host.toLowerCase() === requestHost) {
+      const originHost = parsedOrigin.host.toLowerCase();
+      const isExactMatch = Boolean(requestHost && originHost === requestHost);
+      const isWwwSiblingMatch = Boolean(
+        requestHost &&
+          parsedOrigin.protocol === 'https:' &&
+          originHost.replace(/^www\./, '') === requestHost.replace(/^www\./, '')
+      );
+      if (isExactMatch || isWwwSiblingMatch) {
         res.setHeader('Access-Control-Allow-Origin', parsedOrigin.origin);
         res.setHeader('Vary', 'Origin');
       }
@@ -177,10 +184,29 @@ export async function dispatchServerlessEmailHandler(
   }
 
   if (method !== options.allowedMethod) {
+    const requestHost = (
+      readHeaderValue(req, 'x-forwarded-host') || readHeaderValue(req, 'host')
+    )
+      .split(',')[0]
+      .trim();
+    const requestOrigin = readHeaderValue(req, 'origin').trim();
+    console.warn('[vercel-api] 405 Method Not Allowed:', {
+      method,
+      expected: options.allowedMethod,
+      url: req.url || '',
+      host: requestHost || undefined,
+      origin: requestOrigin || undefined,
+    });
     res.setHeader('Allow', `${options.allowedMethod}, OPTIONS`);
+    res.setHeader('Cache-Control', 'no-store');
     writeJsonResponse(res, 405, {
       ok: false,
+      code: 'METHOD_NOT_ALLOWED',
       error: `Método HTTP ${method} no permitido. Usá ${options.allowedMethod} para esta ruta.`,
+      details:
+        method === 'GET' && options.allowedMethod === 'POST'
+          ? 'La ruta solo acepta POST con JSON. Si ocurrió una redirección HTTP (ej. dominio con/sin www), reintentá directamente sobre el dominio principal.'
+          : undefined,
     });
     return;
   }
@@ -202,12 +228,17 @@ export async function dispatchServerlessEmailHandler(
       parsedBody = await parseRequestJsonBody(req);
     } catch (err) {
       const code = err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
+      const errorCode = code === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_JSON_BODY';
+      const details = err instanceof Error ? err.message : 'JSON inválido.';
+      console.warn(`[vercel-api] ${code} ${req.url || ''}:`, details);
       writeJsonResponse(res, code, {
         ok: false,
+        code: errorCode,
         error:
           code === 413
             ? 'El cuerpo de la solicitud supera el límite permitido.'
             : 'El cuerpo enviado no es un JSON válido.',
+        details,
       });
       return;
     }

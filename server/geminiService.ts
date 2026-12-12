@@ -71,17 +71,21 @@ function detectImageMimeFromBuffer(buf: Buffer): string | null {
   return null;
 }
 
+type Base64ParseResult =
+  | { ok: true; canonicalBase64: string; mimeType: string; byteLength: number }
+  | { ok: false; code: string; error: string; details: string };
+
 function parseBase64ImageInput(
   rawImageInput: string,
   declaredMimeType?: string
-):
-  | { ok: true; canonicalBase64: string; mimeType: string; byteLength: number }
-  | { ok: false; error: string } {
+): Base64ParseResult {
   const trimmed = rawImageInput.trim();
   if (!trimmed) {
     return {
       ok: false,
-      error: 'La imagen codificada en base64 está vacía.',
+      code: 'EMPTY_IMAGE_BASE64',
+      error: 'La imagen codificada en base64 está vacía. Seleccioná o sacá una foto nuevamente.',
+      details: 'El campo de imagen base64 llegó vacío después de recortar espacios.',
     };
   }
 
@@ -97,24 +101,52 @@ function parseBase64ImageInput(
     .replace(/-/g, '+')
     .replace(/_/g, '/');
 
-  if (!payloadPart || payloadPart.length > MAX_VISUAL_SEARCH_BASE64_CHARS) {
+  if (!payloadPart) {
     return {
       ok: false,
+      code: 'EMPTY_BASE64_PAYLOAD',
+      error: 'No se encontraron datos de imagen dentro de la cadena enviada.',
+      details: 'El prefijo Data URL no contenía carga útil base64 después de ";base64,".',
+    };
+  }
+
+  if (payloadPart.length > MAX_VISUAL_SEARCH_BASE64_CHARS) {
+    return {
+      ok: false,
+      code: 'BASE64_TOO_LARGE',
       error:
         'La imagen supera el tamaño máximo permitido (4 MB). Probá con una foto más liviana.',
+      details: `Longitud base64 (${payloadPart.length} chars) excede el límite de ${MAX_VISUAL_SEARCH_BASE64_CHARS} caracteres.`,
     };
   }
 
   // Quitar padding previo y validar sintaxis estricta de base64
   const unpadded = payloadPart.replace(/=+$/, '');
-  if (
-    !unpadded ||
-    unpadded.length % 4 === 1 ||
-    !/^[A-Za-z0-9+/]+$/.test(unpadded)
-  ) {
+  if (!unpadded) {
     return {
       ok: false,
-      error: 'La cadena base64 de la imagen tiene un formato inválido.',
+      code: 'ONLY_PADDING_BASE64',
+      error: 'La imagen enviada no contiene bytes válidos.',
+      details: 'La cadena contenía únicamente caracteres de relleno "=".',
+    };
+  }
+
+  if (unpadded.length % 4 === 1) {
+    return {
+      ok: false,
+      code: 'INVALID_BASE64_LENGTH',
+      error: 'La cadena base64 de la imagen está truncada o corrupta.',
+      details: `Longitud base64 sin relleno inválida (${unpadded.length} chars; módulo 4 === 1).`,
+    };
+  }
+
+  if (!/^[A-Za-z0-9+/]+$/.test(unpadded)) {
+    const invalidMatch = unpadded.match(/[^A-Za-z0-9+/]/);
+    return {
+      ok: false,
+      code: 'INVALID_BASE64_CHARS',
+      error: 'La cadena base64 contiene caracteres inválidos y no pudo decodificarse.',
+      details: `Se encontró un carácter no permitido en base64 (${JSON.stringify(invalidMatch?.[0] || '')}).`,
     };
   }
 
@@ -122,23 +154,34 @@ function parseBase64ImageInput(
   const paddedBase64 = mod === 0 ? unpadded : unpadded + '='.repeat(4 - mod);
   const decodedBuffer = Buffer.from(paddedBase64, 'base64');
 
-  if (
-    decodedBuffer.byteLength < MIN_VISUAL_SEARCH_IMAGE_BYTES ||
-    decodedBuffer.byteLength > MAX_VISUAL_SEARCH_IMAGE_BYTES
-  ) {
+  if (decodedBuffer.byteLength < MIN_VISUAL_SEARCH_IMAGE_BYTES) {
     return {
       ok: false,
-      error: 'La imagen está vacía, dañada o supera el límite permitido de 4 MB.',
+      code: 'IMAGE_TOO_SMALL',
+      error: 'La imagen enviada está vacía o incompleta.',
+      details: `Buffer decodificado demasiado pequeño (${decodedBuffer.byteLength} bytes; mínimo ${MIN_VISUAL_SEARCH_IMAGE_BYTES} bytes).`,
+    };
+  }
+
+  if (decodedBuffer.byteLength > MAX_VISUAL_SEARCH_IMAGE_BYTES) {
+    return {
+      ok: false,
+      code: 'IMAGE_BYTES_TOO_LARGE',
+      error: 'La imagen decodificada supera el límite permitido de 4 MB.',
+      details: `Tamaño decodificado (${decodedBuffer.byteLength} bytes) excede ${MAX_VISUAL_SEARCH_IMAGE_BYTES} bytes.`,
     };
   }
 
   // Verificar la firma binaria real para evitar desajustes entre mimeType declarado y bytes reales
   const detectedMime = detectImageMimeFromBuffer(decodedBuffer);
   if (!detectedMime) {
+    const headerHex = decodedBuffer.subarray(0, 12).toString('hex');
     return {
       ok: false,
+      code: 'INVALID_IMAGE_MAGIC_BYTES',
       error:
-        'El archivo enviado no es una imagen válida. Usá formato JPG, PNG, WebP o GIF.',
+        'El archivo decodificado no es una imagen válida. Usá formato JPG, PNG, WebP o GIF.',
+      details: `Cabecera binaria no reconocida como imagen (primeros bytes hex: ${headerHex}, mimeType declarado: ${declaredMimeType || extractedMime || 'ninguno'}).`,
     };
   }
 
@@ -156,7 +199,9 @@ function parseBase64ImageInput(
   if (!ALLOWED_VISUAL_SEARCH_MIME_REGEX.test(resolvedMimeType)) {
     return {
       ok: false,
-      error: 'Formato de imagen no compatible. Usá JPG, PNG, WebP o GIF.',
+      code: 'UNSUPPORTED_IMAGE_MIME',
+      error: `Formato de imagen no compatible (${resolvedMimeType}). Usá JPG, PNG, WebP o GIF.`,
+      details: `El MIME resuelto "${resolvedMimeType}" no está en la lista permitida.`,
     };
   }
 
@@ -168,9 +213,23 @@ function parseBase64ImageInput(
   };
 }
 
+function logVisualSearch400(
+  code: string,
+  details: string,
+  meta?: Record<string, unknown>
+): void {
+  console.warn('[api/visual-search] 400 Bad Request:', {
+    code,
+    details,
+    ...meta,
+  });
+}
+
 function formatGeminiVisualSearchError(err: unknown): {
   statusCode: number;
+  code: string;
   message: string;
+  details: string;
 } {
   const rawMessage = err instanceof Error ? err.message : String(err || '');
   let extractedMessage = rawMessage;
@@ -198,28 +257,36 @@ function formatGeminiVisualSearchError(err: unknown): {
   ) {
     return {
       statusCode: 400,
+      code: 'GEMINI_INVALID_IMAGE',
       message:
-        'No pudimos leer la imagen enviada. Probá con otra foto en formato JPG, PNG o WebP.',
+        'Gemini no pudo decodificar la imagen enviada. Probá con otra foto en formato JPG, PNG o WebP.',
+      details: extractedMessage || 'INVALID_ARGUMENT desde Gemini API.',
     };
   }
   if (apiCode === 403 || lower.includes('permission_denied') || lower.includes('api_key')) {
     return {
       statusCode: 503,
+      code: 'GEMINI_AUTH_ERROR',
       message:
         'La clave de Gemini no tiene permisos válidos en el servidor. Revisá GEMINI_API_KEY en Settings > Secrets.',
+      details: extractedMessage,
     };
   }
   if (apiCode === 429 || lower.includes('resource_exhausted') || lower.includes('quota')) {
     return {
       statusCode: 429,
+      code: 'GEMINI_RATE_LIMITED',
       message:
         'El servicio de búsqueda visual recibió demasiadas solicitudes. Intentá nuevamente en unos segundos.',
+      details: extractedMessage,
     };
   }
 
   return {
     statusCode: 502,
+    code: 'GEMINI_UPSTREAM_ERROR',
     message: 'No pudimos analizar la imagen en este momento. Intentá nuevamente.',
+    details: extractedMessage || 'Error desconocido al invocar Gemini.',
   };
 }
 
@@ -244,39 +311,57 @@ export async function handleVisualSearchRequest(
     if (typeof parsedRawBody === 'string') {
       const trimmedBody = parsedRawBody.trim();
       if (!trimmedBody) {
+        const details = 'El cuerpo de texto recibido estaba vacío.';
+        logVisualSearch400('EMPTY_REQUEST_BODY', details);
         return {
           statusCode: 400,
           body: {
             ok: false,
+            code: 'EMPTY_REQUEST_BODY',
             error: 'El cuerpo de la solicitud está vacío.',
+            details,
           },
         };
       }
       try {
         parsedRawBody = JSON.parse(trimmedBody);
-      } catch {
+      } catch (parseErr) {
+        const details =
+          parseErr instanceof Error
+            ? `JSON inválido: ${parseErr.message}`
+            : 'No se pudo parsear el cuerpo como JSON.';
+        logVisualSearch400('INVALID_JSON_BODY', details);
         return {
           statusCode: 400,
           body: {
             ok: false,
+            code: 'INVALID_JSON_BODY',
             error: 'El cuerpo de la solicitud debe ser un objeto JSON válido.',
+            details,
           },
         };
       }
     }
 
     if (!parsedRawBody || typeof parsedRawBody !== 'object' || Array.isArray(parsedRawBody)) {
+      const details = `Tipo de cuerpo inesperado: ${
+        Array.isArray(parsedRawBody) ? 'array' : typeof parsedRawBody
+      }.`;
+      logVisualSearch400('INVALID_BODY_OBJECT', details);
       return {
         statusCode: 400,
         body: {
           ok: false,
+          code: 'INVALID_BODY_OBJECT',
           error: 'El cuerpo de la solicitud debe ser un objeto JSON válido.',
+          details,
         },
       };
     }
 
     const body = parsedRawBody as {
       imageBase64?: unknown;
+      image64?: unknown;
       image?: unknown;
       dataUrl?: unknown;
       mimeType?: unknown;
@@ -286,39 +371,54 @@ export async function handleVisualSearchRequest(
     const rawImageCandidate =
       typeof body.imageBase64 === 'string'
         ? body.imageBase64
-        : typeof body.dataUrl === 'string'
-          ? body.dataUrl
-          : typeof body.image === 'string'
-            ? body.image
-            : null;
+        : typeof body.image64 === 'string'
+          ? body.image64
+          : typeof body.dataUrl === 'string'
+            ? body.dataUrl
+            : typeof body.image === 'string'
+              ? body.image
+              : null;
 
     if (rawImageCandidate === null) {
+      const receivedKeys = Object.keys(body);
+      const details = `Falta una cadena base64 válida en imageBase64/image64. Claves recibidas: [${receivedKeys.join(', ')}].`;
+      logVisualSearch400('MISSING_IMAGE_BASE64', details, { receivedKeys });
       return {
         statusCode: 400,
         body: {
           ok: false,
+          code: 'MISSING_IMAGE_BASE64',
           error:
             'Falta el campo imageBase64 con la imagen codificada en base64 para analizar.',
+          details,
         },
       };
     }
 
     if (body.mimeType !== undefined && typeof body.mimeType !== 'string') {
+      const details = `Se esperaba mimeType como string y se recibió ${typeof body.mimeType}.`;
+      logVisualSearch400('INVALID_MIME_TYPE_FIELD', details);
       return {
         statusCode: 400,
         body: {
           ok: false,
+          code: 'INVALID_MIME_TYPE_FIELD',
           error: 'El campo mimeType debe ser una cadena de texto válida.',
+          details,
         },
       };
     }
 
     if (body.catalog !== undefined && !Array.isArray(body.catalog)) {
+      const details = `Se esperaba catalog como array y se recibió ${typeof body.catalog}.`;
+      logVisualSearch400('INVALID_CATALOG_FIELD', details);
       return {
         statusCode: 400,
         body: {
           ok: false,
+          code: 'INVALID_CATALOG_FIELD',
           error: 'El campo catalog debe ser una lista de productos.',
+          details,
         },
       };
     }
@@ -329,11 +429,18 @@ export async function handleVisualSearchRequest(
     );
 
     if (parsedImage.ok === false) {
+      logVisualSearch400(parsedImage.code, parsedImage.details, {
+        declaredMimeType:
+          typeof body.mimeType === 'string' ? body.mimeType : undefined,
+        rawLength: rawImageCandidate.length,
+      });
       return {
         statusCode: 400,
         body: {
           ok: false,
+          code: parsedImage.code,
           error: parsedImage.error,
+          details: parsedImage.details,
         },
       };
     }
@@ -572,11 +679,21 @@ export async function handleVisualSearchRequest(
     };
   } catch (err) {
     const formatted = formatGeminiVisualSearchError(err);
+    if (formatted.statusCode === 400) {
+      logVisualSearch400(formatted.code, formatted.details);
+    } else {
+      console.error(`[api/visual-search] ${formatted.statusCode} Error:`, {
+        code: formatted.code,
+        details: formatted.details,
+      });
+    }
     return {
       statusCode: formatted.statusCode,
       body: {
         ok: false,
+        code: formatted.code,
         error: formatted.message,
+        details: formatted.details,
       },
     };
   }

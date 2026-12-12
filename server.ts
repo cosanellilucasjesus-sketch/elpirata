@@ -109,12 +109,16 @@ async function startServer() {
         req.path.startsWith('/api')
       ) {
         const status = Number((err as { status?: number }).status) || 400;
+        const details = err instanceof Error ? err.message : 'Error al parsear cuerpo JSON.';
+        console.warn(`[api] ${status} Body parse error on ${req.path}:`, details);
         res.status(status).json({
           ok: false,
+          code: status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_JSON_BODY',
           error:
             status === 413
               ? 'El cuerpo de la solicitud supera el tamaño máximo permitido (6 MB).'
               : 'El cuerpo enviado no es un JSON válido.',
+          details,
         });
         return;
       }
@@ -134,12 +138,14 @@ async function startServer() {
       res.status(result.statusCode).json(result.body);
     } catch (err) {
       if (res.headersSent) return;
+      console.error('[api/visual-search] 500 Error inesperado:', err);
       const message =
         err instanceof Error && err.message
           ? err.message
           : 'No pudimos procesar la imagen en este momento.';
       res.status(500).json({
         ok: false,
+        code: 'INTERNAL_SERVER_ERROR',
         error: message,
       });
     }
@@ -297,19 +303,37 @@ async function startServer() {
       getOnlyRoutes.has(normalizedPath) ||
       normalizedPath.startsWith('/payments/order/')
     ) {
+      console.warn('[express-api] 405 Method Not Allowed:', {
+        method: req.method,
+        expected: 'GET',
+        path: `/api${normalizedPath}`,
+      });
       res.setHeader('Allow', 'GET, OPTIONS');
+      res.setHeader('Cache-Control', 'no-store');
       res.status(405).json({
         ok: false,
+        code: 'METHOD_NOT_ALLOWED',
         error: `Método ${req.method} no permitido para /api${normalizedPath}. Usá GET.`,
       });
       return;
     }
 
     if (postOnlyRoutes.has(normalizedPath)) {
+      console.warn('[express-api] 405 Method Not Allowed:', {
+        method: req.method,
+        expected: 'POST',
+        path: `/api${normalizedPath}`,
+      });
       res.setHeader('Allow', 'POST, OPTIONS');
+      res.setHeader('Cache-Control', 'no-store');
       res.status(405).json({
         ok: false,
+        code: 'METHOD_NOT_ALLOWED',
         error: `Método ${req.method} no permitido para /api${normalizedPath}. Usá POST.`,
+        details:
+          req.method === 'GET'
+            ? 'La ruta solo acepta POST con JSON.'
+            : undefined,
       });
       return;
     }

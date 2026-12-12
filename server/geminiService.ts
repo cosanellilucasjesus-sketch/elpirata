@@ -7,8 +7,166 @@ export interface GeminiHandlerResult {
 }
 
 const MAX_VISUAL_SEARCH_BASE64_CHARS = 5_500_000;
+const MIN_VISUAL_SEARCH_IMAGE_BYTES = 12;
 const MAX_VISUAL_SEARCH_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_VISUAL_SEARCH_CATALOG_ITEMS = 200;
 const ALLOWED_VISUAL_SEARCH_MIME_REGEX = /^image\/(jpeg|png|webp|gif|heic|heif)$/i;
+const DEFAULT_CATEGORIES = new Set([
+  'electronica',
+  'hogar',
+  'herramientas',
+  'iluminacion',
+  'moda',
+  'gaming',
+  'all',
+]);
+
+function detectImageMimeFromBuffer(buf: Buffer): string | null {
+  if (buf.length < 12) return null;
+
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+
+  // WebP: "RIFF" .... "WEBP"
+  if (
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+
+  // GIF: "GIF87a" / "GIF89a"
+  const gifHeader = buf.toString('ascii', 0, 6);
+  if (gifHeader === 'GIF87a' || gifHeader === 'GIF89a') {
+    return 'image/gif';
+  }
+
+  // ISO BMFF (HEIC/HEIF): "ftyp" at offset 4
+  if (buf.toString('ascii', 4, 8) === 'ftyp') {
+    const brand = buf.toString('ascii', 8, 12).toLowerCase();
+    if (brand === 'heic' || brand === 'heix' || brand === 'hevc' || brand === 'hevx') {
+      return 'image/heic';
+    }
+    if (brand === 'mif1' || brand === 'msf1' || brand === 'heif') {
+      return 'image/heif';
+    }
+  }
+
+  return null;
+}
+
+function parseBase64ImageInput(
+  rawImageInput: string,
+  declaredMimeType?: string
+):
+  | { ok: true; canonicalBase64: string; mimeType: string; byteLength: number }
+  | { ok: false; error: string } {
+  const trimmed = rawImageInput.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      error: 'La imagen codificada en base64 está vacía.',
+    };
+  }
+
+  // Soporta tanto cadena base64 pura (enviada por VisualSearchModal) como Data URL completo (incluso sin MIME)
+  const dataUrlMatch = trimmed.match(/^data:([^;,]*)(?:;[^,]*)?;base64,(.*)$/is);
+  const extractedMime = dataUrlMatch?.[1]?.trim().toLowerCase() || undefined;
+  const rawPayload = dataUrlMatch ? dataUrlMatch[2] : trimmed;
+  const normalizedUrlChars = rawPayload.includes('%')
+    ? rawPayload.replace(/%2b/gi, '+').replace(/%2f/gi, '/').replace(/%3d/gi, '=')
+    : rawPayload;
+  const payloadPart = normalizedUrlChars
+    .replace(/\s+/g, '')
+    .replace(/-/g, '+')
+    .replace(/_/g, '/');
+
+  if (!payloadPart || payloadPart.length > MAX_VISUAL_SEARCH_BASE64_CHARS) {
+    return {
+      ok: false,
+      error:
+        'La imagen supera el tamaño máximo permitido (4 MB). Probá con una foto más liviana.',
+    };
+  }
+
+  // Quitar padding previo y validar sintaxis estricta de base64
+  const unpadded = payloadPart.replace(/=+$/, '');
+  if (
+    !unpadded ||
+    unpadded.length % 4 === 1 ||
+    !/^[A-Za-z0-9+/]+$/.test(unpadded)
+  ) {
+    return {
+      ok: false,
+      error: 'La cadena base64 de la imagen tiene un formato inválido.',
+    };
+  }
+
+  const mod = unpadded.length % 4;
+  const paddedBase64 = mod === 0 ? unpadded : unpadded + '='.repeat(4 - mod);
+  const decodedBuffer = Buffer.from(paddedBase64, 'base64');
+
+  if (
+    decodedBuffer.byteLength < MIN_VISUAL_SEARCH_IMAGE_BYTES ||
+    decodedBuffer.byteLength > MAX_VISUAL_SEARCH_IMAGE_BYTES
+  ) {
+    return {
+      ok: false,
+      error: 'La imagen está vacía, dañada o supera el límite permitido de 4 MB.',
+    };
+  }
+
+  // Verificar la firma binaria real para evitar desajustes entre mimeType declarado y bytes reales
+  const detectedMime = detectImageMimeFromBuffer(decodedBuffer);
+  if (!detectedMime) {
+    return {
+      ok: false,
+      error:
+        'El archivo enviado no es una imagen válida. Usá formato JPG, PNG, WebP o GIF.',
+    };
+  }
+
+  const normalizedDeclared = (declaredMimeType || extractedMime || detectedMime)
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  const safeDeclared =
+    normalizedDeclared === 'image/jpg' ? 'image/jpeg' : normalizedDeclared;
+
+  const resolvedMimeType = ALLOWED_VISUAL_SEARCH_MIME_REGEX.test(detectedMime)
+    ? detectedMime
+    : safeDeclared;
+
+  if (!ALLOWED_VISUAL_SEARCH_MIME_REGEX.test(resolvedMimeType)) {
+    return {
+      ok: false,
+      error: 'Formato de imagen no compatible. Usá JPG, PNG, WebP o GIF.',
+    };
+  }
+
+  return {
+    ok: true,
+    canonicalBase64: decodedBuffer.toString('base64'),
+    mimeType: resolvedMimeType,
+    byteLength: decodedBuffer.byteLength,
+  };
+}
 
 function formatGeminiVisualSearchError(err: unknown): {
   statusCode: number;
@@ -82,7 +240,32 @@ export async function handleVisualSearchRequest(
   rawBody: unknown
 ): Promise<GeminiHandlerResult> {
   try {
-    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+    let parsedRawBody: unknown = rawBody;
+    if (typeof parsedRawBody === 'string') {
+      const trimmedBody = parsedRawBody.trim();
+      if (!trimmedBody) {
+        return {
+          statusCode: 400,
+          body: {
+            ok: false,
+            error: 'El cuerpo de la solicitud está vacío.',
+          },
+        };
+      }
+      try {
+        parsedRawBody = JSON.parse(trimmedBody);
+      } catch {
+        return {
+          statusCode: 400,
+          body: {
+            ok: false,
+            error: 'El cuerpo de la solicitud debe ser un objeto JSON válido.',
+          },
+        };
+      }
+    }
+
+    if (!parsedRawBody || typeof parsedRawBody !== 'object' || Array.isArray(parsedRawBody)) {
       return {
         statusCode: 400,
         body: {
@@ -92,72 +275,65 @@ export async function handleVisualSearchRequest(
       };
     }
 
-    const body = rawBody as {
+    const body = parsedRawBody as {
       imageBase64?: unknown;
+      image?: unknown;
+      dataUrl?: unknown;
       mimeType?: unknown;
       catalog?: unknown;
     };
 
-    if (typeof body.imageBase64 !== 'string') {
-      return {
-        statusCode: 400,
-        body: {
-          ok: false,
-          error: 'Enviá una imagen válida codificada en base64 para analizar.',
-        },
-      };
-    }
+    const rawImageCandidate =
+      typeof body.imageBase64 === 'string'
+        ? body.imageBase64
+        : typeof body.dataUrl === 'string'
+          ? body.dataUrl
+          : typeof body.image === 'string'
+            ? body.image
+            : null;
 
-    const rawBase64 = body.imageBase64.trim();
-    const dataUrlMatch = rawBase64.match(/^data:([^;,]+)(?:;[^,]*)?;base64,(.*)$/is);
-    const extractedMimeType = dataUrlMatch?.[1]?.trim().toLowerCase();
-    const normalizedBase64 = (dataUrlMatch ? dataUrlMatch[2] : rawBase64)
-      .replace(/^data:[^;]+;base64,/i, '')
-      .replace(/\s+/g, '')
-      .replace(/-/g, '+')
-      .replace(/_/g, '/');
-
-    const padLen = normalizedBase64.length % 4;
-    const cleanedBase64 =
-      padLen === 0 ? normalizedBase64 : normalizedBase64 + '='.repeat(4 - padLen);
-
-    const rawMimeType = String(
-      typeof body.mimeType === 'string' && body.mimeType.trim()
-        ? body.mimeType
-        : extractedMimeType || 'image/jpeg'
-    )
-      .split(';')[0]
-      .trim()
-      .toLowerCase();
-    const mimeType = rawMimeType === 'image/jpg' ? 'image/jpeg' : rawMimeType;
-
-    if (
-      !cleanedBase64 ||
-      cleanedBase64.length > MAX_VISUAL_SEARCH_BASE64_CHARS ||
-      !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanedBase64) ||
-      !ALLOWED_VISUAL_SEARCH_MIME_REGEX.test(mimeType)
-    ) {
+    if (rawImageCandidate === null) {
       return {
         statusCode: 400,
         body: {
           ok: false,
           error:
-            'Enviá una imagen válida (JPG, PNG o WebP, máximo 4 MB) para analizar.',
+            'Falta el campo imageBase64 con la imagen codificada en base64 para analizar.',
         },
       };
     }
 
-    const decodedBuffer = Buffer.from(cleanedBase64, 'base64');
-    if (
-      decodedBuffer.byteLength < 12 ||
-      decodedBuffer.byteLength > MAX_VISUAL_SEARCH_IMAGE_BYTES
-    ) {
+    if (body.mimeType !== undefined && typeof body.mimeType !== 'string') {
       return {
         statusCode: 400,
         body: {
           ok: false,
-          error:
-            'La imagen está vacía, dañada o supera el límite permitido de 4 MB.',
+          error: 'El campo mimeType debe ser una cadena de texto válida.',
+        },
+      };
+    }
+
+    if (body.catalog !== undefined && !Array.isArray(body.catalog)) {
+      return {
+        statusCode: 400,
+        body: {
+          ok: false,
+          error: 'El campo catalog debe ser una lista de productos.',
+        },
+      };
+    }
+
+    const parsedImage = parseBase64ImageInput(
+      rawImageCandidate,
+      typeof body.mimeType === 'string' ? body.mimeType : undefined
+    );
+
+    if (parsedImage.ok === false) {
+      return {
+        statusCode: 400,
+        body: {
+          ok: false,
+          error: parsedImage.error,
         },
       };
     }
@@ -182,6 +358,7 @@ export async function handleVisualSearchRequest(
       categoryLabel: string;
     }> = [];
     const catalogIdSet = new Set<string>();
+    const allowedCategories = new Set<string>(DEFAULT_CATEGORIES);
 
     for (const rawItem of rawCatalog) {
       if (!rawItem || typeof rawItem !== 'object') continue;
@@ -189,27 +366,31 @@ export async function handleVisualSearchRequest(
       const id = String(item.id ?? '').trim().slice(0, 64);
       const title = String(item.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
       if (!id || !title || catalogIdSet.has(id)) continue;
+      const category = String(item.category ?? '').trim().toLowerCase().slice(0, 60);
+      if (category) allowedCategories.add(category);
       catalogIdSet.add(id);
       catalogList.push({
         id,
         title,
-        category: String(item.category ?? '').trim().slice(0, 60),
+        category,
         categoryLabel: String(item.categoryLabel ?? item.category ?? '')
           .replace(/\s+/g, ' ')
           .trim()
           .slice(0, 80),
       });
-      if (catalogList.length >= 80) break;
+      if (catalogList.length >= MAX_VISUAL_SEARCH_CATALOG_ITEMS) break;
     }
 
     const catalogText = catalogList
       .map(
         (item) =>
-          `- ID: ${item.id} | Categoría: ${item.category} (${
-            item.categoryLabel || item.category
+          `- ID: ${item.id} | Categoría: ${item.category || 'general'} (${
+            item.categoryLabel || item.category || 'General'
           }) | Título: ${item.title}`
       )
       .join('\n');
+
+    const categoryOptionsText = Array.from(allowedCategories).join(', ');
 
     const prompt = [
       'Analizá la foto enviada por un comprador de una tienda e-commerce en Argentina (El Pirata CBA).',
@@ -221,26 +402,30 @@ export async function handleVisualSearchRequest(
       'Devolvé un JSON estricto con:',
       '- detectedObject: nombre corto y claro en español del objeto visto en la foto (ej. "Auriculares inalámbricos", "Taladro eléctrico", "Cafetera espresso").',
       '- searchQuery: término breve (1 a 3 palabras en español) ideal para buscar este producto o similares en el catálogo.',
-      '- suggestedCategory: el ID de categoría más cercano del catálogo (electronica, hogar, herramientas, iluminacion, moda, gaming, o "all" si no aplica).',
-      '- matchedProductIds: lista ordenada (máximo 6 IDs) de los productos del catálogo que mejor coincidan visualmente o funcionalmente con la foto. Si ninguno coincide de forma directa, incluí los más cercanos por categoría.',
+      `- suggestedCategory: el ID de categoría más cercano (${categoryOptionsText}) o "all" si no aplica.`,
+      '- matchedProductIds: lista ordenada (máximo 4 IDs exactos del catálogo provisto) de los productos que mejor coincidan visualmente o funcionalmente con la foto. Si ninguno coincide de forma directa, incluí los más cercanos por categoría o dejá [] si el catálogo está vacío.',
       '- confidence: "alta", "media" o "baja".',
     ].join('\n');
 
     const runVisualSearch = async () =>
       ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType,
-                data: cleanedBase64,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                inlineData: {
+                  mimeType: parsedImage.mimeType,
+                  data: parsedImage.canonicalBase64,
+                },
               },
-            },
-            { text: prompt },
-          ],
-        },
+              { text: prompt },
+            ],
+          },
+        ],
         config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -343,11 +528,13 @@ export async function handleVisualSearchRequest(
         .trim()
         .slice(0, 80) || detectedObject;
 
-    const suggestedCategory =
-      String(parsed.suggestedCategory || 'all')
-        .trim()
-        .toLowerCase()
-        .slice(0, 60) || 'all';
+    const rawSuggestedCategory = String(parsed.suggestedCategory || 'all')
+      .trim()
+      .toLowerCase()
+      .slice(0, 60);
+    const suggestedCategory = allowedCategories.has(rawSuggestedCategory)
+      ? rawSuggestedCategory
+      : 'all';
 
     const seenMatchedIds = new Set<string>();
     const matchedProductIds: string[] = [];

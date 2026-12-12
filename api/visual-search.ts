@@ -11,6 +11,7 @@ export default async function handler(
 ): Promise<void> {
   await dispatchServerlessEmailHandler(req, res, {
     allowedMethod: 'POST',
+    noStore: true,
     run: (body) => handleVisualSearchRequest(body),
   });
 }

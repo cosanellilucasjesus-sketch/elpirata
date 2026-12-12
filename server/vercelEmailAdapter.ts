@@ -159,6 +159,7 @@ export async function dispatchServerlessEmailHandler(
   options: {
     allowedMethod: 'GET' | 'POST';
     auth?: 'none' | 'admin' | 'order-status';
+    noStore?: boolean;
     run: (
       body: unknown,
       appBaseUrl: string,
@@ -238,16 +239,27 @@ export async function dispatchServerlessEmailHandler(
     host,
   });
 
-  if (options.allowedMethod === 'GET') {
+  if (options.allowedMethod === 'GET' || options.noStore) {
     res.setHeader('Cache-Control', 'no-store');
   }
 
   const query = parseQueryRecord(req);
-  const result = await options.run(parsedBody, appBaseUrl, {
-    req,
-    appBaseUrl,
-    query,
-    readHeader: (name) => readHeaderValue(req, name),
-  });
-  writeJsonResponse(res, result.statusCode, result.body);
+  try {
+    const result = await options.run(parsedBody, appBaseUrl, {
+      req,
+      appBaseUrl,
+      query,
+      readHeader: (name) => readHeaderValue(req, name),
+    });
+    writeJsonResponse(res, result.statusCode, result.body);
+  } catch (err) {
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : 'Error interno al procesar la solicitud.';
+    writeJsonResponse(res, 500, {
+      ok: false,
+      error: message,
+    });
+  }
 }

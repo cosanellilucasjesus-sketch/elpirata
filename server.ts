@@ -127,46 +127,10 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   app.post('/api/visual-search', async (req, res) => {
     try {
-      const payload = req.body;
-      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-        res.status(400).json({
-          ok: false,
-          error: 'El cuerpo de la solicitud debe ser un objeto JSON válido con la imagen.',
-        });
-        return;
-      }
-
-      const { imageBase64, mimeType, catalog } = payload as Record<string, unknown>;
-      if (typeof imageBase64 !== 'string' || !imageBase64.trim()) {
-        res.status(400).json({
-          ok: false,
-          error: 'Falta el campo imageBase64 con la imagen codificada para analizar.',
-        });
-        return;
-      }
-
-      if (mimeType !== undefined && typeof mimeType !== 'string') {
-        res.status(400).json({
-          ok: false,
-          error: 'El campo mimeType debe ser una cadena de texto válida.',
-        });
-        return;
-      }
-
-      if (catalog !== undefined && !Array.isArray(catalog)) {
-        res.status(400).json({
-          ok: false,
-          error: 'El campo catalog debe ser una lista de productos.',
-        });
-        return;
-      }
-
-      const result = await handleVisualSearchRequest(payload);
+      const result = await handleVisualSearchRequest(req.body);
       if (res.headersSent) return;
 
-      if (result.statusCode === 200) {
-        res.setHeader('Cache-Control', 'no-store');
-      }
+      res.setHeader('Cache-Control', 'no-store');
       res.status(result.statusCode).json(result.body);
     } catch (err) {
       if (res.headersSent) return;

@@ -155,6 +155,7 @@ export async function fetchAiProductRecommendations({
   }
 
   try {
+console.log('payload', { viewedProductIds, recentSearches, catalog });
     const response = await workerFetchJson<{
       ok?: boolean;
       recommendations?: AiProductRecommendationItem[];

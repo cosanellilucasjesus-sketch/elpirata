@@ -1557,7 +1557,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
               loading="lazy"
               decoding="async"
               onError={() => setImgError(true)}
-              className="w-full h-28 sm:h-32 object-contain object-bottom rounded-lg transition-transform duration-500 group-hover:scale-105 mix-blend-multiply dark:mix-blend-normal"
+              className="w-full h-full object-cover"
             />
           ) : (
             <div className="w-full h-24 rounded-lg bg-black/5 dark:bg-white/5 flex items-center justify-center text-slate-400">

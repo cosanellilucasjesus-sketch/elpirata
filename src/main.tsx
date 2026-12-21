@@ -97,7 +97,7 @@ class AppErrorBoundary extends React.Component<
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="px-4 py-2.5 bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-bold rounded-lg cursor-pointer"
+                className="px-4 py-2.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-bold rounded-lg cursor-pointer"
               >
                 Reintentar
               </button>

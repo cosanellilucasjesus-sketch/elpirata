@@ -600,7 +600,7 @@ export const AdminEmailCredentialsPanel: React.FC<
                   aria-pressed={selected}
                   className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-1 ${
                     selected
-                      ? 'border-[#0EA5E9] bg-sky-50/70 dark:bg-sky-950/40 ring-1 ring-[#0EA5E9]'
+                      ? 'border-[#4BA2B6] bg-sky-50/70 dark:bg-sky-950/40 ring-1 ring-[#0EA5E9]'
                       : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
                   }`}
                 >
@@ -900,7 +900,7 @@ export const AdminEmailCredentialsPanel: React.FC<
                         type="button"
                         disabled={isClearing}
                         onClick={() => void handleClearAllCredentials()}
-                        className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-md text-xs font-semibold cursor-pointer inline-flex items-center gap-1"
+                        className="px-3 py-1.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] rounded-md text-xs font-semibold cursor-pointer inline-flex items-center gap-1"
                       >
                         {isClearing && (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -916,7 +916,7 @@ export const AdminEmailCredentialsPanel: React.FC<
             <button
               type="submit"
               disabled={isSaving}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-50 text-[#4BA2B6] text-xs font-bold rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
               {isSaving ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -959,7 +959,7 @@ export const AdminEmailCredentialsPanel: React.FC<
             type="button"
             disabled={isSendingQuickTest}
             onClick={() => void handleSendQuickTestEmail()}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#0EA5E9] hover:bg-[#0284C7] disabled:opacity-50 text-white font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-50 text-[#4BA2B6] font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
           >
             {isSendingQuickTest ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />

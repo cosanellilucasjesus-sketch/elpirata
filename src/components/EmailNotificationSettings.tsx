@@ -79,11 +79,11 @@ export const EmailNotificationSettings: React.FC<EmailNotificationSettingsProps>
             aria-labelledby="email-pref-newsletter-label"
             disabled={isSaving}
             onClick={() => onToggleSubscribed(!subscribed)}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0EA5E9] ${
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#4BA2B6] ${
               isSaving ? 'opacity-60 cursor-wait' : 'cursor-pointer'
             } ${
               subscribed
-                ? 'bg-[#0284C7] border-[#0284C7]'
+                ? 'bg-[#4BA2B6] border-[#4BA2B6]'
                 : 'bg-slate-300 dark:bg-slate-600 border-slate-300 dark:border-slate-600'
             }`}
           >

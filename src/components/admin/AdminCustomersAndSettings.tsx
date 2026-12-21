@@ -888,7 +888,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                     onClick={() => handleTogglePayment(opt.key)}
                     className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
                       enabled
-                        ? 'bg-[#0EA5E9]'
+                        ? 'bg-[#4BA2B6]'
                         : 'bg-slate-300 dark:bg-slate-700'
                     }`}
                   >
@@ -1108,7 +1108,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
         <div className="flex justify-end">
           <button
             type="submit"
-            className="inline-flex items-center gap-2 px-6 py-2.5 bg-[#EA580C] hover:bg-[#C2410C] text-white text-sm font-bold rounded-lg transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-6 py-2.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-sm font-bold rounded-lg transition-colors cursor-pointer"
           >
             <Check className="w-4 h-4" />
             <span>Guardar configuración</span>
@@ -1166,7 +1166,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               type="button"
               disabled={isSavingMp || !mpTokenInput.trim()}
               onClick={() => void handleSaveMercadoPagoToken()}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#0EA5E9] hover:bg-[#0284C7] disabled:opacity-50 text-white font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-50 text-[#4BA2B6] font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               {isSavingMp ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -1226,7 +1226,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           <button
             type="button"
             onClick={onOpenEmailCredentials}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#0EA5E9] hover:bg-[#0284C7] text-white font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <KeyRound className="w-4 h-4" />
             <span>Configurar Email API</span>

@@ -347,7 +347,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
             <span className="inline-flex items-center justify-center transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-125">
               <Heart
                 className={`w-3.5 h-3.5 transition-[transform,color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                  isFavorite ? 'text-[#EA580C] fill-[#EA580C] scale-110' : 'text-slate-400'
+                  isFavorite ? 'text-[#EA580C] fill-[#EA580C] scale-110' : 'text-[#4BA2B6]'
                 }`}
               />
             </span>
@@ -377,7 +377,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
           type="button"
           onClick={() => onSelectProduct(product)}
           aria-label={`Ver detalles de ${product.title}`}
-          className="w-full h-full flex items-center justify-center cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0EA5E9] rounded-xs"
+          className="w-full h-full flex items-center justify-center cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#4BA2B6] rounded-xs"
         >
           {hasImageError ? (
             <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-400 dark:text-slate-500 bg-slate-50 dark:bg-slate-800/50 rounded-xs">
@@ -431,7 +431,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
                 : `Agregar ${product.title} al carrito`
             }
             title={product.stock <= 0 ? 'Sin stock' : 'Agregar rápido al carrito'}
-            className="absolute bottom-2 right-2 w-8 h-8 rounded-full glass-btn-icon hover:bg-[#0EA5E9] hover:border-[#0EA5E9] hover:text-white disabled:opacity-45 disabled:pointer-events-none text-[#0284C7] dark:text-sky-400 flex items-center justify-center cursor-pointer z-10"
+            className="absolute bottom-2 right-2 w-8 h-8 rounded-full glass-btn-icon hover:bg-[#3E8DA0] hover:border-[#3E8DA0] hover:text-white disabled:opacity-45 disabled:pointer-events-none text-[#0284C7] dark:text-sky-400 flex items-center justify-center cursor-pointer z-10"
           >
             <ShoppingCart className="w-4 h-4" />
           </button>
@@ -456,7 +456,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
             <button
               type="button"
               onClick={() => onSelectProduct(product)}
-              className={`text-left w-full line-clamp-2 transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0EA5E9] rounded-xs ${titleHoverClass}`}
+              className={`text-left w-full line-clamp-2 transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#4BA2B6] rounded-xs ${titleHoverClass}`}
             >
               {product.title}
             </button>

@@ -1,9 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BannerCloudinaryVideoConfig,
+  CloudinaryBannerFormat,
+  CloudinaryBannerGravity,
+  CloudinaryBannerQuality,
   CloudinaryVideoTransformOptions,
   buildCloudinaryPosterUrl,
   formatCloudinaryAspectRatio,
   normalizeCloudinaryVideoUrl,
+  resolveManualMediaDimensionStyles,
+  resolveMediaFrameStyles,
 } from '../utils/video';
 
 export type ResponsiveVideoBreakpoint = 'mobile' | 'tablet' | 'desktop';
@@ -63,10 +69,18 @@ export interface ResponsiveBannerVideoProps {
   responsiveAspectRatios?: ResponsiveVideoAspectMap;
   /** Clases Tailwind responsive de aspect-ratio aplicadas al contenedor (ej. "aspect-[16/9] sm:aspect-[21/9]") */
   aspectClassName?: string;
+  /** Configuración completa de optimización y recorte Cloudinary por banner */
+  cloudinaryConfig?: BannerCloudinaryVideoConfig;
   /** Modo de recorte en Cloudinary cuando se aplica relación de aspecto (por defecto "fill" -> c_fill) */
   cloudinaryCrop?: CloudinaryVideoTransformOptions['crop'];
   /** Gravedad del recorte en Cloudinary (por defecto "center" -> g_center) */
   cloudinaryGravity?: string;
+  /** Calidad Cloudinary opcional */
+  cloudinaryQuality?: CloudinaryBannerQuality;
+  /** Formato Cloudinary opcional */
+  cloudinaryFormat?: CloudinaryBannerFormat;
+  /** Tokens personalizados de Cloudinary separados por coma */
+  cloudinaryCustomTransform?: string;
   /** Anchos máximos por breakpoint para optimizar peso en Cloudinary */
   cloudinaryWidths?: ResponsiveVideoWidthMap;
   /** Desactiva entrega adaptativa por ancho en Cloudinary si se requiere ancho completo */
@@ -100,8 +114,8 @@ export interface ResponsiveBannerVideoProps {
 /**
  * Reproductor de video responsive para banners (Cloudinary, Firebase Storage y MP4/WebM directos).
  * Aplica aspect-ratio fijo o responsivo al contenedor, object-fit: cover sin deformaciones,
- * transforma dinámicamente las URLs de Cloudinary con c_fill y ar_<proporción> según la pantalla
- * y cuenta con respaldo automático a la URL base/original ante errores de transformación.
+ * transforma dinámicamente las URLs de Cloudinary según la pantalla y cuenta con respaldo
+ * automático a la URL base/original ante errores de transformación.
  */
 export const ResponsiveBannerVideo: React.FC<ResponsiveBannerVideoProps> = ({
   src,
@@ -110,8 +124,12 @@ export const ResponsiveBannerVideo: React.FC<ResponsiveBannerVideoProps> = ({
   aspectRatio,
   responsiveAspectRatios,
   aspectClassName = '',
+  cloudinaryConfig,
   cloudinaryCrop = 'fill',
   cloudinaryGravity = 'center',
+  cloudinaryQuality,
+  cloudinaryFormat,
+  cloudinaryCustomTransform,
   cloudinaryWidths,
   disableResponsiveCloudinaryWidth = false,
   previewViewport,
@@ -168,6 +186,22 @@ export const ResponsiveBannerVideo: React.FC<ResponsiveBannerVideoProps> = ({
   const activeBreakpoint: ResponsiveVideoBreakpoint = previewViewport || viewportBreakpoint;
 
   const activeAspectRatio = useMemo(() => {
+    const cfgMobileAr =
+      cloudinaryConfig?.mobileAspectRatio && cloudinaryConfig.mobileAspectRatio !== 'auto'
+        ? cloudinaryConfig.mobileAspectRatio
+        : undefined;
+    const cfgDesktopAr =
+      cloudinaryConfig?.aspectRatio && cloudinaryConfig.aspectRatio !== 'auto'
+        ? cloudinaryConfig.aspectRatio
+        : undefined;
+
+    if (activeBreakpoint === 'mobile' && cfgMobileAr) {
+      return cfgMobileAr;
+    }
+    if (cfgDesktopAr) {
+      return cfgDesktopAr;
+    }
+
     if (responsiveAspectRatios) {
       if (activeBreakpoint === 'mobile') return responsiveAspectRatios.mobile;
       if (activeBreakpoint === 'tablet') {
@@ -176,24 +210,110 @@ export const ResponsiveBannerVideo: React.FC<ResponsiveBannerVideoProps> = ({
       return responsiveAspectRatios.desktop;
     }
     return aspectRatio;
-  }, [responsiveAspectRatios, aspectRatio, activeBreakpoint]);
+  }, [
+    cloudinaryConfig?.aspectRatio,
+    cloudinaryConfig?.mobileAspectRatio,
+    responsiveAspectRatios,
+    aspectRatio,
+    activeBreakpoint,
+  ]);
+
+  const hasManualDimensions = Boolean(
+    cloudinaryConfig?.manualDimensionsMode &&
+      cloudinaryConfig.manualDimensionsMode !== 'auto'
+  );
 
   const activeCloudinaryWidth = useMemo(() => {
-    if (disableResponsiveCloudinaryWidth) return undefined;
-    const mergedWidths = { ...DEFAULT_CLOUDINARY_WIDTHS, ...cloudinaryWidths };
+    if (disableResponsiveCloudinaryWidth && !hasManualDimensions) return undefined;
+    const mergedWidths: Required<ResponsiveVideoWidthMap> = {
+      mobile:
+        cloudinaryConfig?.mobileWidth ??
+        (hasManualDimensions ? cloudinaryConfig?.desktopWidth : undefined) ??
+        cloudinaryWidths?.mobile ??
+        DEFAULT_CLOUDINARY_WIDTHS.mobile,
+      tablet:
+        cloudinaryWidths?.tablet ??
+        cloudinaryConfig?.desktopWidth ??
+        DEFAULT_CLOUDINARY_WIDTHS.tablet,
+      desktop:
+        cloudinaryConfig?.desktopWidth ??
+        cloudinaryWidths?.desktop ??
+        DEFAULT_CLOUDINARY_WIDTHS.desktop,
+    };
     return mergedWidths[activeBreakpoint];
-  }, [disableResponsiveCloudinaryWidth, cloudinaryWidths, activeBreakpoint]);
+  }, [
+    disableResponsiveCloudinaryWidth,
+    hasManualDimensions,
+    cloudinaryWidths,
+    cloudinaryConfig?.desktopWidth,
+    cloudinaryConfig?.mobileWidth,
+    activeBreakpoint,
+  ]);
+
+  const activeCloudinaryHeight = useMemo(() => {
+    const mobileH =
+      cloudinaryConfig?.mobileHeight ?? cloudinaryConfig?.desktopHeight;
+    if (activeBreakpoint === 'mobile') return mobileH;
+    return cloudinaryConfig?.desktopHeight;
+  }, [
+    cloudinaryConfig?.desktopHeight,
+    cloudinaryConfig?.mobileHeight,
+    activeBreakpoint,
+  ]);
+
+  const resolvedCrop = cloudinaryConfig?.crop || cloudinaryCrop;
+  const resolvedGravity = cloudinaryConfig?.gravity || cloudinaryGravity;
+  const resolvedQuality = cloudinaryConfig?.quality || cloudinaryQuality;
+  const resolvedFormat = cloudinaryConfig?.format || cloudinaryFormat;
+  const resolvedCustomTransform =
+    cloudinaryConfig?.customTransform || cloudinaryCustomTransform;
+
+  const hasExplicitConfigAspect = Boolean(
+    (activeBreakpoint === 'mobile' &&
+      cloudinaryConfig?.mobileAspectRatio &&
+      cloudinaryConfig.mobileAspectRatio !== 'auto') ||
+      (cloudinaryConfig?.aspectRatio && cloudinaryConfig.aspectRatio !== 'auto')
+  );
 
   const cloudinaryOptions = useMemo<CloudinaryVideoTransformOptions | undefined>(() => {
-    const formattedAr = formatCloudinaryAspectRatio(activeAspectRatio);
-    if (!formattedAr && !activeCloudinaryWidth) return undefined;
+    const formattedAr =
+      activeCloudinaryWidth &&
+      activeCloudinaryHeight &&
+      !hasExplicitConfigAspect
+        ? undefined
+        : formatCloudinaryAspectRatio(activeAspectRatio);
+    if (
+      !formattedAr &&
+      !activeCloudinaryWidth &&
+      !activeCloudinaryHeight &&
+      resolvedCrop === 'fill' &&
+      !resolvedQuality &&
+      !resolvedFormat &&
+      !resolvedCustomTransform
+    ) {
+      return undefined;
+    }
     return {
       aspectRatio: formattedAr,
-      crop: cloudinaryCrop,
-      gravity: cloudinaryGravity,
+      crop: resolvedCrop,
+      gravity: resolvedGravity,
       width: activeCloudinaryWidth,
+      height: activeCloudinaryHeight,
+      quality: resolvedQuality,
+      format: resolvedFormat,
+      customTransform: resolvedCustomTransform,
     };
-  }, [activeAspectRatio, cloudinaryCrop, cloudinaryGravity, activeCloudinaryWidth]);
+  }, [
+    activeAspectRatio,
+    hasExplicitConfigAspect,
+    resolvedCrop,
+    resolvedGravity,
+    activeCloudinaryWidth,
+    activeCloudinaryHeight,
+    resolvedQuality,
+    resolvedFormat,
+    resolvedCustomTransform,
+  ]);
 
   const candidateSrcs = useMemo(() => {
     const candidates: string[] = [];
@@ -287,14 +407,42 @@ export const ResponsiveBannerVideo: React.FC<ResponsiveBannerVideoProps> = ({
 
   if (!activeSrc) return null;
 
-  const cssAspectRatio = !fillContainer && !aspectClassName ? toCssAspectRatio(activeAspectRatio) : undefined;
-  const shouldUseFullHeight = fillContainer || (!cssAspectRatio && !aspectClassName);
+  const manualDimensionStyles = resolveManualMediaDimensionStyles(
+    cloudinaryConfig,
+    activeBreakpoint === 'mobile',
+    { fillContainer }
+  );
+
+  const cssAspectRatio =
+    !fillContainer && !aspectClassName && !manualDimensionStyles?.aspectRatio
+      ? toCssAspectRatio(activeAspectRatio)
+      : undefined;
+  const shouldUseFullHeight =
+    !manualDimensionStyles &&
+    (fillContainer || (!cssAspectRatio && !aspectClassName));
 
   const containerStyle: React.CSSProperties = {
     width: '100%',
     ...(shouldUseFullHeight ? { height: '100%' } : {}),
     ...(cssAspectRatio ? { aspectRatio: cssAspectRatio } : {}),
+    ...(manualDimensionStyles || {}),
+    ...(fillContainer && manualDimensionStyles
+      ? {
+          position: 'absolute',
+          top: '50%',
+          left: '50%',
+          transform: 'translate(-50%, -50%)',
+        }
+      : {}),
   };
+
+  const frameStyles = resolveMediaFrameStyles(
+    {
+      crop: resolvedCrop,
+      gravity: resolvedGravity as CloudinaryBannerGravity,
+    },
+    'cover'
+  );
 
   return (
     <div
@@ -334,18 +482,17 @@ export const ResponsiveBannerVideo: React.FC<ResponsiveBannerVideoProps> = ({
           }
           onError?.(e);
         }}
-        className={`block w-full h-full object-cover object-center ${className}`.trim()}
+        className={`block w-full h-full ${frameStyles.objectFit === 'contain' ? 'object-contain' : 'object-cover'} ${className}`.trim()}
         style={{
           position: 'absolute',
           top: '50%',
           left: '50%',
           transform: 'translate(-50%, -50%)',
-          minWidth: '100%',
-          minHeight: '100%',
           width: '100%',
           height: '100%',
-          objectFit: 'cover',
-          objectPosition: 'center',
+          ...(frameStyles.objectFit === 'cover' ? { minWidth: '100%', minHeight: '100%' } : {}),
+          objectFit: frameStyles.objectFit,
+          objectPosition: frameStyles.objectPosition,
         }}
       />
     </div>

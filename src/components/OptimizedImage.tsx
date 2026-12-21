@@ -5,6 +5,14 @@ import {
   requestDataUrlThumbnail,
   shouldDownscaleDataUrl,
 } from '../utils/thumbnailCache';
+import {
+  BannerCloudinaryVideoConfig,
+  formatCloudinaryAspectRatio,
+  isCloudinaryImageUrl,
+  normalizeCloudinaryImageUrl,
+  resolveManualMediaDimensionStyles,
+  resolveMediaFrameStyles,
+} from '../utils/video';
 
 const LOCAL_BUNDLED_IMAGES = import.meta.glob<string>(
   '/src/assets/images/*.webp',
@@ -134,6 +142,16 @@ export interface OptimizedImageProps
   imageVariant?: OptimizedImageVariant;
   /** Ancho máximo deseado opcional para URLs remotas redimensionables */
   targetWidth?: number;
+  /** Configuración de encuadre, recorte y optimización Cloudinary (unificada con video) */
+  cloudinaryConfig?: BannerCloudinaryVideoConfig;
+  /** Anchos máximos por breakpoint para URLs Cloudinary */
+  cloudinaryWidths?: { mobile?: number; tablet?: number; desktop?: number };
+  /** Relaciones de aspecto sugeridas por viewport */
+  responsiveAspectRatios?: { mobile: string; tablet?: string; desktop: string };
+  /** Fuerza vista previa móvil o escritorio dentro del editor admin */
+  previewViewport?: 'mobile' | 'desktop';
+  /** Desactiva la aplicación de object-fit / object-position derivado de cloudinaryConfig */
+  disableMediaFrameStyle?: boolean;
   /** Marca imágenes above-the-fold (LCP) para carga inmediata y alta prioridad */
   priority?: boolean;
   /** Permite forzar eager/lazy si se necesita sobrescribir el valor derivado de priority */
@@ -150,6 +168,11 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = React.memo(({
   alt,
   imageVariant = 'full',
   targetWidth,
+  cloudinaryConfig,
+  cloudinaryWidths,
+  responsiveAspectRatios,
+  previewViewport,
+  disableMediaFrameStyle = false,
   priority = false,
   loading,
   decoding,
@@ -157,6 +180,7 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = React.memo(({
   pictureClassName,
   imgRef,
   className = '',
+  style,
   referrerPolicy = 'no-referrer',
   ...imgProps
 }) => {
@@ -193,43 +217,172 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = React.memo(({
     syncCachedThumb ||
     (asyncThumb && asyncThumb.key === thumbLookupKey ? asyncThumb.url : null);
 
-  const effectiveSrc = activeDataThumb || src;
+  const rawEffectiveSrc = activeDataThumb || src;
 
-  const { webpSrc, fallbackSrc } = resolveOptimizedImageSources(effectiveSrc, {
-    variant: imageVariant,
-    targetWidth,
-  });
+  const hasManualDimensions = Boolean(
+    cloudinaryConfig?.manualDimensionsMode &&
+      cloudinaryConfig.manualDimensionsMode !== 'auto'
+  );
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
+
+  useEffect(() => {
+    if (previewViewport || !hasManualDimensions || typeof window === 'undefined') {
+      return;
+    }
+    const mq = window.matchMedia('(max-width: 639px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', sync);
+      return () => mq.removeEventListener('change', sync);
+    }
+    window.addEventListener('resize', sync);
+    return () => window.removeEventListener('resize', sync);
+  }, [previewViewport, hasManualDimensions]);
+
+  const activeIsMobile = previewViewport
+    ? previewViewport === 'mobile'
+    : isMobileViewport;
+
+  const explicitDesktopAr =
+    cloudinaryConfig?.aspectRatio && cloudinaryConfig.aspectRatio !== 'auto'
+      ? cloudinaryConfig.aspectRatio
+      : undefined;
+  const explicitMobileAr =
+    (cloudinaryConfig?.mobileAspectRatio &&
+    cloudinaryConfig.mobileAspectRatio !== 'auto'
+      ? cloudinaryConfig.mobileAspectRatio
+      : undefined) || explicitDesktopAr;
+
+  const desktopAr = explicitDesktopAr || responsiveAspectRatios?.desktop;
+  const mobileAr =
+    explicitMobileAr || desktopAr || responsiveAspectRatios?.mobile;
+
+  const desktopClWidth =
+    cloudinaryConfig?.desktopWidth ?? cloudinaryWidths?.desktop ?? targetWidth;
+  const mobileClWidth =
+    cloudinaryConfig?.mobileWidth ??
+    cloudinaryWidths?.mobile ??
+    (hasManualDimensions ? cloudinaryConfig?.desktopWidth : undefined) ??
+    targetWidth;
+  const desktopClHeight = cloudinaryConfig?.desktopHeight;
+  const mobileClHeight =
+    cloudinaryConfig?.mobileHeight ?? cloudinaryConfig?.desktopHeight;
+
+  const buildCloudinaryImgOpts = (isMobile: boolean) => {
+    const w = isMobile ? mobileClWidth : desktopClWidth;
+    const h = isMobile ? mobileClHeight : desktopClHeight;
+    const hasExplicitAr = Boolean(isMobile ? explicitMobileAr : explicitDesktopAr);
+    const chosenAr =
+      w && h && !hasExplicitAr ? undefined : isMobile ? mobileAr : desktopAr;
+    return {
+      aspectRatio: formatCloudinaryAspectRatio(chosenAr),
+      crop: cloudinaryConfig?.crop || 'fill',
+      gravity: cloudinaryConfig?.gravity || 'center',
+      width: w,
+      height: h,
+      quality: cloudinaryConfig?.quality || 'auto',
+      format: cloudinaryConfig?.format || 'auto',
+      customTransform: cloudinaryConfig?.customTransform,
+    };
+  };
+
+  const isMainCloudinaryImg = isCloudinaryImageUrl(rawEffectiveSrc);
+  const transformedMainSrc = isMainCloudinaryImg
+    ? normalizeCloudinaryImageUrl(
+        rawEffectiveSrc,
+        buildCloudinaryImgOpts(previewViewport === 'mobile')
+      )
+    : rawEffectiveSrc;
+
+  const { webpSrc, fallbackSrc } = resolveOptimizedImageSources(
+    transformedMainSrc,
+    {
+      variant: imageVariant,
+      targetWidth,
+    }
+  );
+
   const cleanMobileSrc = (mobileSrc || '').trim();
   const hasDistinctMobileSrc =
     Boolean(cleanMobileSrc) && cleanMobileSrc !== (src || '').trim();
+
+  const transformedDistinctMobileSrc = hasDistinctMobileSrc
+    ? isCloudinaryImageUrl(cleanMobileSrc)
+      ? normalizeCloudinaryImageUrl(cleanMobileSrc, buildCloudinaryImgOpts(true))
+      : cleanMobileSrc
+    : '';
+
   const mobileResolved = hasDistinctMobileSrc
-    ? resolveOptimizedImageSources(cleanMobileSrc, {
+    ? resolveOptimizedImageSources(transformedDistinctMobileSrc, {
         variant: imageVariant,
         targetWidth,
       })
     : null;
 
+  const autoMobileCloudinarySrc =
+    !hasDistinctMobileSrc &&
+    !previewViewport &&
+    isMainCloudinaryImg &&
+    cloudinaryConfig
+      ? normalizeCloudinaryImageUrl(rawEffectiveSrc, buildCloudinaryImgOpts(true))
+      : null;
+
+  const hasResponsiveCloudinaryMobile = Boolean(
+    autoMobileCloudinarySrc &&
+      autoMobileCloudinarySrc !== (fallbackSrc || transformedMainSrc)
+  );
+
   const resolvedLoading = loading ?? (priority ? 'eager' : 'lazy');
   const resolvedDecoding = decoding ?? (priority ? 'sync' : 'async');
   const resolvedFetchPriority = fetchPriority ?? (priority ? 'high' : 'low');
 
+  const frameStyles =
+    !disableMediaFrameStyle && (cloudinaryConfig?.crop || cloudinaryConfig?.gravity)
+      ? resolveMediaFrameStyles(cloudinaryConfig, 'cover')
+      : undefined;
+
+  const manualDimensionStyles = !disableMediaFrameStyle
+    ? resolveManualMediaDimensionStyles(cloudinaryConfig, activeIsMobile, {
+        fillContainer: true,
+      })
+    : undefined;
+
+  const mergedStyle: React.CSSProperties | undefined =
+    frameStyles || manualDimensionStyles || style
+      ? {
+          ...(frameStyles
+            ? {
+                objectFit: frameStyles.objectFit,
+                objectPosition: frameStyles.objectPosition,
+              }
+            : {}),
+          ...(manualDimensionStyles || {}),
+          ...style,
+        }
+      : undefined;
+
   const imgElement = (
     <img
       ref={imgRef}
-      src={fallbackSrc || effectiveSrc}
+      src={fallbackSrc || transformedMainSrc}
       alt={alt}
       loading={resolvedLoading}
       decoding={resolvedDecoding}
       fetchPriority={resolvedFetchPriority}
       referrerPolicy={referrerPolicy}
       className={className}
+      style={mergedStyle}
       {...imgProps}
     />
   );
 
   const hasDesktopWebp = Boolean(webpSrc && webpSrc !== fallbackSrc);
   const hasMobileSource = Boolean(
-    mobileResolved && (mobileResolved.webpSrc || mobileResolved.fallbackSrc)
+    (mobileResolved && (mobileResolved.webpSrc || mobileResolved.fallbackSrc)) ||
+      hasResponsiveCloudinaryMobile
   );
 
   if (!hasDesktopWebp && !hasMobileSource) {
@@ -252,6 +405,9 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = React.memo(({
           media={mobileMediaQuery}
           srcSet={mobileResolved.fallbackSrc || cleanMobileSrc}
         />
+      )}
+      {hasResponsiveCloudinaryMobile && autoMobileCloudinarySrc && (
+        <source media={mobileMediaQuery} srcSet={autoMobileCloudinarySrc} />
       )}
       {hasDesktopWebp && webpSrc && (
         <source type="image/webp" srcSet={webpSrc} />

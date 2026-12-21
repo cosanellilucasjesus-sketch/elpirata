@@ -8,6 +8,9 @@ import {
   X,
 } from 'lucide-react';
 
+import type { BannerEditScope } from '../../config/responsiveBannerConfig';
+import { SaveScopeControls } from './banners/SaveScopeControls';
+
 export type PreviewViewportMode = 'desktop' | 'mobile';
 
 interface MeasuredBox {
@@ -23,6 +26,11 @@ interface BannerStorefrontPreviewModalProps {
   initialViewport?: PreviewViewportMode;
   onSaveAndPublish?: () => void;
   saveButtonLabel?: string;
+  saveScope?: BannerEditScope;
+  onSelectSaveScope?: (scope: BannerEditScope) => void;
+  onSaveWithScope?: (scope: BannerEditScope) => void;
+  hasPendingDesktop?: boolean;
+  hasPendingMobile?: boolean;
   hasUnsavedChanges?: boolean;
   extraToolbarContent?: React.ReactNode;
   children: (viewport: PreviewViewportMode) => React.ReactNode;
@@ -38,6 +46,11 @@ export const BannerStorefrontPreviewModal: React.FC<
   initialViewport = 'desktop',
   onSaveAndPublish,
   saveButtonLabel = 'Guardar y publicar',
+  saveScope = 'both',
+  onSelectSaveScope,
+  onSaveWithScope,
+  hasPendingDesktop = false,
+  hasPendingMobile = false,
   hasUnsavedChanges = true,
   extraToolbarContent,
   children,
@@ -177,19 +190,31 @@ export const BannerStorefrontPreviewModal: React.FC<
               </button>
             </div>
 
-            {onSaveAndPublish && (
+            {onSaveWithScope && onSelectSaveScope ? (
+              <SaveScopeControls
+                compact
+                saveScope={saveScope}
+                onSelectSaveScope={onSelectSaveScope}
+                onSave={(scope) => {
+                  onSaveWithScope(scope);
+                  onClose();
+                }}
+                hasPendingDesktop={hasPendingDesktop}
+                hasPendingMobile={hasPendingMobile}
+              />
+            ) : onSaveAndPublish ? (
               <button
                 type="button"
                 onClick={() => {
                   onSaveAndPublish();
                   onClose();
                 }}
-                className="min-h-[36px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[36px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Check className="w-3.5 h-3.5 shrink-0" />
                 <span>{saveButtonLabel}</span>
               </button>
-            )}
+            ) : null}
 
             <button
               type="button"

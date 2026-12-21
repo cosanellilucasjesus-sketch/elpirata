@@ -12,13 +12,23 @@ import {
 import {
   CATEGORY_BANNER_RADII,
   CATEGORY_FONT_FAMILIES,
-  CategoryBannerFontFamily,
+  CATEGORY_ROW_BUTTON_RADIUS_OPTIONS,
+  CATEGORY_ROW_RADIUS_OPTIONS,
+  CategoryBannerConfig,
   CategoryBannerStyleConfig,
-  CategoryBannerTitleScale,
   CategoryFloatingSlide,
   CategoryHeroSlide,
+  CategorySecondaryBannerConfig,
   DEFAULT_CATEGORY_STYLE_CONFIG,
+  categoryConfigToHeroSettings,
 } from '../config/categoryBannerConfig';
+import {
+  DEFAULT_HERO_COUNTDOWN,
+  HERO_AUTOPLAY_SECONDS,
+  HeroInactiveMode,
+  HeroPromoCountdownConfig,
+} from '../config/heroBannerConfig';
+import { HeroBanner } from './HeroBanner';
 import { SubcategoryIconKey, SubcategoryOption } from '../utils/categoryCatalog';
 import {
   useCarouselRuntimeGuards,
@@ -35,6 +45,7 @@ import {
   ResponsiveBannerVideo,
   ResponsiveVideoAspectMap,
 } from './ResponsiveBannerVideo';
+import { BannerCloudinaryVideoConfig } from '../utils/video';
 import {
   getContrastTextColor,
   getShippingLabelStyle,
@@ -45,11 +56,14 @@ import {
   buildMarbleBevelOverlayStyle,
   buildPirateTextureStyle,
 } from '../utils/pirateTextures';
-import { Product } from '../types';
+import { Product, ProductCardBackgroundConfig } from '../types';
+import { FlashBannerResolvedPalette } from '../config/productCardCustomization';
+import { resolveBannerDestination } from '../utils/bannerLinks';
 import {
-  ResolvedBannerDestination,
-  resolveBannerDestination,
-} from '../utils/bannerLinks';
+  resolveCategoryFloatingSlideForDevice,
+  resolveCategoryHeroSlideForDevice,
+} from '../config/responsiveBannerConfig';
+import { useStorefrontViewport } from '../utils/useStorefrontViewport';
 
 function isLightOpaqueBg(raw?: string): boolean {
   const clean = sanitizeHexColor(raw);
@@ -60,6 +74,7 @@ function isLightOpaqueBg(raw?: string): boolean {
 }
 
 export interface CategoryHeroBannerProps {
+  categoryId?: string;
   title: string;
   description?: string;
   kicker?: string;
@@ -67,6 +82,13 @@ export interface CategoryHeroBannerProps {
   heroSlides?: CategoryHeroSlide[];
   activeSlideIndex?: number;
   showHeroBanner?: boolean;
+  heroAutoplaySeconds?: number;
+  heroCountdown?: HeroPromoCountdownConfig;
+  heroInactiveMode?: HeroInactiveMode;
+  heroReplacementGridTitle?: string;
+  heroReplacementGridSubtitle?: string;
+  heroReplacementProductIds?: string[];
+  heroReplacementMaxItems?: number;
   // Banner 2 (inferior / flotante)
   showFloatingCarousel?: boolean;
   floatingSlides?: CategoryFloatingSlide[];
@@ -81,41 +103,38 @@ export interface CategoryHeroBannerProps {
   onSelectSubcategory?: (subcategoryId: string | null) => void;
   onSubcategoryPhotoUpload?: (subcategoryId: string, file: File) => void;
   styleConfig?: Partial<CategoryBannerStyleConfig>;
+  showSecondaryBanners?: boolean;
+  secondaryBanners?: CategorySecondaryBannerConfig[];
   products?: Product[];
+  onSelectCategory?: (category: string) => void;
   onSelectProduct?: (product: Product) => void;
   onNavigateLink?: (href: string) => void;
+  scrollToCatalog?: () => void;
+  favoritesSet?: Set<string>;
+  onToggleFavorite?: (product: Product) => void;
+  onAddToCart?: (product: Product) => void;
+  onBuyNow?: (product: Product) => void;
+  storeCardBackground?: ProductCardBackgroundConfig;
+  flashBannerPalette?: FlashBannerResolvedPalette;
   previewViewport?: 'mobile' | 'desktop';
+  subcategoriesPlacement?: 'top' | 'bottom' | 'hidden';
+  betweenHeroAndSubcategoriesSlot?: React.ReactNode;
   className?: string;
 }
 
-const FONT_TRACKING_CLASS: Record<CategoryBannerFontFamily, string> = {
-  sans: 'tracking-tight',
-  display: 'tracking-tight',
-  impact: 'tracking-wide',
-  condensed: 'tracking-normal',
-  outfit: 'tracking-tight',
-  syne: 'tracking-tighter',
-  serif: 'tracking-normal',
-  mono: 'tracking-tight',
-};
-
-const TITLE_SCALE_CLASS: Record<CategoryBannerTitleScale, string> = {
-  compact: 'text-xl sm:text-2xl lg:text-3xl leading-[1.08]',
-  standard: 'text-2xl sm:text-3xl lg:text-[2.35rem] leading-[1.05]',
-  large: 'text-[1.7rem] sm:text-4xl lg:text-[2.85rem] leading-[1.02]',
-};
-
-const TITLE_SCALE_MOBILE_CLASS: Record<CategoryBannerTitleScale, string> = {
-  compact: 'text-xl leading-[1.08]',
-  standard: 'text-2xl leading-[1.05]',
-  large: 'text-[1.7rem] leading-[1.02]',
-};
-
-const TITLE_SCALE_DESKTOP_CLASS: Record<CategoryBannerTitleScale, string> = {
-  compact: 'text-3xl leading-[1.08]',
-  standard: 'text-[2.35rem] leading-[1.05]',
-  large: 'text-[2.85rem] leading-[1.02]',
-};
+export interface CategorySubcategoriesStripProps {
+  title: string;
+  showSubcategories?: boolean;
+  subcategoriesTitle?: string;
+  subcategoriesSubtitle?: string;
+  showCategorySubtitle?: boolean;
+  subcategories: SubcategoryOption[];
+  selectedSubcategoryId?: string | null;
+  onSelectSubcategory?: (subcategoryId: string | null) => void;
+  onSubcategoryPhotoUpload?: (subcategoryId: string, file: File) => void;
+  styleConfig?: Partial<CategoryBannerStyleConfig>;
+  className?: string;
+}
 
 export function buildCategoryBannerCssVars(
   overrides?: Partial<CategoryBannerStyleConfig>
@@ -194,6 +213,7 @@ interface CategoryBannerVideoLayerProps {
   prefersSaveData?: boolean;
   aspectRatio?: string;
   responsiveAspectRatios?: ResponsiveVideoAspectMap;
+  cloudinaryConfig?: BannerCloudinaryVideoConfig;
   previewViewport?: 'mobile' | 'desktop';
   onVideoError: () => void;
 }
@@ -207,6 +227,7 @@ const CategoryBannerVideoLayer: React.FC<CategoryBannerVideoLayerProps> = ({
   prefersSaveData = false,
   aspectRatio,
   responsiveAspectRatios,
+  cloudinaryConfig,
   previewViewport,
   onVideoError,
 }) => {
@@ -280,14 +301,14 @@ const CategoryBannerVideoLayer: React.FC<CategoryBannerVideoLayerProps> = ({
 
   if (deferredForSaveData) {
     return (
-      <div className="absolute inset-0 overflow-hidden bg-slate-950 select-none">
+      <div className="absolute inset-0 overflow-hidden bg-transparent select-none">
         {posterUrl && (
           <img
             src={posterUrl}
             alt={title}
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover opacity-75"
+            className="w-full h-full object-cover"
           />
         )}
         <button
@@ -297,7 +318,7 @@ const CategoryBannerVideoLayer: React.FC<CategoryBannerVideoLayerProps> = ({
             setSaveDataUnlocked(true);
             setIsPaused(false);
           }}
-          className="absolute inset-0 z-25 flex items-center justify-center bg-slate-950/35 hover:bg-slate-950/45 transition-colors cursor-pointer"
+          className="absolute inset-0 z-25 flex items-center justify-center bg-transparent transition-colors cursor-pointer"
           aria-label="Reproducir video (ahorro de datos)"
         >
           <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full glass-btn-overlay text-xs font-bold">
@@ -339,7 +360,7 @@ const CategoryBannerVideoLayer: React.FC<CategoryBannerVideoLayerProps> = ({
 
   if (parsedVideo.type === 'iframe') {
     return (
-      <div className="absolute inset-0 overflow-hidden bg-slate-950 pointer-events-none select-none">
+      <div className="absolute inset-0 overflow-hidden bg-transparent pointer-events-none select-none">
         <iframe
           key={parsedVideo.src}
           src={parsedVideo.src}
@@ -355,13 +376,14 @@ const CategoryBannerVideoLayer: React.FC<CategoryBannerVideoLayerProps> = ({
 
   return (
     <>
-      <div className="absolute inset-0 w-full h-full overflow-hidden bg-slate-950 pointer-events-none select-none">
+      <div className="absolute inset-0 w-full h-full overflow-hidden bg-transparent pointer-events-none select-none">
         <ResponsiveBannerVideo
           src={(videoUrl || '').trim() || parsedVideo.src}
           poster={posterUrl || undefined}
           title={title}
           aspectRatio={aspectRatio}
           responsiveAspectRatios={responsiveAspectRatios}
+          cloudinaryConfig={cloudinaryConfig}
           previewViewport={previewViewport}
           fillContainer
           videoRef={videoRef}
@@ -395,7 +417,7 @@ const CategoryBannerVideoLayer: React.FC<CategoryBannerVideoLayerProps> = ({
         <button
           type="button"
           onClick={handleTogglePlay}
-          className="absolute inset-0 z-25 flex items-center justify-center bg-slate-950/35 hover:bg-slate-950/45 transition-colors cursor-pointer pointer-events-auto"
+          className="absolute inset-0 z-25 flex items-center justify-center bg-transparent transition-colors cursor-pointer pointer-events-auto"
           aria-label="Reproducir video"
         >
           <span className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass-btn-overlay text-xs font-bold">
@@ -422,17 +444,8 @@ const CategoryBannerVideoLayer: React.FC<CategoryBannerVideoLayerProps> = ({
   );
 };
 
-export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(({
+export const CategorySubcategoriesStrip: React.FC<CategorySubcategoriesStripProps> = React.memo(({
   title,
-  description,
-  kicker,
-  backgroundImage,
-  heroSlides,
-  activeSlideIndex: controlledHeroIndex,
-  showHeroBanner = true,
-  showFloatingCarousel = true,
-  floatingSlides,
-  activeFloatingSlideIndex: controlledFloatingIndex,
   showSubcategories = true,
   subcategoriesTitle = '¿Qué categoría buscás?',
   subcategoriesSubtitle,
@@ -442,28 +455,11 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
   onSelectSubcategory,
   onSubcategoryPhotoUpload,
   styleConfig,
-  products = [],
-  onSelectProduct,
-  onNavigateLink,
-  previewViewport,
   className = '',
 }) => {
-  const rootRef = useRef<HTMLDivElement>(null);
   const subCarouselRef = useRef<HTMLDivElement>(null);
-
-  const [currentHeroIdx, setCurrentHeroIdx] = useState(0);
-  const [currentFloatingIdx, setCurrentFloatingIdx] = useState(0);
-  const [isHeroPaused, setIsHeroPaused] = useState(false);
-  const [isFloatingPaused, setIsFloatingPaused] = useState(false);
-  const [heroTimerResetKey, setHeroTimerResetKey] = useState(0);
-  const [floatingTimerResetKey, setFloatingTimerResetKey] = useState(0);
   const [subScrollState, setSubScrollState] = useState({ left: false, right: false });
-
-  const { canAutoplay, isInViewport, prefersReducedMotion, prefersSaveData } =
-    useCarouselRuntimeGuards(rootRef);
-
-  const isHeroEffectivelyPaused = isHeroPaused;
-  const isFloatingEffectivelyPaused = isFloatingPaused;
+  const { prefersReducedMotion } = useCarouselRuntimeGuards(subCarouselRef);
 
   const resolvedStyle: CategoryBannerStyleConfig = useMemo(
     () => ({
@@ -482,85 +478,6 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
     () => subcategories.filter((s) => s.isActive !== false),
     [subcategories]
   );
-
-  // Banner 1 (Superior): soporta múltiples slides independientes
-  const resolvedHeroSlides = useMemo<CategoryHeroSlide[]>(() => {
-    if (Array.isArray(heroSlides)) {
-      return heroSlides.filter((s) => s.isActive !== false);
-    }
-    return [
-      {
-        id: 'primary',
-        kicker: kicker || '',
-        title,
-        description: description || '',
-        backgroundImage: backgroundImage || '',
-        isActive: true,
-      },
-    ];
-  }, [heroSlides, kicker, title, description, backgroundImage]);
-
-  // Banner 2 (Inferior / Flotante): segundo carrusel independiente (acepta imágenes o videos)
-  const resolvedFloatingSlides = useMemo<CategoryFloatingSlide[]>(() => {
-    if (Array.isArray(floatingSlides)) {
-      return floatingSlides.filter(
-        (s) =>
-          s.isActive !== false &&
-          (Boolean(s.image?.trim()) || Boolean(s.videoUrl?.trim()))
-      );
-    }
-    if (backgroundImage) {
-      return [
-        {
-          id: 'float-default',
-          image: backgroundImage,
-          title,
-          caption: description,
-          isActive: true,
-        },
-      ];
-    }
-    return [];
-  }, [floatingSlides, backgroundImage, title, description]);
-
-  const [failedVideoUrls, setFailedVideoUrls] = useState<Record<string, string>>({});
-  const markVideoFailed = useCallback((id: string, rawUrl?: string) => {
-    const clean = (rawUrl || '').trim();
-    if (!clean) return;
-    setFailedVideoUrls((prev) => (prev[id] === clean ? prev : { ...prev, [id]: clean }));
-  }, []);
-
-  useEffect(() => {
-    if (currentHeroIdx >= resolvedHeroSlides.length) {
-      setCurrentHeroIdx(Math.max(0, resolvedHeroSlides.length - 1));
-    }
-  }, [resolvedHeroSlides.length, currentHeroIdx]);
-
-  useEffect(() => {
-    if (currentFloatingIdx >= resolvedFloatingSlides.length) {
-      setCurrentFloatingIdx(Math.max(0, resolvedFloatingSlides.length - 1));
-    }
-  }, [resolvedFloatingSlides.length, currentFloatingIdx]);
-
-  useEffect(() => {
-    if (
-      typeof controlledHeroIndex === 'number' &&
-      controlledHeroIndex >= 0 &&
-      controlledHeroIndex < resolvedHeroSlides.length
-    ) {
-      setCurrentHeroIdx(controlledHeroIndex);
-    }
-  }, [controlledHeroIndex, resolvedHeroSlides.length]);
-
-  useEffect(() => {
-    if (
-      typeof controlledFloatingIndex === 'number' &&
-      controlledFloatingIndex >= 0 &&
-      controlledFloatingIndex < resolvedFloatingSlides.length
-    ) {
-      setCurrentFloatingIdx(controlledFloatingIndex);
-    }
-  }, [controlledFloatingIndex, resolvedFloatingSlides.length]);
 
   const updateSubScrollState = useCallback(() => {
     const el = subCarouselRef.current;
@@ -610,19 +527,464 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
     });
   };
 
-  // Navegación independiente Carrusel 1 (Banner Superior)
-  const goToHeroSlide = useCallback(
-    (targetIndex: number, isManual = true) => {
-      if (resolvedHeroSlides.length === 0) return;
-      const clamped =
-        (targetIndex + resolvedHeroSlides.length) % resolvedHeroSlides.length;
-      setCurrentHeroIdx(clamped);
-      if (isManual) {
-        setHeroTimerResetKey((k) => k + 1);
-      }
-    },
-    [resolvedHeroSlides.length]
+  if (!showSubcategories || visibleSubcategories.length === 0) {
+    return null;
+  }
+
+  const isTransparentRow = Boolean(
+    resolvedStyle.carouselTransparent ||
+      resolvedStyle.carouselBgMode === 'transparent'
   );
+  const pirateTextureStyle = buildPirateTextureStyle({
+    texture: resolvedStyle.carouselTexture,
+    color: resolvedStyle.carouselTextureColor,
+    opacityPct: resolvedStyle.carouselTextureOpacity,
+    bgHex: resolvedStyle.carouselBgColor,
+    isTransparentBg: isTransparentRow,
+  });
+  const marbleBevelStyle =
+    pirateTextureStyle && !isTransparentRow
+      ? buildMarbleBevelOverlayStyle(
+          resolvedStyle.carouselTexture,
+          resolvedStyle.carouselTextureColor
+        )
+      : undefined;
+
+  const rowLayout = resolvedStyle.carouselRowLayout || 'floating';
+  const isFloatingRow = rowLayout === 'floating';
+  const rowRadiusId = resolvedStyle.carouselRowRadius || 'rounded';
+  const rowRadiusDef =
+    CATEGORY_ROW_RADIUS_OPTIONS.find((r) => r.id === rowRadiusId) ||
+    CATEGORY_ROW_RADIUS_OPTIONS[2];
+  const rowBorderWidth =
+    typeof resolvedStyle.carouselRowBorderWidth === 'number' &&
+    Number.isFinite(resolvedStyle.carouselRowBorderWidth)
+      ? Math.max(0, Math.min(4, Math.round(resolvedStyle.carouselRowBorderWidth)))
+      : 1;
+  const buttonRadiusId = resolvedStyle.carouselButtonRadius || 'pill';
+  const buttonRadiusClass =
+    CATEGORY_ROW_BUTTON_RADIUS_OPTIONS.find((r) => r.id === buttonRadiusId)
+      ?.className || 'rounded-full';
+  const isPillContainer = isFloatingRow && rowRadiusId === 'pill';
+
+  const stripContent = (
+    <div
+      style={{
+        ...cssVars,
+        fontFamily: 'var(--cat-banner-font-family)',
+        background: 'var(--cat-carousel-background)',
+        borderStyle: 'solid',
+        borderColor: isTransparentRow
+          ? 'transparent'
+          : marbleBevelStyle
+            ? 'rgba(255, 255, 255, 0.35)'
+            : 'var(--cat-carousel-border)',
+        ...(isFloatingRow
+          ? {
+              borderWidth: isTransparentRow ? '0px' : `${rowBorderWidth}px`,
+            }
+          : {
+              borderTopWidth: isTransparentRow ? '0px' : `${rowBorderWidth}px`,
+              borderBottomWidth: isTransparentRow ? '0px' : `${rowBorderWidth}px`,
+              borderLeftWidth: '0px',
+              borderRightWidth: '0px',
+            }),
+      }}
+      className={`relative z-20 overflow-hidden transition-all py-2 sm:py-2.5 ${
+        isFloatingRow
+          ? `max-w-5xl mx-auto w-full ${rowRadiusDef.className} ${
+              isTransparentRow
+                ? ''
+                : 'shadow-[0_8px_24px_rgba(15,23,42,0.10)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.45)]'
+            }`
+          : 'w-full'
+      } ${!isFloatingRow ? className : ''}`}
+    >
+      {pirateTextureStyle && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0"
+          style={pirateTextureStyle}
+        />
+      )}
+      {marbleBevelStyle && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0"
+          style={marbleBevelStyle}
+        />
+      )}
+      <div
+        className={`relative z-10 ${
+          isFloatingRow
+            ? isPillContainer
+              ? 'px-4 sm:px-7'
+              : 'px-3 sm:px-5'
+            : 'max-w-5xl mx-auto px-2.5 sm:px-5'
+        }`}
+      >
+        {subcategoriesTitle.trim() && (
+          <h2 className="sr-only">
+            {subcategoriesTitle}{' '}
+            {showCategorySubtitle && subcategoriesSubtitle
+              ? subcategoriesSubtitle
+              : ''}
+          </h2>
+        )}
+
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => scrollSubCarousel('left')}
+            disabled={!subScrollState.left}
+            aria-label="Desplazar subcategorías a la izquierda"
+            className={`hidden md:flex shrink-0 w-8 h-8 ${buttonRadiusClass} bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-100 hover:bg-[#4BA2B6] hover:border-[#4BA2B6] hover:text-white disabled:bg-slate-100 disabled:dark:bg-slate-800 disabled:border-slate-200 disabled:dark:border-slate-700 disabled:text-slate-300 disabled:dark:text-slate-600 disabled:pointer-events-none shadow-xs items-center justify-center transition-colors cursor-pointer`}
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <div className="relative flex-1 min-w-0">
+            {!isTransparentRow && !pirateTextureStyle && subScrollState.left && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 z-10 w-6 bg-gradient-to-r from-[var(--cat-carousel-bg)] to-transparent"
+              />
+            )}
+            {!isTransparentRow && !pirateTextureStyle && subScrollState.right && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-[var(--cat-carousel-bg-end)] to-transparent"
+              />
+            )}
+            <div
+              ref={subCarouselRef}
+              role="listbox"
+              aria-label={`Subcategorías de ${title}`}
+              className="w-full flex items-start gap-2 sm:gap-3 overflow-x-auto touch-scroll-x snap-x snap-mandatory py-0.5 px-0.5"
+            >
+              {visibleSubcategories.map((sub) => {
+                const isSelected = selectedSubcategoryId === sub.id;
+                const displayImage = sub.preferIcon ? undefined : sub.image;
+
+                return (
+                  <div
+                    key={sub.id}
+                    className="relative shrink-0 w-[64px] sm:w-[72px] snap-start flex flex-col items-center"
+                  >
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() =>
+                        onSelectSubcategory?.(isSelected ? null : sub.id)
+                      }
+                      className={`group w-full flex flex-col items-center gap-1 text-center cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--cat-sub-active-border)] ${buttonRadiusClass} py-1 px-0.5`}
+                    >
+                      {(() => {
+                        const shape = resolvedStyle.subItemShape || 'circle';
+                        const shapeRadiusClass =
+                          shape === 'squircle' ? 'rounded-xl' : 'rounded-full';
+                        const shapeBorderClass =
+                          shape === 'dashed-circle'
+                            ? 'border-2 border-dashed'
+                            : shape === 'double-ring'
+                              ? isSelected
+                                ? 'border-2 ring-2 ring-offset-1 ring-[var(--cat-sub-active-border)]'
+                                : 'border ring-1 ring-offset-1 ring-[var(--cat-sub-border)]'
+                              : isSelected
+                                ? 'border-2'
+                                : 'border';
+
+                        return (
+                          <div
+                            className={`relative w-[50px] h-[50px] sm:w-[56px] sm:h-[56px] ${shapeRadiusClass} ${shapeBorderClass} flex items-center justify-center overflow-hidden transition-all duration-200 ${
+                              isSelected
+                                ? 'bg-[var(--cat-sub-active-bg)] border-[var(--cat-sub-active-border)] shadow-sm scale-[1.04]'
+                                : 'bg-[var(--cat-sub-bg)] border-[var(--cat-sub-border)] shadow-xs group-hover:-translate-y-0.5 group-hover:shadow-sm group-hover:border-[var(--cat-sub-hover-border)]'
+                            }`}
+                            style={
+                              isSelected && shape !== 'double-ring'
+                                ? {
+                                    boxShadow:
+                                      '0 0 0 2px color-mix(in srgb, var(--cat-sub-active-border) 28%, transparent)',
+                                  }
+                                : undefined
+                            }
+                          >
+                            {displayImage ? (
+                              <OptimizedImage
+                                src={displayImage}
+                                alt={sub.label}
+                                imageVariant="thumb"
+                                loading="lazy"
+                                width={56}
+                                height={56}
+                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-108"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center p-1.5">
+                                {renderSubcategoryIcon(
+                                  sub.iconKey as SubcategoryIconKey,
+                                  isSelected,
+                                  `w-5 h-5 sm:w-6 sm:h-6 transition-colors ${
+                                    isSelected
+                                      ? 'text-[var(--cat-sub-active-title-color)]'
+                                      : 'text-slate-600 dark:text-slate-300 group-hover:text-[var(--cat-sub-active-title-color)]'
+                                  }`
+                                )}
+                              </div>
+                            )}
+
+                            {isSelected && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-[var(--cat-sub-active-border)] text-white flex items-center justify-center shadow-xs ring-1 ring-white"
+                              >
+                                <Check className="w-2.5 h-2.5 stroke-[3]" />
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      <div className="w-full flex flex-col items-center gap-0.5">
+                        <span
+                          className={`text-[10px] sm:text-[11px] leading-[1.15] line-clamp-1 transition-colors ${
+                            isSelected
+                              ? 'font-bold text-[var(--cat-sub-active-title-color)]'
+                              : `font-medium text-[var(--cat-sub-title-color)] ${
+                                  isTransparentRow
+                                    ? 'dark:text-slate-200'
+                                    : ''
+                                } group-hover:text-[var(--cat-sub-active-title-color)]`
+                          }`}
+                        >
+                          {sub.label}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={`h-0.5 rounded-full transition-all duration-200 ${
+                            isSelected
+                              ? 'w-5 bg-[var(--cat-sub-active-border)]'
+                              : 'w-0 bg-transparent group-hover:w-3 group-hover:bg-[var(--cat-sub-hover-border)]'
+                          }`}
+                        />
+                      </div>
+                    </button>
+
+                    {onSubcategoryPhotoUpload && (
+                      <label
+                        title={`Subir foto para ${sub.label}`}
+                        className="absolute top-0 right-0.5 z-30 w-5 h-5 rounded-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-[#4BA2B6] hover:bg-[#4BA2B6] hover:text-white hover:border-[#4BA2B6] flex items-center justify-center shadow-xs cursor-pointer transition-colors"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Camera className="w-3 h-3" />
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (file) {
+                              onSubcategoryPhotoUpload(sub.id, file);
+                            }
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {selectedSubcategoryId && onSelectSubcategory && (
+              <button
+                type="button"
+                onClick={() => onSelectSubcategory(null)}
+                className={`min-h-[30px] inline-flex items-center gap-1 px-3 py-1 ${buttonRadiusClass} bg-[#4BA2B6] hover:bg-[#3E8DA0] border border-[#4BA2B6] text-[10.5px] font-bold text-white shadow-xs transition-colors cursor-pointer`}
+                title="Limpiar subcategoría"
+              >
+                <span className="hidden sm:inline">Todas</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => scrollSubCarousel('right')}
+              disabled={!subScrollState.right}
+              aria-label="Desplazar subcategorías a la derecha"
+              className={`hidden md:flex w-8 h-8 ${buttonRadiusClass} bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-100 hover:bg-[#4BA2B6] hover:border-[#4BA2B6] hover:text-white disabled:bg-slate-100 disabled:dark:bg-slate-800 disabled:border-slate-200 disabled:dark:border-slate-700 disabled:text-slate-300 disabled:dark:text-slate-600 disabled:pointer-events-none shadow-xs items-center justify-center transition-colors cursor-pointer`}
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (isFloatingRow) {
+    return (
+      <div className={`w-full px-2.5 sm:px-4 py-2 sm:py-2.5 ${className}`}>
+        {stripContent}
+      </div>
+    );
+  }
+
+  return stripContent;
+});
+
+export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(({
+  categoryId = 'all',
+  title,
+  description,
+  kicker,
+  backgroundImage,
+  heroSlides,
+  activeSlideIndex: controlledHeroIndex,
+  showHeroBanner = true,
+  heroAutoplaySeconds = HERO_AUTOPLAY_SECONDS,
+  heroCountdown = DEFAULT_HERO_COUNTDOWN,
+  heroInactiveMode = 'hidden',
+  heroReplacementGridTitle,
+  heroReplacementGridSubtitle,
+  heroReplacementProductIds,
+  heroReplacementMaxItems,
+  showFloatingCarousel = true,
+  floatingSlides,
+  activeFloatingSlideIndex: controlledFloatingIndex,
+  showSubcategories = true,
+  subcategoriesTitle = '¿Qué categoría buscás?',
+  subcategoriesSubtitle,
+  showCategorySubtitle = true,
+  subcategories,
+  selectedSubcategoryId = null,
+  onSelectSubcategory,
+  onSubcategoryPhotoUpload,
+  styleConfig,
+  showSecondaryBanners = true,
+  secondaryBanners,
+  products = [],
+  onSelectCategory,
+  onSelectProduct,
+  onNavigateLink,
+  scrollToCatalog,
+  favoritesSet,
+  onToggleFavorite,
+  onAddToCart,
+  onBuyNow,
+  storeCardBackground,
+  flashBannerPalette,
+  previewViewport,
+  subcategoriesPlacement = 'bottom',
+  betweenHeroAndSubcategoriesSlot,
+  className = '',
+}) => {
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  const [currentFloatingIdx, setCurrentFloatingIdx] = useState(0);
+  const [isFloatingPaused, setIsFloatingPaused] = useState(false);
+  const [floatingTimerResetKey, setFloatingTimerResetKey] = useState(0);
+
+  const { canAutoplay, isInViewport, prefersReducedMotion, prefersSaveData } =
+    useCarouselRuntimeGuards(rootRef);
+
+  const isFloatingEffectivelyPaused = isFloatingPaused;
+
+  const activeViewport = useStorefrontViewport(previewViewport);
+
+  const resolvedStyle: CategoryBannerStyleConfig = useMemo(() => {
+    const devOv =
+      activeViewport === 'desktop'
+        ? styleConfig?.desktopOverride?.style
+        : styleConfig?.mobileOverride?.style;
+    return {
+      ...DEFAULT_CATEGORY_STYLE_CONFIG,
+      ...(styleConfig || {}),
+      ...(devOv || {}),
+    };
+  }, [styleConfig, activeViewport]);
+
+  const cssVars = useMemo(
+    () => buildCategoryBannerCssVars(resolvedStyle),
+    [resolvedStyle]
+  );
+
+  const visibleSubcategories = useMemo(
+    () => subcategories.filter((s) => s.isActive !== false),
+    [subcategories]
+  );
+
+  // Banner 1 (Superior): soporta múltiples slides independientes
+  const resolvedHeroSlides = useMemo<CategoryHeroSlide[]>(() => {
+    if (Array.isArray(heroSlides)) {
+      return heroSlides
+        .map((s) => resolveCategoryHeroSlideForDevice(s, activeViewport))
+        .filter((s) => s.isActive !== false);
+    }
+    return [
+      {
+        id: 'primary',
+        kicker: kicker || '',
+        title,
+        description: description || '',
+        backgroundImage: backgroundImage || '',
+        isActive: true,
+      },
+    ];
+  }, [heroSlides, activeViewport, kicker, title, description, backgroundImage]);
+
+  // Banner 2 (Inferior / Flotante): segundo carrusel independiente (acepta imágenes o videos)
+  const resolvedFloatingSlides = useMemo<CategoryFloatingSlide[]>(() => {
+    if (Array.isArray(floatingSlides)) {
+      return floatingSlides
+        .map((s) => resolveCategoryFloatingSlideForDevice(s, activeViewport))
+        .filter(
+          (s) =>
+            s.isActive !== false &&
+            (Boolean(s.image?.trim()) || Boolean(s.videoUrl?.trim()))
+        );
+    }
+    if (backgroundImage) {
+      return [
+        {
+          id: 'float-default',
+          image: backgroundImage,
+          title,
+          caption: description,
+          isActive: true,
+        },
+      ];
+    }
+    return [];
+  }, [floatingSlides, activeViewport, backgroundImage, title, description]);
+
+  const [failedVideoUrls, setFailedVideoUrls] = useState<Record<string, string>>({});
+  const markVideoFailed = useCallback((id: string, rawUrl?: string) => {
+    const clean = (rawUrl || '').trim();
+    if (!clean) return;
+    setFailedVideoUrls((prev) => (prev[id] === clean ? prev : { ...prev, [id]: clean }));
+  }, []);
+
+  useEffect(() => {
+    if (currentFloatingIdx >= resolvedFloatingSlides.length) {
+      setCurrentFloatingIdx(Math.max(0, resolvedFloatingSlides.length - 1));
+    }
+  }, [resolvedFloatingSlides.length, currentFloatingIdx]);
+
+  useEffect(() => {
+    if (
+      typeof controlledFloatingIndex === 'number' &&
+      controlledFloatingIndex >= 0 &&
+      controlledFloatingIndex < resolvedFloatingSlides.length
+    ) {
+      setCurrentFloatingIdx(controlledFloatingIndex);
+    }
+  }, [controlledFloatingIndex, resolvedFloatingSlides.length]);
 
   // Navegación independiente Carrusel 2 (Banner Flotante Inferior)
   const goToFloatingSlide = useCallback(
@@ -639,17 +1001,6 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
     [resolvedFloatingSlides.length]
   );
 
-  const heroSwipe = useGpuSwipeTrack({
-    slideCount: resolvedHeroSlides.length,
-    currentIndex: currentHeroIdx,
-    onChangeIndex: (next) => goToHeroSlide(next, true),
-    onInteractionStart: () => setIsHeroPaused(true),
-    onInteractionEnd: () => {
-      setIsHeroPaused(false);
-      setHeroTimerResetKey((k) => k + 1);
-    },
-  });
-
   const floatingSwipe = useGpuSwipeTrack({
     slideCount: resolvedFloatingSlides.length,
     currentIndex: currentFloatingIdx,
@@ -661,25 +1012,16 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
     },
   });
 
-  const hasVisibleHero = showHeroBanner && resolvedHeroSlides.length > 0;
+  const hasVisibleHero =
+    (showHeroBanner && resolvedHeroSlides.length > 0) ||
+    (!showHeroBanner && heroInactiveMode === 'product-grid');
   const hasVisibleFloating =
     showFloatingCarousel && resolvedFloatingSlides.length > 0;
 
-  const heroSlideImages = useMemo(
-    () => resolvedHeroSlides.map((s) => s.backgroundImage),
-    [resolvedHeroSlides]
-  );
   const floatingSlideImages = useMemo(
     () => resolvedFloatingSlides.map((s) => s.image),
     [resolvedFloatingSlides]
   );
-
-  useCarouselImagePreload({
-    imageUrls: heroSlideImages,
-    currentIndex: currentHeroIdx,
-    enabled: hasVisibleHero && isInViewport && resolvedHeroSlides.length > 1,
-    prefersSaveData,
-  });
 
   useCarouselImagePreload({
     imageUrls: floatingSlideImages,
@@ -689,26 +1031,76 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
     prefersSaveData,
   });
 
-  // Rotación automática cada 5s independiente para Carrusel Banner Superior (pausada si está oculto o pausado)
-  useEffect(() => {
-    if (
-      !hasVisibleHero ||
-      resolvedHeroSlides.length <= 1 ||
-      isHeroEffectivelyPaused ||
-      !canAutoplay
-    ) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setCurrentHeroIdx((prev) => (prev + 1) % resolvedHeroSlides.length);
-    }, 5000);
-    return () => window.clearInterval(timer);
+  const heroDelegateSettings = useMemo(() => {
+    const categoryProducts =
+      categoryId && categoryId !== 'all'
+        ? products.filter((p) => p.category === categoryId)
+        : products;
+    const syntheticConfig: CategoryBannerConfig = {
+      categoryId: categoryId || 'all',
+      enabled: true,
+      showHeroBanner,
+      heroKicker: kicker || '',
+      heroTitle: title,
+      heroDescription: description || '',
+      heroBackgroundImage: backgroundImage || '',
+      heroSlides: resolvedHeroSlides,
+      heroAutoplaySeconds,
+      heroCountdown,
+      heroInactiveMode,
+      heroReplacementGridTitle,
+      heroReplacementGridSubtitle,
+      heroReplacementProductIds,
+      heroReplacementMaxItems,
+      showFloatingCarousel,
+      floatingSlides: resolvedFloatingSlides,
+      styleConfig: {
+        ...resolvedStyle,
+        showSecondaryBanners: showSecondaryBanners !== false,
+        secondaryBanners,
+      },
+      showBrandFilter: true,
+      showFiltersButton: true,
+      showQuickFilters: true,
+      quickFilters: [],
+      showSubcategories,
+      subcategoriesTitle,
+      subcategoriesSubtitle: subcategoriesSubtitle || '',
+      showCategorySubtitle,
+      surfaceTheme: 'sky',
+      subcategories,
+    };
+    return categoryConfigToHeroSettings(
+      syntheticConfig,
+      { id: categoryId || 'all', label: title },
+      categoryProducts
+    );
   }, [
-    hasVisibleHero,
-    resolvedHeroSlides.length,
-    isHeroEffectivelyPaused,
-    canAutoplay,
-    heroTimerResetKey,
+    categoryId,
+    products,
+    showHeroBanner,
+    kicker,
+    title,
+    description,
+    backgroundImage,
+    resolvedHeroSlides,
+    heroAutoplaySeconds,
+    heroCountdown,
+    heroInactiveMode,
+    heroReplacementGridTitle,
+    heroReplacementGridSubtitle,
+    heroReplacementProductIds,
+    heroReplacementMaxItems,
+    showFloatingCarousel,
+    resolvedFloatingSlides,
+    resolvedStyle,
+    showSecondaryBanners,
+    secondaryBanners,
+    showSubcategories,
+    subcategoriesTitle,
+    subcategoriesSubtitle,
+    showCategorySubtitle,
+    subcategories,
   ]);
 
   // Rotación automática cada 5s independiente para Carrusel Banner Flotante (pausada si está oculto o pausado)
@@ -735,90 +1127,20 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
     floatingTimerResetKey,
   ]);
 
+  const showSubStripHere =
+    subcategoriesPlacement !== 'hidden' &&
+    showSubcategories &&
+    visibleSubcategories.length > 0;
+
   if (
     !hasVisibleHero &&
     !hasVisibleFloating &&
-    (!showSubcategories || visibleSubcategories.length === 0)
+    !showSubStripHere &&
+    !betweenHeroAndSubcategoriesSlot
   ) {
     return null;
   }
 
-  const titleTrackingClass = FONT_TRACKING_CLASS[resolvedStyle.fontFamily];
-  const titleSizeClass =
-    previewViewport === 'mobile'
-      ? TITLE_SCALE_MOBILE_CLASS[resolvedStyle.titleScale]
-      : previewViewport === 'desktop'
-        ? TITLE_SCALE_DESKTOP_CLASS[resolvedStyle.titleScale]
-        : TITLE_SCALE_CLASS[resolvedStyle.titleScale];
-
-  const effectiveBorderWidth = Math.max(0, resolvedStyle.bannerBorderWidth || 0);
-  const hasRadius = resolvedStyle.bannerRadius !== 'none';
-  const effectiveBannerRadius = hasRadius ? 'var(--cat-banner-radius)' : '20px';
-
-  const heroBorderInlineStyle: React.CSSProperties = (() => {
-    const base: React.CSSProperties = {
-      borderRadius: effectiveBannerRadius,
-      borderColor: 'var(--cat-banner-border-color)',
-    };
-    const w = effectiveBorderWidth;
-    switch (resolvedStyle.bannerBorderStyle) {
-      case 'dashed':
-        return {
-          ...base,
-          borderStyle: 'dashed',
-          borderWidth: `${Math.max(1, w)}px`,
-        };
-      case 'dotted':
-        return {
-          ...base,
-          borderStyle: 'dotted',
-          borderWidth: `${Math.max(2, w)}px`,
-        };
-      case 'double':
-        return {
-          ...base,
-          borderStyle: 'double',
-          borderWidth: `${Math.max(3, w + 2)}px`,
-        };
-      case 'accent-left':
-        return {
-          ...base,
-          borderStyle: 'solid',
-          borderTopWidth: `${Math.min(1, w)}px`,
-          borderBottomWidth: `${Math.min(1, w)}px`,
-          borderRightWidth: '0px',
-          borderLeftWidth: `${Math.max(5, w * 2)}px`,
-        };
-      case 'glow-ring':
-        return {
-          ...base,
-          borderStyle: 'solid',
-          borderWidth: `${Math.max(1, w)}px`,
-          boxShadow:
-            '0 0 0 3px color-mix(in srgb, var(--cat-banner-border-color) 28%, transparent), 0 12px 26px -10px color-mix(in srgb, var(--cat-banner-border-color) 45%, transparent)',
-        };
-      case 'offset-frame':
-        return {
-          ...base,
-          borderStyle: 'solid',
-          borderWidth: `${Math.max(1, w)}px`,
-        };
-      case 'solid':
-      default:
-        if (w <= 0) {
-          return {
-            borderRadius: effectiveBannerRadius,
-          };
-        }
-        return {
-          ...base,
-          borderStyle: 'solid',
-          borderWidth: `${w}px`,
-        };
-    }
-  })();
-
-  const hasMultipleHeroSlides = resolvedHeroSlides.length > 1;
   const hasMultipleFloatingSlides = resolvedFloatingSlides.length > 1;
 
   return (
@@ -830,793 +1152,116 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
       }}
       className={`w-full overflow-hidden ${className}`}
     >
-      {/* 1. FRANJA SUPERIOR COMPACTA Y FINA DE SUBCATEGORÍAS CIRCULARES */}
-      {showSubcategories && visibleSubcategories.length > 0 && (() => {
-        const isTransparentRow = Boolean(
-          resolvedStyle.carouselTransparent ||
-            resolvedStyle.carouselBgMode === 'transparent'
-        );
-        const pirateTextureStyle = buildPirateTextureStyle({
-          texture: resolvedStyle.carouselTexture,
-          color: resolvedStyle.carouselTextureColor,
-          opacityPct: resolvedStyle.carouselTextureOpacity,
-          bgHex: resolvedStyle.carouselBgColor,
-          isTransparentBg: isTransparentRow,
-        });
-        const marbleBevelStyle =
-          pirateTextureStyle && !isTransparentRow
-            ? buildMarbleBevelOverlayStyle(
-                resolvedStyle.carouselTexture,
-                resolvedStyle.carouselTextureColor
-              )
-            : undefined;
-        return (
-        <div
-          style={{ background: 'var(--cat-carousel-background)' }}
-          className={`relative z-20 overflow-hidden backdrop-blur-md ${
-            isTransparentRow
-              ? 'border-b-0'
-              : marbleBevelStyle
-                ? 'border-y border-white/30 dark:border-white/15 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.18)]'
-                : 'border-b border-[var(--cat-carousel-border)] shadow-[0_6px_20px_-8px_rgba(15,23,42,0.12)]'
-          } transition-colors py-1.5 sm:py-2`}
-        >
-          {pirateTextureStyle && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-0"
-              style={pirateTextureStyle}
-            />
-          )}
-          {pirateTextureStyle && !marbleBevelStyle && !isTransparentRow && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-b from-white/15 via-transparent to-slate-950/10"
-            />
-          )}
-          {marbleBevelStyle && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-0"
-              style={marbleBevelStyle}
-            />
-          )}
-          <div className="relative z-10 max-w-5xl mx-auto px-2.5 sm:px-5">
-            {subcategoriesTitle.trim() && (
-              <h2 className="sr-only">
-                {subcategoriesTitle}{' '}
-                {showCategorySubtitle && subcategoriesSubtitle
-                  ? subcategoriesSubtitle
-                  : ''}
-              </h2>
-            )}
+      {/* 1. FRANJA DE PRECATEGORÍAS (solo arriba si subcategoriesPlacement === 'top') */}
+      {subcategoriesPlacement === 'top' && showSubStripHere && (
+        <CategorySubcategoriesStrip
+          title={title}
+          showSubcategories={showSubcategories}
+          subcategoriesTitle={subcategoriesTitle}
+          subcategoriesSubtitle={subcategoriesSubtitle}
+          showCategorySubtitle={showCategorySubtitle}
+          subcategories={subcategories}
+          selectedSubcategoryId={selectedSubcategoryId}
+          onSelectSubcategory={onSelectSubcategory}
+          onSubcategoryPhotoUpload={onSubcategoryPhotoUpload}
+          styleConfig={resolvedStyle}
+        />
+      )}
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={() => scrollSubCarousel('left')}
-                disabled={!subScrollState.left}
-                aria-label="Desplazar subcategorías a la izquierda"
-                className="hidden md:flex shrink-0 w-7 h-7 rounded-full glass-btn-icon text-slate-600 dark:text-slate-300 hover:border-[var(--cat-sub-active-border)] hover:text-[var(--cat-sub-active-title-color)] disabled:opacity-35 disabled:pointer-events-none items-center justify-center cursor-pointer"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-
-              <div className="relative flex-1 min-w-0">
-                {!isTransparentRow && !pirateTextureStyle && subScrollState.left && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-0 z-10 w-6 bg-gradient-to-r from-[var(--cat-carousel-bg)] to-transparent"
-                  />
-                )}
-                {!isTransparentRow && !pirateTextureStyle && subScrollState.right && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-[var(--cat-carousel-bg-end)] to-transparent"
-                  />
-                )}
-                <div
-                  ref={subCarouselRef}
-                  role="listbox"
-                  aria-label={`Subcategorías de ${title}`}
-                  className="w-full flex items-start gap-2 sm:gap-3 overflow-x-auto touch-scroll-x snap-x snap-mandatory py-0.5 px-0.5"
-                >
-                {visibleSubcategories.map((sub) => {
-                  const isSelected = selectedSubcategoryId === sub.id;
-                  const displayImage = sub.preferIcon ? undefined : sub.image;
-
-                  return (
-                    <div
-                      key={sub.id}
-                      className="relative shrink-0 w-[62px] sm:w-[70px] snap-start flex flex-col items-center"
-                    >
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() =>
-                          onSelectSubcategory?.(isSelected ? null : sub.id)
-                        }
-                        className="group w-full flex flex-col items-center gap-1 text-center cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--cat-sub-active-border)] rounded-lg py-0.5"
-                      >
-                        {(() => {
-                          const shape = resolvedStyle.subItemShape || 'circle';
-                          const shapeRadiusClass =
-                            shape === 'squircle' ? 'rounded-xl' : 'rounded-full';
-                          const shapeBorderClass =
-                            shape === 'dashed-circle'
-                              ? 'border-2 border-dashed'
-                              : shape === 'double-ring'
-                              ? isSelected
-                                ? 'border-2 ring-2 ring-offset-1 ring-[var(--cat-sub-active-border)]'
-                                : 'border ring-1 ring-offset-1 ring-[var(--cat-sub-border)]'
-                              : isSelected
-                              ? 'border-2'
-                              : 'border';
-
-                          return (
-                            <div
-                              className={`relative w-[50px] h-[50px] sm:w-[56px] sm:h-[56px] ${shapeRadiusClass} ${shapeBorderClass} flex items-center justify-center overflow-hidden transition-all duration-200 ${
-                                isSelected
-                                  ? 'bg-[var(--cat-sub-active-bg)] border-[var(--cat-sub-active-border)] shadow-sm scale-[1.04]'
-                                  : 'bg-[var(--cat-sub-bg)] border-[var(--cat-sub-border)] shadow-2xs group-hover:-translate-y-0.5 group-hover:shadow-sm group-hover:border-[var(--cat-sub-hover-border)]'
-                              }`}
-                              style={
-                                isSelected && shape !== 'double-ring'
-                                  ? {
-                                      boxShadow:
-                                        '0 0 0 2px color-mix(in srgb, var(--cat-sub-active-border) 24%, transparent)',
-                                    }
-                                  : undefined
-                              }
-                            >
-                              {displayImage ? (
-                                <OptimizedImage
-                                  src={displayImage}
-                                  alt={sub.label}
-                                  imageVariant="thumb"
-                                  loading="lazy"
-                                  width={56}
-                                  height={56}
-                                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-108"
-                                />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center p-1.5">
-                                  {renderSubcategoryIcon(
-                                    sub.iconKey as SubcategoryIconKey,
-                                    isSelected,
-                                    `w-5 h-5 sm:w-6 sm:h-6 transition-colors ${
-                                      isSelected
-                                        ? 'text-[var(--cat-sub-active-title-color)]'
-                                        : 'text-slate-600 dark:text-slate-300 group-hover:text-[var(--cat-sub-active-title-color)]'
-                                    }`
-                                  )}
-                                </div>
-                              )}
-
-                              {isSelected && (
-                                <span
-                                  aria-hidden="true"
-                                  className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-[var(--cat-sub-active-border)] text-white flex items-center justify-center shadow-xs ring-1 ring-white"
-                                >
-                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })()}
-
-                        <div className="w-full flex flex-col items-center gap-0.5">
-                          <span
-                            className={`text-[10px] sm:text-[11px] leading-[1.15] line-clamp-1 transition-colors ${
-                              isSelected
-                                ? 'font-bold text-[var(--cat-sub-active-title-color)]'
-                                : `font-medium text-[var(--cat-sub-title-color)] ${
-                                    isTransparentRow
-                                      ? 'dark:text-slate-200'
-                                      : ''
-                                  } group-hover:text-[var(--cat-sub-active-title-color)]`
-                            }`}
-                          >
-                            {sub.label}
-                          </span>
-                          <span
-                            aria-hidden="true"
-                            className={`h-0.5 rounded-full transition-all duration-200 ${
-                              isSelected
-                                ? 'w-5 bg-[var(--cat-sub-active-border)] opacity-100'
-                                : 'w-0 bg-transparent opacity-0 group-hover:w-3 group-hover:bg-[var(--cat-sub-hover-border)] group-hover:opacity-60'
-                            }`}
-                          />
-                        </div>
-                      </button>
-
-                      {onSubcategoryPhotoUpload && (
-                        <label
-                          title={`Subir foto para ${sub.label}`}
-                          className="absolute top-0 right-0.5 z-30 w-5 h-5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-[#0284C7] dark:text-sky-300 hover:bg-sky-50 flex items-center justify-center shadow-sm cursor-pointer transition-transform hover:scale-105"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <Camera className="w-3 h-3" />
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = '';
-                              if (file) {
-                                onSubcategoryPhotoUpload(sub.id, file);
-                              }
-                            }}
-                          />
-                        </label>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-              </div>
-
-              <div className="flex items-center gap-1 shrink-0">
-                {selectedSubcategoryId && onSelectSubcategory && (
-                  <button
-                    type="button"
-                    onClick={() => onSelectSubcategory(null)}
-                    className="min-h-[28px] inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full glass-btn-surface text-[10px] font-semibold text-[var(--cat-sub-active-title-color)] cursor-pointer"
-                    title="Limpiar subcategoría"
-                  >
-                    <span className="hidden sm:inline">Todas</span>
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => scrollSubCarousel('right')}
-                  disabled={!subScrollState.right}
-                  aria-label="Desplazar subcategorías a la derecha"
-                  className="hidden md:flex w-7 h-7 rounded-full glass-btn-icon text-slate-600 dark:text-slate-300 hover:border-[var(--cat-sub-active-border)] hover:text-[var(--cat-sub-active-title-color)] disabled:opacity-35 disabled:pointer-events-none items-center justify-center cursor-pointer"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-        );
-      })()}
-
-      {/* 2. BANNER 1 (SUPERIOR - TARJETA REDONDEADA): CARRUSEL INDEPENDIENTE */}
+      {/* 2. BANNER 1 (SUPERIOR): RÉPLICA EXACTA DE DISEÑO, DIMENSIONES Y FUNCIONES DEL BANNER PRINCIPAL */}
       {hasVisibleHero && (
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 pt-3">
-          <div
-            onPointerEnter={(e) => {
-              if (e.pointerType === 'mouse') {
-                setIsHeroPaused(true);
-              }
-            }}
-            onPointerLeave={(e) => {
-              if (e.pointerType === 'mouse') {
-                setIsHeroPaused(false);
-              }
-            }}
-            onFocus={(e) => {
-              try {
-                if (e.target instanceof HTMLElement && e.target.matches(':focus-visible')) {
-                  setIsHeroPaused(true);
-                }
-              } catch {
-                // Ignore unsupported selector
-              }
-            }}
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                setIsHeroPaused(false);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (!hasMultipleHeroSlides) return;
-              if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                goToHeroSlide(currentHeroIdx - 1);
-              } else if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                goToHeroSlide(currentHeroIdx + 1);
-              }
-            }}
-            className="group/hero relative w-full rounded-[20px] overflow-hidden bg-[var(--cat-banner-bg)] border border-white/35 dark:border-white/15 ring-1 ring-inset ring-white/25 dark:ring-white/12 shadow-[0_16px_38px_-10px_rgba(15,23,42,0.28),0_4px_12px_-4px_rgba(2,132,199,0.16)] transition-all duration-300"
-            style={heroBorderInlineStyle}
-          >
-            {resolvedStyle.bannerBorderStyle === 'offset-frame' && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-2.5 sm:inset-3.5 z-20 border border-dashed"
-                style={{
-                  borderColor:
-                    'color-mix(in srgb, var(--cat-banner-border-color) 75%, white 25%)',
-                  borderRadius: hasRadius
-                    ? 'max(0px, calc(var(--cat-banner-radius) - 8px))'
-                    : '12px',
-                }}
-              />
-            )}
-
-            {/* Pista GPU 60fps del Carrusel 1 */}
-            <div
-              {...heroSwipe.touchHandlers}
-              role="region"
-              aria-roledescription="carrusel"
-              aria-label={`Banner principal de ${title}`}
-              style={{ transform: heroSwipe.trackTransform }}
-              className={`flex gpu-carousel-track touch-pan-y ${
-                hasMultipleHeroSlides
-                  ? heroSwipe.isDragging
-                    ? 'cursor-grabbing select-none'
-                    : 'cursor-grab select-none'
-                  : ''
-              } ${
-                heroSwipe.isDragging || prefersReducedMotion
-                  ? 'transition-none'
-                  : 'transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]'
-              }`}
-            >
-              {resolvedHeroSlides.map((slide, idx) => {
-                const hasText = Boolean(
-                  slide.kicker?.trim() ||
-                    slide.title?.trim() ||
-                    slide.description?.trim() ||
-                    slide.extra?.trim()
-                );
-                const slideKey = slide.id || `hero-${idx}`;
-                const parsedHeroVideo = parseVideoSource(slide.videoUrl);
-                const cleanHeroVideoUrl = (slide.videoUrl || '').trim();
-                const isVideoMode =
-                  Boolean(parsedHeroVideo) &&
-                  failedVideoUrls[slideKey] !== cleanHeroVideoUrl &&
-                  (slide.mediaMode === 'video' ||
-                    (slide.mediaMode !== 'image' && Boolean(cleanHeroVideoUrl)));
-
-                const slideBg1 = sanitizeHexColor(slide.bgColor);
-                const slideBg2 = sanitizeHexColor(slide.bgColorEnd);
-                const hasCustomHeroSlideBg = Boolean(slideBg1 || slideBg2);
-                const heroSlideScrimColor = slideBg1 || slideBg2;
-                const heroSlideBgCss =
-                  slideBg1 && slideBg2
-                    ? `linear-gradient(135deg, ${slideBg1}, ${slideBg2})`
-                    : slideBg1 || slideBg2;
-                const isLightHeroSlideBg =
-                  hasCustomHeroSlideBg && isLightOpaqueBg(slideBg1 || slideBg2);
-                const heroSlideInlineStyle: React.CSSProperties | undefined =
-                  hasCustomHeroSlideBg
-                    ? ({
-                        '--cat-banner-bg': heroSlideScrimColor,
-                        '--cat-banner-scrim': heroSlideScrimColor,
-                        ...(isLightHeroSlideBg
-                          ? {
-                              '--cat-banner-title-color': '#0F172A',
-                              '--cat-banner-desc-color': '#334155',
-                              '--cat-banner-kicker-color': '#0284C7',
-                            }
-                          : {}),
-                        background: heroSlideBgCss,
-                      } as React.CSSProperties)
-                    : undefined;
-
-                const heroSlideDest = resolveBannerDestination(products, {
-                  productId: slide.productId,
-                  linkUrl: slide.linkUrl,
-                  image: slide.backgroundImage,
-                  title: slide.title,
-                  matchByImage: true,
-                });
-                const isPreviewMode = Boolean(previewViewport);
-
-                const handleCategoryBannerNav = (
-                  e: React.MouseEvent,
-                  dest: ResolvedBannerDestination | null
-                ) => {
-                  if (isPreviewMode || !dest) {
-                    e.preventDefault();
-                    return;
-                  }
-                  if (dest.type === 'link' && dest.kind === 'external') {
-                    return;
-                  }
-                  e.preventDefault();
-                  if (dest.type === 'product') {
-                    if (onSelectProduct) {
-                      onSelectProduct(dest.product);
-                    } else if (onNavigateLink) {
-                      onNavigateLink(dest.href);
-                    }
-                    return;
-                  }
-                  if (onNavigateLink) {
-                    onNavigateLink(dest.href);
-                  }
-                };
-
-                return (
-                  <div
-                    key={slide.id || idx}
-                    role="group"
-                    aria-roledescription="diapositiva"
-                    aria-label={`${idx + 1} de ${resolvedHeroSlides.length}`}
-                    aria-hidden={idx !== currentHeroIdx}
-                    style={heroSlideInlineStyle}
-                    className={`relative w-full shrink-0 ${
-                      previewViewport === 'mobile'
-                        ? 'aspect-[16/9] min-h-[156px]'
-                        : previewViewport === 'desktop'
-                          ? 'aspect-[4/1] min-h-[232px]'
-                          : 'aspect-[16/9] sm:aspect-[8/3] lg:aspect-[4/1] min-h-[156px] sm:min-h-[204px] lg:min-h-[232px]'
-                    } flex items-center overflow-hidden ${
-                      hasCustomHeroSlideBg ? '' : 'bg-[var(--cat-banner-bg)]'
-                    }`}
-                  >
-                    {heroSlideDest && (
-                      <a
-                        data-swipe-slide="true"
-                        href={heroSlideDest.href}
-                        draggable={false}
-                        tabIndex={-1}
-                        aria-label={
-                          heroSlideDest.type === 'product'
-                            ? `${slide.title || heroSlideDest.product.title} — Ver detalles del producto`
-                            : `${slide.title || title} — Abrir enlace`
-                        }
-                        {...(heroSlideDest.type === 'link' &&
-                        heroSlideDest.kind === 'external' &&
-                        !isPreviewMode
-                          ? { target: '_blank', rel: 'noopener noreferrer' }
-                          : {})}
-                        onClick={(e) => handleCategoryBannerNav(e, heroSlideDest)}
-                        className={`absolute inset-0 z-[5] block focus:outline-hidden ${
-                          isPreviewMode ? 'pointer-events-none' : 'cursor-pointer'
-                        }`}
-                      />
-                    )}
-                    {isVideoMode || slide.backgroundImage ? (
-                      <>
-                        {isVideoMode ? (
-                          <CategoryBannerVideoLayer
-                            videoUrl={slide.videoUrl}
-                            posterUrl={slide.backgroundImage}
-                            title={slide.title || `${title} · Slide ${idx + 1}`}
-                            isActiveSlide={idx === currentHeroIdx}
-                            isViewportVisible={isInViewport}
-                            prefersSaveData={prefersSaveData}
-                            previewViewport={previewViewport}
-                            responsiveAspectRatios={{
-                              mobile: '16/9',
-                              tablet: '8/3',
-                              desktop: '4/1',
-                            }}
-                            onVideoError={() => markVideoFailed(slideKey, slide.videoUrl)}
-                          />
-                        ) : (
-                          <div className="absolute inset-0 pointer-events-none select-none">
-                            <OptimizedImage
-                              src={slide.backgroundImage}
-                              alt={slide.title || `${title} · Slide ${idx + 1}`}
-                              {...getSlideImageLoadingProps(
-                                idx,
-                                currentHeroIdx,
-                                resolvedHeroSlides.length,
-                                prefersSaveData
-                              )}
-                              className="w-full h-full object-cover object-center sm:object-right scale-[1.02] transition-transform duration-700"
-                            />
-                          </div>
-                        )}
-                        {hasText && (
-                          <div
-                            aria-hidden="true"
-                            className="absolute inset-0 pointer-events-none transition-opacity duration-150"
-                            style={{
-                              opacity: 'var(--cat-banner-overlay-opacity)',
-                            }}
-                          >
-                            {resolvedStyle.heroDesignStyle === 'curved-split' && (
-                              <>
-                                <div
-                                  className="absolute inset-0"
-                                  style={{
-                                    background:
-                                      'linear-gradient(96deg, var(--cat-banner-scrim) 0%, var(--cat-banner-scrim) 44%, color-mix(in srgb, var(--cat-banner-scrim) 82%, transparent) 64%, color-mix(in srgb, var(--cat-banner-scrim) 22%, transparent) 100%)',
-                                  }}
-                                />
-                                <div
-                                  className="hidden sm:block absolute -left-[12%] -top-[28%] w-[64%] h-[156%] rounded-[50%] pointer-events-none"
-                                  style={{ background: 'var(--cat-banner-scrim)' }}
-                                />
-                                <div
-                                  className="sm:hidden absolute -left-[18%] -top-[24%] w-[78%] h-[148%] rounded-[50%] pointer-events-none"
-                                  style={{ background: 'var(--cat-banner-scrim)' }}
-                                />
-                              </>
-                            )}
-
-                            {resolvedStyle.heroDesignStyle === 'linear-fade' && (
-                              <div
-                                className="absolute inset-0"
-                                style={{
-                                  background:
-                                    'linear-gradient(92deg, var(--cat-banner-scrim) 0%, color-mix(in srgb, var(--cat-banner-scrim) 92%, transparent) 38%, color-mix(in srgb, var(--cat-banner-scrim) 48%, transparent) 70%, transparent 100%)',
-                                }}
-                              />
-                            )}
-
-                            {resolvedStyle.heroDesignStyle ===
-                              'angled-diagonal' && (
-                              <>
-                                <div
-                                  className="hidden sm:block absolute inset-0"
-                                  style={{
-                                    background: 'var(--cat-banner-scrim)',
-                                    clipPath:
-                                      'polygon(0 0, 62% 0, 46% 100%, 0 100%)',
-                                  }}
-                                />
-                                <div
-                                  className="sm:hidden absolute inset-0"
-                                  style={{
-                                    background: 'var(--cat-banner-scrim)',
-                                    clipPath:
-                                      'polygon(0 0, 78% 0, 60% 100%, 0 100%)',
-                                  }}
-                                />
-                                <div
-                                  className="absolute inset-0"
-                                  style={{
-                                    background:
-                                      'linear-gradient(95deg, color-mix(in srgb, var(--cat-banner-scrim) 45%, transparent) 45%, transparent 82%)',
-                                  }}
-                                />
-                              </>
-                            )}
-
-                            {resolvedStyle.heroDesignStyle ===
-                              'bottom-vignette' && (
-                              <div
-                                className="absolute inset-0"
-                                style={{
-                                  background:
-                                    'linear-gradient(0deg, var(--cat-banner-scrim) 0%, color-mix(in srgb, var(--cat-banner-scrim) 84%, transparent) 46%, color-mix(in srgb, var(--cat-banner-scrim) 24%, transparent) 82%, transparent 100%)',
-                                }}
-                              />
-                            )}
-
-                            {resolvedStyle.heroDesignStyle === 'full-tint' && (
-                              <div
-                                className="absolute inset-0"
-                                style={{ background: 'var(--cat-banner-scrim)' }}
-                              />
-                            )}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <div
-                        className="absolute inset-0 pointer-events-none transition-opacity duration-150"
-                        style={{
-                          opacity: 'var(--cat-banner-overlay-opacity)',
-                          background:
-                            resolvedStyle.heroDesignStyle === 'bottom-vignette'
-                              ? 'linear-gradient(0deg, var(--cat-banner-scrim) 0%, var(--cat-banner-bg) 100%)'
-                              : resolvedStyle.heroDesignStyle === 'linear-fade'
-                              ? 'linear-gradient(95deg, var(--cat-banner-scrim) 0%, var(--cat-banner-bg) 100%)'
-                              : 'radial-gradient(circle at 85% 30%, color-mix(in srgb, var(--cat-banner-scrim) 65%, #ffffff 10%) 0%, var(--cat-banner-bg) 70%)',
-                        }}
-                      />
-                    )}
-
-                    {hasText && (
-                      <div
-                        className={`relative z-10 pointer-events-none w-full max-w-7xl mx-auto ${
-                          previewViewport === 'mobile'
-                            ? hasMultipleHeroSlides
-                              ? 'px-11 pt-5 pb-8'
-                              : 'px-4 py-6'
-                            : previewViewport === 'desktop'
-                              ? hasMultipleHeroSlides
-                                ? 'px-16 pt-7 pb-10'
-                                : 'px-8 py-8'
-                              : hasMultipleHeroSlides
-                                ? 'px-11 sm:px-14 lg:px-16 pt-5 pb-8 sm:pt-7 sm:pb-10'
-                                : 'px-4 sm:px-6 lg:px-8 py-6 sm:py-8'
-                        }`}
-                      >
-                        <div
-                          className={`${
-                            previewViewport === 'mobile'
-                              ? 'max-w-[90%] space-y-1.5'
-                              : previewViewport === 'desktop'
-                                ? 'max-w-[54%] space-y-2'
-                                : 'max-w-[90%] sm:max-w-[62%] lg:max-w-[54%] space-y-1.5 sm:space-y-2'
-                          } ${
-                            resolvedStyle.bannerScrimOpacity < 0.45
-                              ? 'drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]'
-                              : ''
-                          }`}
-                        >
-                          {slide.kicker && slide.kicker.trim() && (() => {
-                            const slideKickerColor = sanitizeHexColor(slide.kickerColor);
-                            return (
-                              <p
-                                style={slideKickerColor ? { color: slideKickerColor } : undefined}
-                                className={`text-[10px] sm:text-xs font-extrabold uppercase tracking-[0.14em] drop-shadow-2xs ${
-                                  slideKickerColor ? '' : 'text-[var(--cat-banner-kicker-color)]'
-                                }`}
-                              >
-                                {slide.kicker}
-                              </p>
-                            );
-                          })()}
-
-                          {slide.title &&
-                            slide.title.trim() && (() => {
-                              const slideTitleColor = sanitizeHexColor(slide.titleColor);
-                              const cls = `${titleSizeClass} ${titleTrackingClass} font-black uppercase text-balance drop-shadow-xs ${
-                                slideTitleColor ? '' : 'text-[var(--cat-banner-title-color)]'
-                              }`;
-                              return idx === 0 ? (
-                                <h1
-                                  style={slideTitleColor ? { color: slideTitleColor } : undefined}
-                                  className={cls}
-                                >
-                                  {slide.title}
-                                </h1>
-                              ) : (
-                                <h2
-                                  style={slideTitleColor ? { color: slideTitleColor } : undefined}
-                                  className={cls}
-                                >
-                                  {slide.title}
-                                </h2>
-                              );
-                            })()}
-
-                          {slide.description && slide.description.trim() && (() => {
-                            const slideDescColor = sanitizeHexColor(slide.descriptionColor);
-                            return (
-                              <p
-                                style={slideDescColor ? { color: slideDescColor } : undefined}
-                                className={`text-xs sm:text-sm font-normal leading-relaxed max-w-xl line-clamp-2 sm:line-clamp-3 ${
-                                  slideDescColor ? '' : 'text-[var(--cat-banner-desc-color)]'
-                                }`}
-                              >
-                                {slide.description}
-                              </p>
-                            );
-                          })()}
-
-                          {slide.extra && slide.extra.trim() && (() => {
-                            const customExtra = getShippingLabelStyle(slide.extraColor);
-                            return (
-                              <p
-                                style={customExtra.style}
-                                className={`text-[10px] sm:text-xs font-semibold line-clamp-1 ${
-                                  customExtra.isLightPill
-                                    ? 'inline-block px-2 py-0.5 rounded-xs border font-bold'
-                                    : customExtra.style
-                                      ? ''
-                                      : 'text-orange-200'
-                                }`}
-                              >
-                                {slide.extra}
-                              </p>
-                            );
-                          })()}
-
-                          {heroSlideDest && (slide.ctaText?.trim() || heroSlideDest.type === 'product') && (
-                            <div className="pt-0.5 pointer-events-auto relative z-20">
-                              <a
-                                href={heroSlideDest.href}
-                                draggable={false}
-                                tabIndex={idx === currentHeroIdx ? 0 : -1}
-                                {...(heroSlideDest.type === 'link' &&
-                                heroSlideDest.kind === 'external' &&
-                                !isPreviewMode
-                                  ? { target: '_blank', rel: 'noopener noreferrer' }
-                                  : {})}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCategoryBannerNav(e, heroSlideDest);
-                                }}
-                                className={`inline-flex items-center gap-1.5 min-h-[28px] sm:min-h-[32px] px-3 py-1 rounded-xl text-[11px] sm:text-xs font-bold no-underline cursor-pointer ${
-                                  isLightHeroSlideBg
-                                    ? 'glass-btn-dark'
-                                    : 'glass-btn-hero-light'
-                                }`}
-                              >
-                                <span>{slide.ctaText?.trim() || 'Ver producto'}</span>
-                                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-                              </a>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Flechas sutiles e indicadores de puntos propios del Carrusel 1 */}
-            {hasMultipleHeroSlides && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => goToHeroSlide(currentHeroIdx - 1)}
-                  aria-label="Slide anterior del banner principal"
-                  className="flex items-center justify-center absolute left-2 sm:left-3.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full glass-btn-overlay sm:opacity-80 group-hover/hero:opacity-100 cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => goToHeroSlide(currentHeroIdx + 1)}
-                  aria-label="Slide siguiente del banner principal"
-                  className="flex items-center justify-center absolute right-2 sm:right-3.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full glass-btn-overlay sm:opacity-80 group-hover/hero:opacity-100 cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
-                </button>
-
-                <div
-                  className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full glass-carousel-dots"
-                  role="tablist"
-                  aria-label="Diapositivas del banner principal"
-                >
-                  {resolvedHeroSlides.map((slide, idx) => {
-                    const isActiveDot = idx === currentHeroIdx;
-                    return (
-                      <button
-                        key={slide.id || idx}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActiveDot}
-                        aria-label={`Ir al slide ${idx + 1} del banner principal`}
-                        onClick={() => goToHeroSlide(idx)}
-                        className={`relative overflow-hidden h-1.5 rounded-full transition-all cursor-pointer ${
-                          isActiveDot
-                            ? 'w-7 bg-white/35 shadow-xs'
-                            : 'w-1.5 bg-white/55 hover:bg-white/85'
-                        }`}
-                      >
-                        {isActiveDot &&
-                          (!prefersReducedMotion ? (
-                            <span
-                              key={`cat-hero-dot-${currentHeroIdx}-${heroTimerResetKey}`}
-                              style={{
-                                animationDuration: '5s',
-                                animationPlayState:
-                                  isHeroEffectivelyPaused || !canAutoplay
-                                    ? 'paused'
-                                    : 'running',
-                              }}
-                              className="block w-full h-full rounded-full bg-white carousel-dot-progress"
-                            />
-                          ) : (
-                            <span className="block w-full h-full rounded-full bg-white" />
-                          ))}
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </div>
+        <div
+          style={
+            resolvedStyle.fontFamily !== 'sans'
+              ? { fontFamily: 'var(--cat-banner-font-family)' }
+              : undefined
+          }
+        >
+          <HeroBanner
+            slides={heroDelegateSettings.slides}
+            showSecondaryBanners={heroDelegateSettings.showSecondaryBanners}
+            secondaryBanners={heroDelegateSettings.secondaryBanners}
+            autoplaySeconds={heroDelegateSettings.autoplaySeconds}
+            countdown={heroDelegateSettings.countdown}
+            styleConfig={heroDelegateSettings.style}
+            isActive={heroDelegateSettings.isActive}
+            inactiveMode={heroDelegateSettings.inactiveMode}
+            replacementGridTitle={heroDelegateSettings.replacementGridTitle}
+            replacementGridSubtitle={heroDelegateSettings.replacementGridSubtitle}
+            replacementProductIds={heroDelegateSettings.replacementProductIds}
+            replacementMaxItems={heroDelegateSettings.replacementMaxItems}
+            initialSlideIndex={controlledHeroIndex}
+            previewViewport={previewViewport}
+            previewOnly={Boolean(previewViewport)}
+            products={products}
+            onSelectCategory={onSelectCategory || (() => {})}
+            onSelectProduct={onSelectProduct}
+            onNavigateLink={onNavigateLink}
+            scrollToCatalog={scrollToCatalog}
+            favoritesSet={favoritesSet}
+            onToggleFavorite={onToggleFavorite}
+            onAddToCart={onAddToCart}
+            onBuyNow={onBuyNow}
+            storeCardBackground={storeCardBackground}
+            flashBannerPalette={flashBannerPalette}
+          />
         </div>
       )}
 
+      {/* 2A. FRANJA DE BENEFICIOS (entre el banner principal y la fila de precategorías) */}
+      {betweenHeroAndSubcategoriesSlot}
+
+      {/* 2B. BANNER DE SUBCATEGORÍAS DEBAJO DEL BANNER PRINCIPAL DE LA SECCIÓN */}
+      {subcategoriesPlacement === 'bottom' && showSubStripHere && (
+        <CategorySubcategoriesStrip
+          title={title}
+          showSubcategories={showSubcategories}
+          subcategoriesTitle={subcategoriesTitle}
+          subcategoriesSubtitle={subcategoriesSubtitle}
+          showCategorySubtitle={showCategorySubtitle}
+          subcategories={subcategories}
+          selectedSubcategoryId={selectedSubcategoryId}
+          onSelectSubcategory={onSelectSubcategory}
+          onSubcategoryPhotoUpload={onSubcategoryPhotoUpload}
+          styleConfig={resolvedStyle}
+          className={
+            hasVisibleHero && !betweenHeroAndSubcategoriesSlot ? 'mt-2' : ''
+          }
+        />
+      )}
+
       {/* 3. BANNER 2 (INFERIOR / FLOTANTE): SEGUNDO CARRUSEL INDEPENDIENTE */}
-      {hasVisibleFloating && (
+      {hasVisibleFloating && (() => {
+        const floatWidthMode = resolvedStyle.floatingWidthMode || 'contained';
+        const floatWrapperClass =
+          previewViewport === 'mobile'
+            ? floatWidthMode === 'full'
+              ? 'w-full px-0'
+              : 'max-w-7xl mx-auto px-3'
+            : floatWidthMode === 'full'
+              ? 'w-full px-0'
+              : floatWidthMode === 'wide'
+                ? 'max-w-[1560px] mx-auto px-3 sm:px-5'
+                : floatWidthMode === 'custom'
+                  ? 'w-full mx-auto px-3 sm:px-4'
+                  : 'max-w-7xl mx-auto px-3 sm:px-4';
+        const floatWrapperStyle: React.CSSProperties | undefined =
+          floatWidthMode === 'custom' &&
+          typeof resolvedStyle.heroMaxWidthPx === 'number' &&
+          previewViewport !== 'mobile'
+            ? { maxWidth: `${resolvedStyle.heroMaxWidthPx}px` }
+            : undefined;
+        const customFloatHeightPx =
+          typeof resolvedStyle.floatingHeightPx === 'number' &&
+          resolvedStyle.floatingHeightPx > 0
+            ? resolvedStyle.floatingHeightPx
+            : undefined;
+
+        return (
         <div
-          className={`max-w-7xl mx-auto px-3 sm:px-4 ${
-            hasVisibleHero ? 'mt-[15px]' : 'mt-3'
+          style={floatWrapperStyle}
+          className={`${floatWrapperClass} ${
+            hasVisibleHero ? 'mt-1' : 'mt-3'
           } mb-1.5`}
         >
           <div
@@ -1654,7 +1299,7 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                 goToFloatingSlide(currentFloatingIdx + 1);
               }
             }}
-            className="group/floating relative rounded-[20px] overflow-hidden bg-slate-900 border border-white/35 dark:border-white/15 ring-1 ring-inset ring-white/25 dark:ring-white/12 shadow-[0_16px_38px_-10px_rgba(15,23,42,0.28),0_4px_12px_-4px_rgba(2,132,199,0.16)]"
+            className="group/floating relative rounded-[20px] overflow-hidden bg-transparent border border-white/35 dark:border-white/15"
           >
             {/* Pista GPU 60fps del Carrusel 2 */}
             <div
@@ -1706,11 +1351,13 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                     : undefined;
 
                 const floatDest = resolveBannerDestination(products, {
+                  redirectType: slide.redirectType,
                   productId: slide.productId,
                   linkUrl: slide.linkUrl,
+                  categoryId: slide.categoryId,
                   image: slide.image,
                   title: slide.title,
-                  matchByImage: true,
+                  matchByImage: false,
                 });
                 const isPreviewMode = Boolean(previewViewport);
 
@@ -1721,14 +1368,25 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                     aria-roledescription="diapositiva"
                     aria-label={`${idx + 1} de ${resolvedFloatingSlides.length}`}
                     aria-hidden={idx !== currentFloatingIdx}
-                    style={floatSurfaceStyle}
+                    style={{
+                      ...(customFloatHeightPx
+                        ? ({ '--cat-float-h': `${customFloatHeightPx}px` } as React.CSSProperties)
+                        : {}),
+                      ...floatSurfaceStyle,
+                    }}
                     className={`relative w-full shrink-0 ${
                       previewViewport === 'mobile'
-                        ? 'h-[156px]'
+                        ? customFloatHeightPx
+                          ? 'h-[var(--cat-float-h)]'
+                          : 'h-[156px]'
                         : previewViewport === 'desktop'
-                          ? 'h-[232px]'
-                          : 'h-[156px] sm:h-[204px] lg:h-[232px]'
-                    } overflow-hidden ${hasCustomFloatBg ? '' : 'bg-slate-900'}`}
+                          ? customFloatHeightPx
+                            ? 'h-[var(--cat-float-h)]'
+                            : 'h-[232px]'
+                          : customFloatHeightPx
+                            ? 'h-[156px] sm:h-[var(--cat-float-h)]'
+                            : 'h-[156px] sm:h-[204px] lg:h-[232px]'
+                    } overflow-hidden bg-transparent`}
                   >
                     {floatDest && (
                       <a
@@ -1763,6 +1421,14 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                             }
                             return;
                           }
+                          if (floatDest.type === 'category') {
+                            if (onSelectCategory) {
+                              onSelectCategory(floatDest.categoryId);
+                            } else if (onNavigateLink) {
+                              onNavigateLink(floatDest.href);
+                            }
+                            return;
+                          }
                           onNavigateLink?.(floatDest.href);
                         }}
                         className={`absolute inset-0 z-[5] block focus:outline-hidden ${
@@ -1778,12 +1444,26 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                         isActiveSlide={idx === currentFloatingIdx}
                         isViewportVisible={isInViewport}
                         prefersSaveData={prefersSaveData}
+                        previewViewport={previewViewport}
+                        cloudinaryConfig={slide.videoCloudinary}
+                        responsiveAspectRatios={{
+                          mobile: '16/9',
+                          tablet: '3/1',
+                          desktop: '4/1',
+                        }}
                         onVideoError={() => markVideoFailed(floatKey, slide.videoUrl)}
                       />
                     ) : slide.image ? (
                       <OptimizedImage
                         src={slide.image}
                         alt={slide.title || `Destacado ${idx + 1} de ${title}`}
+                        cloudinaryConfig={slide.videoCloudinary}
+                        responsiveAspectRatios={{
+                          mobile: '16/9',
+                          tablet: '3/1',
+                          desktop: '4/1',
+                        }}
+                        previewViewport={previewViewport}
                         {...getSlideImageLoadingProps(
                           idx,
                           currentFloatingIdx,
@@ -1791,28 +1471,12 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                           prefersSaveData
                         )}
                         loading="lazy"
-                        className="w-full h-full object-cover object-center transition-transform duration-500"
+                        className="w-full h-full object-cover"
                       />
                     ) : null}
 
-                    {hasCustomFloatBg && (isVideoMode || slide.image) && (
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 pointer-events-none"
-                        style={{
-                          background: `linear-gradient(to top, ${floatBg1 || floatBg2} 0%, color-mix(in srgb, ${floatBg2 || floatBg1} 45%, transparent) 55%, color-mix(in srgb, ${floatBg1 || floatBg2} 15%, transparent) 100%)`,
-                        }}
-                      />
-                    )}
-
                     {hasOverlayText && (
                       <>
-                        {!hasCustomFloatBg && (
-                          <div
-                            aria-hidden="true"
-                            className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent pointer-events-none"
-                          />
-                        )}
                         <div className="absolute inset-x-0 bottom-7 sm:bottom-8 px-4 sm:px-6 pointer-events-none">
                           <div className="max-w-lg space-y-0.5">
                             {slide.caption && slide.caption.trim() && (() => {
@@ -1825,7 +1489,7 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                                       ? ''
                                       : isLightFloatBg
                                         ? 'text-[#0284C7]'
-                                        : 'text-sky-300 drop-shadow-xs'
+                                        : 'text-sky-300'
                                   }`}
                                 >
                                   {slide.caption}
@@ -1842,7 +1506,7 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                                       ? ''
                                       : isLightFloatBg
                                         ? 'text-slate-900'
-                                        : 'text-white drop-shadow-sm'
+                                        : 'text-white'
                                   }`}
                                 >
                                   {slide.title}
@@ -1942,7 +1606,8 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 });

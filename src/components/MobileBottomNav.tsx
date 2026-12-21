@@ -227,7 +227,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
             aria-current={isHomeActive ? 'page' : undefined}
             className={`relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 my-1 rounded-2xl transition-all cursor-pointer ${
               isHomeActive
-                ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-sky-500/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-[#4BA2B6]/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
             }`}
           >
@@ -257,7 +257,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
             aria-current={isCategoriesActive ? 'page' : undefined}
             className={`glass-nav-tap relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 my-1 rounded-2xl cursor-pointer ${
               isCategoriesActive
-                ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-sky-500/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-[#4BA2B6]/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
             }`}
           >
@@ -283,7 +283,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
             aria-label={`Mis Compras (${ordersBadge})`}
             className={`glass-nav-tap relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 my-1 rounded-2xl cursor-pointer ${
               isOrdersActive
-                ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-sky-500/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-[#4BA2B6]/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
             }`}
           >
@@ -316,7 +316,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
             aria-label={`Carrito (${cartCount})`}
             className={`glass-nav-tap relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 my-1 rounded-2xl cursor-pointer ${
               isCartActive
-                ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-sky-500/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-[#4BA2B6]/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
             }`}
           >

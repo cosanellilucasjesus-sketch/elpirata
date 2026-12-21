@@ -36,14 +36,48 @@ import {
   ResponsiveBannerVideo,
   ResponsiveVideoAspectMap,
 } from './ResponsiveBannerVideo';
-import { normalizeCloudinaryVideoUrl } from '../utils/video';
 import {
+  BannerCloudinaryVideoConfig,
+  normalizeCloudinaryVideoUrl,
+  sanitizeCloudinaryVideoConfig,
+} from '../utils/video';
+import {
+  BenefitStripItem,
+  DEFAULT_BENEFIT_STRIPS,
+  DEFAULT_PIRATA_PLUS_CONFIG,
+  MAX_BENEFIT_STRIPS,
+  PirataPlusBannerConfig,
+  clampBenefitStripCount,
+  sanitizePirataPlusConfig,
+} from './PirataPlusBanner';
+import {
+  BannerRedirectType,
   SanitizedBannerLink,
   buildCategoryHref,
   buildProductDetailHref,
+  extractCategoryIdFromLink,
   extractProductIdFromLink,
+  inferBannerRedirectType,
   sanitizeBannerLinkUrl,
 } from '../utils/bannerLinks';
+import { useStorefrontViewport } from '../utils/useStorefrontViewport';
+import {
+  resolvePromoBlockForDevice,
+  resolvePromoConfigForDevice,
+  type PromoConfigDeviceOverride,
+  type PromoGridBlockDeviceOverride,
+  type PromoItemDeviceOverride,
+} from '../config/responsiveBannerConfig';
+
+export {
+  DEFAULT_BENEFIT_STRIPS,
+  DEFAULT_PIRATA_PLUS_CONFIG,
+  MAX_BENEFIT_STRIPS,
+  clampBenefitStripCount,
+  sanitizePirataPlusConfig,
+  type BenefitStripItem,
+  type PirataPlusBannerConfig,
+};
 
 export type PromoBannerVariant =
   | 'editorial-promo'
@@ -69,8 +103,14 @@ export interface PromoBannerItem {
   videoUrl?: string;
   /** Modo multimedia para tarjetas editorial-promo ('images' por defecto o 'video') */
   mediaMode?: 'images' | 'video';
+  /** Disposición del medio ('background' = fondo completo o 'thumbnail' = miniatura) */
+  videoLayout?: 'background' | 'thumbnail';
+  /** Configuración de optimización, recorte y encuadre de Cloudinary (video o imagen) */
+  videoCloudinary?: BannerCloudinaryVideoConfig;
   imageAlt: string;
-  /** Categoría de respaldo si no hay productId asignado */
+  /** Tipo explícito de redirección al hacer clic ('product' o 'category') */
+  redirectType?: BannerRedirectType;
+  /** Categoría de respaldo o destino al hacer clic */
   categoryId?: string;
   /** ID del producto que se abrirá al hacer clic en la tarjeta */
   productId?: string;
@@ -123,6 +163,10 @@ export interface PromoBannerItem {
   overlayClass?: string;
   badgeClass?: string;
   ctaHoverClass?: string;
+  /** Ajustes independientes para vista PC */
+  desktopOverride?: PromoItemDeviceOverride;
+  /** Ajustes independientes para vista Celular */
+  mobileOverride?: PromoItemDeviceOverride;
 }
 
 export type PromoGridBlockStyle =
@@ -130,6 +174,43 @@ export type PromoGridBlockStyle =
   | 'featured'
   | 'curated'
   | 'neutral';
+
+export type PromoBlockWidthMode = 'contained' | 'wide' | 'full';
+
+export type PromoCardAspectPreset = 'auto' | '1/1' | '4/3' | '16/9' | '3/4';
+
+export type HomeBannerSectionId = 'hero' | 'pirata-plus' | 'promo-blocks';
+
+export const DEFAULT_HOME_SECTIONS_ORDER: HomeBannerSectionId[] = [
+  'hero',
+  'pirata-plus',
+  'promo-blocks',
+];
+
+export function sanitizeHomeSectionsOrder(raw?: unknown): HomeBannerSectionId[] {
+  const valid: HomeBannerSectionId[] = ['hero', 'pirata-plus', 'promo-blocks'];
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return [...DEFAULT_HOME_SECTIONS_ORDER];
+  }
+  const seen = new Set<HomeBannerSectionId>();
+  const out: HomeBannerSectionId[] = [];
+  for (const item of raw) {
+    if (
+      typeof item === 'string' &&
+      valid.includes(item as HomeBannerSectionId) &&
+      !seen.has(item as HomeBannerSectionId)
+    ) {
+      seen.add(item as HomeBannerSectionId);
+      out.push(item as HomeBannerSectionId);
+    }
+  }
+  for (const fallback of DEFAULT_HOME_SECTIONS_ORDER) {
+    if (!seen.has(fallback)) {
+      out.push(fallback);
+    }
+  }
+  return out;
+}
 
 export interface PromoGridBlock {
   id: string;
@@ -148,12 +229,22 @@ export interface PromoGridBlock {
   showViewAllButton?: boolean;
   viewAllFilterMode?: 'offers' | 'category' | 'all';
   viewAllCategoryId?: string;
+  /** Ancho del contenedor del bloque en la portada */
+  widthMode?: PromoBlockWidthMode;
+  /** Proporción forzada de imagen/video para las tarjetas del bloque */
+  cardAspectPreset?: PromoCardAspectPreset;
+  /** Altura fija en px para el área multimedia de las tarjetas del bloque */
+  mediaHeightPx?: number;
   /** Color de fondo personalizado del bloque completo (soporta transparencia #RRGGBBAA) */
   bgColor?: string;
   /** Segundo color de fondo opcional para degradado del bloque */
   bgColorEnd?: string;
   /** Color de borde del bloque */
   borderColor?: string;
+  /** Opacidad del fondo del bloque (0 a 1) */
+  bgOpacity?: number;
+  /** Quita sombras del bloque contenedor y tarjetas internas */
+  bgNoShadow?: boolean;
   /** Color del título del bloque */
   titleColor?: string;
   /** Color del subtítulo del bloque */
@@ -163,6 +254,10 @@ export interface PromoGridBlock {
   /** Oculta temporalmente este bloque en la portada de la tienda sin eliminarlo */
   isHidden?: boolean;
   items: PromoBannerItem[];
+  /** Ajustes independientes del bloque para vista PC */
+  desktopOverride?: PromoGridBlockDeviceOverride;
+  /** Ajustes independientes del bloque para vista Celular */
+  mobileOverride?: PromoGridBlockDeviceOverride;
 }
 
 export interface VisualCategoriesSectionStyle {
@@ -172,6 +267,10 @@ export interface VisualCategoriesSectionStyle {
   titleColor?: string;
   iconColor?: string;
   actionColor?: string;
+  /** Opacidad del fondo de la cuadrícula de categorías (0 a 1) */
+  bgOpacity?: number;
+  /** Quita sombras del contenedor y tarjetas de la cuadrícula de categorías */
+  bgNoShadow?: boolean;
 }
 
 export interface PromoBannerGridConfig {
@@ -181,6 +280,12 @@ export interface PromoBannerGridConfig {
   modularInitialized?: boolean;
   showVisualCategoriesOnHome?: boolean;
   visualCategoriesSectionStyle?: VisualCategoriesSectionStyle;
+  pirataPlusBanner?: PirataPlusBannerConfig;
+  homeSectionsOrder?: HomeBannerSectionId[];
+  /** Ajustes independientes de configuración general promo para vista PC */
+  desktopOverride?: PromoConfigDeviceOverride;
+  /** Ajustes independientes de configuración general promo para vista Celular */
+  mobileOverride?: PromoConfigDeviceOverride;
 }
 
 export const PROMO_BANNERS_STORAGE_KEY = 'pirata_promo_banners_v4';
@@ -426,14 +531,37 @@ function sanitizePromoItems(
     const typed = item as PromoBannerItem;
     const isFree = Boolean(typed.isFreeCard);
     const linkClean = typeof typed.linkUrl === 'string' ? typed.linkUrl.trim().slice(0, 500) : '';
+    const redirectType: BannerRedirectType | undefined =
+      typed.redirectType === 'product' || typed.redirectType === 'category'
+        ? typed.redirectType
+        : undefined;
+    const categoryIdClean =
+      typeof typed.categoryId === 'string' && typed.categoryId.trim()
+        ? typed.categoryId.trim()
+        : undefined;
+    const cleanProductId =
+      redirectType === 'category'
+        ? undefined
+        : typeof typed.productId === 'string' && typed.productId.trim()
+          ? typed.productId.trim()
+          : undefined;
     return {
       ...typed,
       variant: typed.variant || 'editorial-promo',
       isFreeCard: isFree || undefined,
-      productId: isFree ? undefined : typed.productId,
+      ...(redirectType ? { redirectType } : {}),
+      ...(categoryIdClean ? { categoryId: categoryIdClean } : {}),
+      productId: cleanProductId,
       customPrice: sanitizeFiniteNonNegativeNumber(typed.customPrice),
       customOriginalPrice: sanitizeFiniteNonNegativeNumber(typed.customOriginalPrice),
       linkUrl: linkClean || undefined,
+      videoLayout:
+        typed.videoLayout === 'thumbnail'
+          ? 'thumbnail'
+          : typed.videoLayout === 'background'
+            ? 'background'
+            : undefined,
+      videoCloudinary: sanitizeCloudinaryVideoConfig(typed.videoCloudinary),
       showFlashTimer: typed.showFlashTimer !== undefined ? typed.showFlashTimer : true,
       timerHours:
         typeof typed.timerHours === 'number' && typed.timerHours > 0
@@ -457,6 +585,12 @@ function sanitizePromoItems(
       cardBgColor: sanitizeHexColor(typed.cardBgColor),
       cardBgColorEnd: sanitizeHexColor(typed.cardBgColorEnd),
       cardBorderColor: sanitizeHexColor(typed.cardBorderColor),
+      ...(typed.desktopOverride && typeof typed.desktopOverride === 'object'
+        ? { desktopOverride: typed.desktopOverride }
+        : {}),
+      ...(typed.mobileOverride && typeof typed.mobileOverride === 'object'
+        ? { mobileOverride: typed.mobileOverride }
+        : {}),
     };
   });
 }
@@ -465,6 +599,10 @@ export function sanitizeVisualCategoriesSectionStyle(
   raw?: Partial<VisualCategoriesSectionStyle> | null
 ): VisualCategoriesSectionStyle | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
+  const bgOpacity =
+    typeof raw.bgOpacity === 'number' && Number.isFinite(raw.bgOpacity)
+      ? Math.max(0, Math.min(1, Number(raw.bgOpacity.toFixed(2))))
+      : undefined;
   const cleaned: VisualCategoriesSectionStyle = {
     bgColor: sanitizeHexColor(raw.bgColor),
     bgColorEnd: sanitizeHexColor(raw.bgColorEnd),
@@ -472,8 +610,10 @@ export function sanitizeVisualCategoriesSectionStyle(
     titleColor: sanitizeHexColor(raw.titleColor),
     iconColor: sanitizeHexColor(raw.iconColor),
     actionColor: sanitizeHexColor(raw.actionColor),
+    ...(bgOpacity !== undefined ? { bgOpacity } : {}),
+    ...(raw.bgNoShadow === true ? { bgNoShadow: true } : {}),
   };
-  return Object.values(cleaned).some(Boolean) ? cleaned : undefined;
+  return Object.values(cleaned).some((v) => v !== undefined) ? cleaned : undefined;
 }
 
 function buildSurfaceStyle(
@@ -554,9 +694,28 @@ export function resolvePromoGridBlocks(
           showViewAllButton: block.showViewAllButton !== false,
           viewAllFilterMode: block.viewAllFilterMode || (index === 0 ? 'offers' : 'all'),
           viewAllCategoryId: block.viewAllCategoryId,
+          widthMode:
+            block.widthMode === 'wide' || block.widthMode === 'full'
+              ? block.widthMode
+              : 'contained',
+          cardAspectPreset:
+            block.cardAspectPreset === '1/1' ||
+            block.cardAspectPreset === '4/3' ||
+            block.cardAspectPreset === '16/9' ||
+            block.cardAspectPreset === '3/4'
+              ? block.cardAspectPreset
+              : 'auto',
+          mediaHeightPx:
+            typeof block.mediaHeightPx === 'number' && Number.isFinite(block.mediaHeightPx)
+              ? Math.max(88, Math.min(360, Math.round(block.mediaHeightPx)))
+              : undefined,
           bgColor: sanitizeHexColor(block.bgColor),
           bgColorEnd: sanitizeHexColor(block.bgColorEnd),
           borderColor: sanitizeHexColor(block.borderColor),
+          ...(typeof block.bgOpacity === 'number' && Number.isFinite(block.bgOpacity)
+            ? { bgOpacity: Math.max(0, Math.min(1, Number(block.bgOpacity.toFixed(2)))) }
+            : {}),
+          ...(block.bgNoShadow === true ? { bgNoShadow: true } : {}),
           titleColor: sanitizeHexColor(block.titleColor),
           subtitleColor: sanitizeHexColor(block.subtitleColor),
           badgeColor: sanitizeHexColor(block.badgeColor),
@@ -566,6 +725,12 @@ export function resolvePromoGridBlocks(
             index === 0 ? DEFAULT_PROMO_BANNERS : DEFAULT_FEATURED_BLOCK_ITEMS,
             Boolean(config?.modularInitialized)
           ),
+          ...(block.desktopOverride && typeof block.desktopOverride === 'object'
+            ? { desktopOverride: block.desktopOverride }
+            : {}),
+          ...(block.mobileOverride && typeof block.mobileOverride === 'object'
+            ? { mobileOverride: block.mobileOverride }
+            : {}),
         };
       });
     }
@@ -591,6 +756,10 @@ export function syncConfigWithBlocks(
   options?: {
     modularInitialized?: boolean;
     showVisualCategoriesOnHome?: boolean;
+    pirataPlusBanner?: Partial<PirataPlusBannerConfig> | null;
+    homeSectionsOrder?: unknown;
+    desktopOverride?: PromoConfigDeviceOverride;
+    mobileOverride?: PromoConfigDeviceOverride;
   }
 ): PromoBannerGridConfig {
   const isModular = options?.modularInitialized ?? true;
@@ -613,6 +782,18 @@ export function syncConfigWithBlocks(
       ? { showVisualCategoriesOnHome: options.showVisualCategoriesOnHome }
       : {}),
     ...(cleanSectionStyle ? { visualCategoriesSectionStyle: cleanSectionStyle } : {}),
+    ...(options?.pirataPlusBanner
+      ? { pirataPlusBanner: sanitizePirataPlusConfig(options.pirataPlusBanner) }
+      : {}),
+    ...(Array.isArray(options?.homeSectionsOrder) && options.homeSectionsOrder.length > 0
+      ? { homeSectionsOrder: sanitizeHomeSectionsOrder(options.homeSectionsOrder) }
+      : {}),
+    ...(options?.desktopOverride && typeof options.desktopOverride === 'object'
+      ? { desktopOverride: options.desktopOverride }
+      : {}),
+    ...(options?.mobileOverride && typeof options.mobileOverride === 'object'
+      ? { mobileOverride: options.mobileOverride }
+      : {}),
   };
 }
 
@@ -672,6 +853,10 @@ export function loadPromoBannerConfig(): PromoBannerGridConfig {
     return syncConfigWithBlocks(blocks, parsed.visualCategoriesSectionStyle, {
       modularInitialized: parsed.modularInitialized,
       showVisualCategoriesOnHome: parsed.showVisualCategoriesOnHome,
+      pirataPlusBanner: parsed.pirataPlusBanner,
+      homeSectionsOrder: parsed.homeSectionsOrder,
+      desktopOverride: parsed.desktopOverride,
+      mobileOverride: parsed.mobileOverride,
     });
   } catch {
     return DEFAULT_PROMO_BANNER_CONFIG;
@@ -684,6 +869,10 @@ export function savePromoBannerConfig(config: PromoBannerGridConfig): boolean {
     const normalized = syncConfigWithBlocks(blocks, config.visualCategoriesSectionStyle, {
       modularInitialized: config.modularInitialized ?? true,
       showVisualCategoriesOnHome: config.showVisualCategoriesOnHome,
+      pirataPlusBanner: config.pirataPlusBanner,
+      homeSectionsOrder: config.homeSectionsOrder,
+      desktopOverride: config.desktopOverride,
+      mobileOverride: config.mobileOverride,
     });
     localStorage.setItem(PROMO_BANNERS_STORAGE_KEY, JSON.stringify(normalized));
     return true;
@@ -835,11 +1024,15 @@ interface PromoBannerCardProps {
   productIndex?: PromoProductIndex;
   countdownEndTime?: string;
   compactDensity?: boolean;
+  cardAspectPreset?: PromoCardAspectPreset;
+  mediaHeightPx?: number;
   onSelect?: (item: PromoBannerItem) => void;
   onSelectProduct?: (product: Product) => void;
+  onSelectCategory?: (categoryId: string) => void;
   onShowAllOffers?: () => void;
   onAddToCart?: (product: Product, qty?: number) => void;
   previewOnly?: boolean;
+  standaloneCardPreview?: boolean;
 }
 
 export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
@@ -848,11 +1041,15 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   productIndex: propProductIndex,
   countdownEndTime,
   compactDensity = false,
+  cardAspectPreset = 'auto',
+  mediaHeightPx,
   onSelect,
   onSelectProduct,
+  onSelectCategory,
   onShowAllOffers,
   onAddToCart,
   previewOnly = false,
+  standaloneCardPreview = false,
 }) => {
   const [imgError, setImgError] = useState(false);
   const [videoError, setVideoError] = useState(false);
@@ -919,7 +1116,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   const explicitLinkProductId = extractProductIdFromLink(item.linkUrl);
 
   const matchedProduct = useMemo(() => {
-    if (item.isFreeCard) return undefined;
+    if (item.isFreeCard || item.redirectType === 'category') return undefined;
 
     const targetProdId = item.productId || explicitLinkProductId;
     const activeById = targetProdId
@@ -927,6 +1124,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
       : undefined;
 
     if (
+      targetProdId &&
       item.variant === 'editorial-promo' &&
       item.mediaMode !== 'video' &&
       activeEditorialImage
@@ -940,58 +1138,61 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
       }
     }
 
-    if (activeById) return activeById;
-
-    if (item.image) {
-      const byImage = resolvedIndex.byImage.get(item.image);
-      if (byImage) return byImage;
-    }
-
-    if (item.title?.trim()) {
-      const normTitle = item.title.trim().toLowerCase();
-      const byTitle = products.find(
-        (p) =>
-          p.isActive !== false &&
-          (p.title.toLowerCase().includes(normTitle) ||
-            normTitle.includes(p.title.toLowerCase().slice(0, 20)))
-      );
-      if (byTitle) return byTitle;
-    }
-
-    if (item.categoryId && item.categoryId !== 'all') {
-      const byCat = resolvedIndex.byCategory.get(item.categoryId);
-      if (byCat) return byCat;
-    }
-
-    return resolvedIndex.firstActive;
+    return activeById;
   }, [
     item.isFreeCard,
+    item.redirectType,
     item.productId,
     item.variant,
     item.mediaMode,
-    item.image,
-    item.title,
-    item.categoryId,
     explicitLinkProductId,
     activeEditorialImage,
     resolvedIndex,
-    products,
   ]);
 
+  const effectiveRedirectType = inferBannerRedirectType({
+    redirectType: item.redirectType,
+    productId: item.productId,
+    categoryId: item.categoryId,
+    linkUrl: item.linkUrl,
+  });
+  const explicitCategoryId = (
+    item.categoryId ||
+    extractCategoryIdFromLink(item.linkUrl) ||
+    ''
+  ).trim();
   const safeLink = useMemo(() => sanitizePromoLinkUrl(item.linkUrl), [item.linkUrl]);
   const dynamicTargetHref = useMemo(() => {
     if (item.variant === 'flash-list') {
       return '#ofertas';
     }
-    if (item.isFreeCard) {
-      if (safeLink?.href) return safeLink.href;
-      if (item.categoryId && item.categoryId !== 'all') {
-        return buildCategoryHref(item.categoryId);
-      }
-      return undefined;
-    }
     if (safeLink?.kind === 'external') {
       return safeLink.href;
+    }
+    if (
+      safeLink?.kind === 'hash' &&
+      (safeLink.href.toLowerCase() === '#ofertas' ||
+        safeLink.href.toLowerCase() === '#offers')
+    ) {
+      return safeLink.href;
+    }
+    if (effectiveRedirectType === 'category') {
+      if (explicitCategoryId) {
+        return buildCategoryHref(explicitCategoryId);
+      }
+      if (safeLink?.href) return safeLink.href;
+      return '#catalogo';
+    }
+    if (item.isFreeCard) {
+      const freeProdId = (item.productId || '').trim() || explicitLinkProductId;
+      if (freeProdId) {
+        return buildProductDetailHref(freeProdId);
+      }
+      if (safeLink?.href) return safeLink.href;
+      if (explicitCategoryId && explicitCategoryId !== 'all') {
+        return buildCategoryHref(explicitCategoryId);
+      }
+      return undefined;
     }
     if (matchedProduct) {
       if (safeLink && !explicitLinkProductId) {
@@ -1000,14 +1201,16 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
       return buildProductDetailHref(matchedProduct.id);
     }
     if (safeLink?.href) return safeLink.href;
-    if (item.categoryId && item.categoryId !== 'all') {
-      return buildCategoryHref(item.categoryId);
+    if (explicitCategoryId && explicitCategoryId !== 'all') {
+      return buildCategoryHref(explicitCategoryId);
     }
     return '#catalogo';
   }, [
     item.variant,
     item.isFreeCard,
-    item.categoryId,
+    item.productId,
+    effectiveRedirectType,
+    explicitCategoryId,
     safeLink,
     explicitLinkProductId,
     matchedProduct,
@@ -1101,13 +1304,33 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
 
   const openClickedProductOnly = () => {
     if (previewOnly) return;
-    if (!item.isFreeCard && matchedProduct) {
-      if (safeLink && !explicitLinkProductId) {
+    if (item.variant === 'flash-list') {
+      onSelect?.(item);
+      return;
+    }
+    if (safeLink && safeLink.kind !== 'internal' && !explicitLinkProductId) {
+      onSelect?.(item);
+      return;
+    }
+    if (effectiveRedirectType === 'category') {
+      if (onSelectCategory && explicitCategoryId) {
+        onSelectCategory(explicitCategoryId);
+        return;
+      }
+      onSelect?.(item);
+      return;
+    }
+    const explicitProdId = (item.productId || '').trim() || explicitLinkProductId;
+    const targetProduct =
+      (explicitProdId ? resolvedIndex.byId.get(explicitProdId) : undefined) ||
+      (!item.isFreeCard ? matchedProduct : undefined);
+    if (targetProduct) {
+      if (safeLink && !explicitLinkProductId && item.redirectType !== 'product') {
         onSelect?.(item);
         return;
       }
       if (onSelectProduct) {
-        onSelectProduct(matchedProduct);
+        onSelectProduct(targetProduct);
         return;
       }
     }
@@ -1137,7 +1360,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
 
   const spanClass =
     item.colSpan === 2
-      ? previewOnly
+      ? standaloneCardPreview
         ? 'w-full'
         : 'col-span-2'
       : '';
@@ -1227,6 +1450,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
           title={titleText}
           aspectRatio={videoAspectRatio}
           responsiveAspectRatios={videoResponsiveAspectRatios}
+          cloudinaryConfig={item.videoCloudinary}
           fillContainer
           videoRef={videoRef}
           autoPlay={isVideoInViewport}
@@ -1329,16 +1553,18 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
       >
         {/* Bloque tipográfico superior fiel al estilo de la imagen */}
         <div className="relative z-10 flex flex-col items-center gap-1.5 pt-0.5">
-          <h3
-            style={customItemTitleColor ? { color: customItemTitleColor } : undefined}
-            className={`${
-              compactDensity ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
-            } font-extrabold leading-[1.12] tracking-tight text-balance ${
-              customItemTitleColor ? '' : titleColor
-            }`}
-          >
-            {item.title || 'Esenciales para tu hogar'}
-          </h3>
+          {Boolean(item.title?.trim()) && (
+            <h3
+              style={customItemTitleColor ? { color: customItemTitleColor } : undefined}
+              className={`${
+                compactDensity ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+              } font-extrabold leading-[1.12] tracking-tight text-balance ${
+                customItemTitleColor ? '' : titleColor
+              }`}
+            >
+              {item.title}
+            </h3>
+          )}
 
           {/* Cápsula principal de descuento / etiqueta */}
           {badgeMain && (() => {
@@ -1443,128 +1669,167 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
         </div>
 
         {/* Zona multimedia inferior: Video o Carrusel de hasta 4 fotos */}
-        <div
-          ref={editorialMediaRef}
-          className="relative z-10 mt-2 flex-1 flex items-end justify-center min-h-[105px]"
-        >
-          {showVideo && parsedVideo ? (
+        {(() => {
+          const customMediaHeight =
+            typeof mediaHeightPx === 'number' && Number.isFinite(mediaHeightPx)
+              ? Math.max(88, Math.min(360, Math.round(mediaHeightPx)))
+              : undefined;
+          const presetAspectClass =
+            cardAspectPreset === '1/1'
+              ? 'aspect-square'
+              : cardAspectPreset === '4/3'
+                ? 'aspect-[4/3]'
+                : cardAspectPreset === '16/9'
+                  ? 'aspect-video'
+                  : cardAspectPreset === '3/4'
+                    ? 'aspect-[3/4]'
+                    : undefined;
+          const editorialResponsiveAspect: ResponsiveVideoAspectMap =
+            cardAspectPreset && cardAspectPreset !== 'auto'
+              ? {
+                  mobile: cardAspectPreset,
+                  tablet: cardAspectPreset,
+                  desktop: cardAspectPreset,
+                }
+              : item.colSpan === 2
+                ? { mobile: '16/9', tablet: '21/9', desktop: '21/9' }
+                : { mobile: '16/10', tablet: '16/9', desktop: '16/9' };
+
+          return (
             <div
-              ref={videoContainerRef}
-              className={`relative w-full ${
-                item.colSpan === 2
-                  ? 'aspect-[16/9] sm:aspect-[21/9]'
-                  : 'aspect-[16/10] sm:aspect-[16/9]'
-              } rounded-lg overflow-hidden bg-slate-950 border border-black/10 shadow-xs`}
+              ref={editorialMediaRef}
+              style={customMediaHeight ? { height: `${customMediaHeight}px` } : undefined}
+              className={`relative z-10 mt-2 ${
+                customMediaHeight
+                  ? 'w-full overflow-hidden rounded-lg'
+                  : presetAspectClass
+                    ? `w-full ${presetAspectClass} overflow-hidden rounded-lg`
+                    : 'flex-1 flex items-end justify-center min-h-[105px]'
+              }`}
             >
-              {parsedVideo.type === 'iframe' ? (
-                <iframe
-                  src={parsedVideo.src}
-                  title={item.title}
-                  loading="lazy"
-                  allow="autoplay; encrypted-media; picture-in-picture"
-                  allowFullScreen
-                  className="w-full h-full pointer-events-none"
-                />
-              ) : shouldDeferForSaveData ? (
-                <>
-                  {activeEditorialImage ? (
-                    <img
-                      src={activeEditorialImage}
-                      alt={item.title}
+              {showVideo && parsedVideo ? (
+                <div
+                  ref={videoContainerRef}
+                  className={`relative w-full ${
+                    customMediaHeight
+                      ? 'h-full'
+                      : presetAspectClass
+                        ? 'h-full'
+                        : item.colSpan === 2
+                          ? 'aspect-[16/9] sm:aspect-[21/9]'
+                          : 'aspect-[16/10] sm:aspect-[16/9]'
+                  } rounded-lg overflow-hidden bg-slate-950 border border-black/10 shadow-xs`}
+                >
+                  {parsedVideo.type === 'iframe' ? (
+                    <iframe
+                      src={parsedVideo.src}
+                      title={item.title}
                       loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover"
+                      allow="autoplay; encrypted-media; picture-in-picture"
+                      allowFullScreen
+                      className="w-full h-full pointer-events-none"
                     />
-                  ) : (
-                    <div className="w-full h-full bg-slate-900" />
-                  )}
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    aria-label="Reproducir video (ahorro de datos)"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setSaveDataUnlocked(true);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setSaveDataUnlocked(true);
-                      }
-                    }}
-                    className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/35 hover:bg-slate-950/45 transition-colors cursor-pointer"
-                  >
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full glass-btn-overlay text-[10px] font-bold">
-                      <Play className="w-3 h-3 fill-current" />
-                      <span>Reproducir</span>
-                    </span>
-                  </span>
-                </>
-              ) : (
-                <>
-                  <ResponsiveBannerVideo
-                    src={(item.videoUrl || '').trim() || parsedVideo.src}
-                    poster={activeEditorialImage || undefined}
-                    title={item.title}
-                    responsiveAspectRatios={
-                      item.colSpan === 2
-                        ? { mobile: '16/9', tablet: '21/9', desktop: '21/9' }
-                        : { mobile: '16/10', tablet: '16/9', desktop: '16/9' }
-                    }
-                    fillContainer
-                    videoRef={videoRef}
-                    autoPlay={isVideoInViewport}
-                    muted={isMuted}
-                    loop
-                    preload={isVideoInViewport ? 'metadata' : 'none'}
-                    onCanPlay={(e) => {
-                      const el = e.currentTarget;
-                      el.defaultMuted = true;
-                      el.muted = isMuted;
-                      if (isVideoInViewport && el.paused) {
-                        void el.play().catch(() => {});
-                      }
-                    }}
-                    onError={() => setVideoError(true)}
-                  />
-                  <div className="absolute bottom-1.5 right-1.5 z-20 flex items-center gap-1">
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      aria-label={isMuted ? 'Activar sonido' : 'Silenciar video'}
-                      onClick={handleToggleMute}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
+                  ) : shouldDeferForSaveData ? (
+                    <>
+                      {activeEditorialImage ? (
+                        <img
+                          src={activeEditorialImage}
+                          alt={item.title}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-slate-900" />
+                      )}
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Reproducir video (ahorro de datos)"
+                        onClick={(e) => {
                           e.preventDefault();
-                          handleToggleMute(e as unknown as React.MouseEvent);
-                        }
-                      }}
-                      className="w-6 h-6 rounded-full glass-btn-overlay flex items-center justify-center cursor-pointer"
-                    >
-                      {isMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
-                    </span>
-                  </div>
-                </>
+                          e.stopPropagation();
+                          setSaveDataUnlocked(true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setSaveDataUnlocked(true);
+                          }
+                        }}
+                        className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/35 hover:bg-slate-950/45 transition-colors cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full glass-btn-overlay text-[10px] font-bold">
+                          <Play className="w-3 h-3 fill-current" />
+                          <span>Reproducir</span>
+                        </span>
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <ResponsiveBannerVideo
+                        src={(item.videoUrl || '').trim() || parsedVideo.src}
+                        poster={activeEditorialImage || undefined}
+                        title={item.title}
+                        responsiveAspectRatios={editorialResponsiveAspect}
+                        cloudinaryConfig={item.videoCloudinary}
+                        fillContainer
+                        videoRef={videoRef}
+                        autoPlay={isVideoInViewport}
+                        muted={isMuted}
+                        loop
+                        preload={isVideoInViewport ? 'metadata' : 'none'}
+                        onCanPlay={(e) => {
+                          const el = e.currentTarget;
+                          el.defaultMuted = true;
+                          el.muted = isMuted;
+                          if (isVideoInViewport && el.paused) {
+                            void el.play().catch(() => {});
+                          }
+                        }}
+                        onError={() => setVideoError(true)}
+                      />
+                      <div className="absolute bottom-1.5 right-1.5 z-20 flex items-center gap-1">
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          aria-label={isMuted ? 'Activar sonido' : 'Silenciar video'}
+                          onClick={handleToggleMute}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleToggleMute(e as unknown as React.MouseEvent);
+                            }
+                          }}
+                          className="w-6 h-6 rounded-full glass-btn-overlay flex items-center justify-center cursor-pointer"
+                        >
+                          {isMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : !imgError && activeEditorialImage ? (
+                <OptimizedImage
+                  src={activeEditorialImage}
+                  alt={item.imageAlt || item.title}
+                  imageVariant="card"
+                  cloudinaryConfig={item.videoCloudinary}
+                  responsiveAspectRatios={editorialResponsiveAspect}
+                  loading="lazy"
+                  decoding="async"
+                  onError={() => setImgError(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-24 rounded-lg bg-black/5 dark:bg-white/5 flex items-center justify-center text-slate-400">
+                  <Tag className="w-8 h-8" />
+                </div>
               )}
             </div>
-          ) : !imgError && activeEditorialImage ? (
-            <OptimizedImage
-              src={activeEditorialImage}
-              alt={item.imageAlt || item.title}
-              imageVariant="card"
-              loading="lazy"
-              decoding="async"
-              onError={() => setImgError(true)}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-24 rounded-lg bg-black/5 dark:bg-white/5 flex items-center justify-center text-slate-400">
-              <Tag className="w-8 h-8" />
-            </div>
-          )}
-        </div>
+          );
+        })()}
 
         {/* Puntos indicadores inferiores del carrusel */}
         <div
@@ -1617,7 +1882,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   // ESTILO 2: VIDEO / CLIPS VERTICAL (estilo tarjeta de video inferior derecha)
   // ===========================================================================
   if (item.variant === 'video-promo') {
-    const displayTitle = item.title?.trim() || matchedProduct?.title || 'Producto en video';
+    const displayTitle = item.title?.trim() || matchedProduct?.title || '';
     const posterSrc = item.image?.trim() || matchedProduct?.image || '';
     const displayPrice = item.isFreeCard
       ? manualPrice
@@ -1656,8 +1921,25 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
         >
           <div
             ref={videoContainerRef}
+            style={
+              typeof mediaHeightPx === 'number' && Number.isFinite(mediaHeightPx)
+                ? { height: `${Math.max(88, Math.min(360, Math.round(mediaHeightPx)))}px` }
+                : undefined
+            }
             className={`relative ${
-              item.colSpan === 2 ? 'aspect-[4/3] sm:aspect-[16/9]' : 'aspect-square'
+              typeof mediaHeightPx === 'number' && Number.isFinite(mediaHeightPx)
+                ? 'w-full'
+                : cardAspectPreset === '4/3'
+                  ? 'aspect-[4/3]'
+                  : cardAspectPreset === '16/9'
+                    ? 'aspect-video'
+                    : cardAspectPreset === '3/4'
+                      ? 'aspect-[3/4]'
+                      : cardAspectPreset === '1/1'
+                        ? 'aspect-square'
+                        : item.colSpan === 2
+                          ? 'aspect-[4/3] sm:aspect-[16/9]'
+                          : 'aspect-square'
             } w-full overflow-hidden bg-slate-100 dark:bg-slate-800 flex items-center justify-center`}
           >
             {hasPlayableVideo && parsedVideo ? (
@@ -1667,34 +1949,52 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                 'top-right',
                 'w-full h-full object-cover',
                 undefined,
-                item.colSpan === 2
-                  ? { mobile: '4/3', tablet: '16/9', desktop: '16/9' }
-                  : { mobile: '1/1', tablet: '1/1', desktop: '1/1' }
+                cardAspectPreset && cardAspectPreset !== 'auto'
+                  ? {
+                      mobile: cardAspectPreset,
+                      tablet: cardAspectPreset,
+                      desktop: cardAspectPreset,
+                    }
+                  : item.colSpan === 2
+                    ? { mobile: '4/3', tablet: '16/9', desktop: '16/9' }
+                    : { mobile: '1/1', tablet: '1/1', desktop: '1/1' }
               )
             ) : !imgError && posterSrc ? (
               <OptimizedImage
                 src={posterSrc}
                 alt={item.imageAlt || displayTitle}
                 imageVariant="card"
+                cloudinaryConfig={item.videoCloudinary}
+                responsiveAspectRatios={
+                  cardAspectPreset && cardAspectPreset !== 'auto'
+                    ? {
+                        mobile: cardAspectPreset,
+                        tablet: cardAspectPreset,
+                        desktop: cardAspectPreset,
+                      }
+                    : undefined
+                }
                 loading="lazy"
                 onError={() => setImgError(true)}
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                className="w-full h-full object-cover"
               />
             ) : (
               <Film className="w-9 h-9 text-slate-400" />
             )}
 
-            <span
-              style={customItemBadgeStyle}
-              className={`absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-xs border ${
-                customItemBadgeStyle
-                  ? ''
-                  : 'bg-white/95 dark:bg-slate-900/95 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700'
-              }`}
-            >
-              <Play className="w-2.5 h-2.5 shrink-0" />
-              <span className="truncate max-w-[75px]">{item.badge || 'Video'}</span>
-            </span>
+            {Boolean(item.badge?.trim()) && (
+              <span
+                style={customItemBadgeStyle}
+                className={`absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-xs border ${
+                  customItemBadgeStyle
+                    ? ''
+                    : 'bg-white/95 dark:bg-slate-900/95 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <Play className="w-2.5 h-2.5 shrink-0" />
+                <span className="truncate max-w-[75px]">{item.badge}</span>
+              </span>
+            )}
 
             {timerEnabled && (
               <span
@@ -1737,14 +2037,16 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                   </p>
                 );
               })()}
-              <h3
-                style={customItemTitleColor ? { color: customItemTitleColor } : undefined}
-                className={`text-xs font-semibold leading-snug line-clamp-2 ${
-                  customItemTitleColor ? '' : 'text-slate-900 dark:text-slate-100'
-                }`}
-              >
-                {displayTitle}
-              </h3>
+              {Boolean(displayTitle) && (
+                <h3
+                  style={customItemTitleColor ? { color: customItemTitleColor } : undefined}
+                  className={`text-xs font-semibold leading-snug line-clamp-2 ${
+                    customItemTitleColor ? '' : 'text-slate-900 dark:text-slate-100'
+                  }`}
+                >
+                  {displayTitle}
+                </h3>
+              )}
             </div>
 
             {typeof displayPrice === 'number' && (
@@ -1857,10 +2159,17 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                 poster={posterSrc || undefined}
                 title={displayTitle}
                 responsiveAspectRatios={
-                  item.colSpan === 2
-                    ? { mobile: '4/3', tablet: '16/10', desktop: '16/10' }
-                    : { mobile: '2/3', tablet: '3/4', desktop: '3/4' }
+                  cardAspectPreset && cardAspectPreset !== 'auto'
+                    ? {
+                        mobile: cardAspectPreset,
+                        tablet: cardAspectPreset,
+                        desktop: cardAspectPreset,
+                      }
+                    : item.colSpan === 2
+                      ? { mobile: '4/3', tablet: '16/10', desktop: '16/10' }
+                      : { mobile: '2/3', tablet: '3/4', desktop: '3/4' }
                 }
+                cloudinaryConfig={item.videoCloudinary}
                 fillContainer
                 videoRef={videoRef}
                 autoPlay={isVideoInViewport}
@@ -1883,9 +2192,19 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
               src={posterSrc}
               alt={item.imageAlt || displayTitle}
               imageVariant="card"
+              cloudinaryConfig={item.videoCloudinary}
+              responsiveAspectRatios={
+                cardAspectPreset && cardAspectPreset !== 'auto'
+                  ? {
+                      mobile: cardAspectPreset,
+                      tablet: cardAspectPreset,
+                      desktop: cardAspectPreset,
+                    }
+                  : undefined
+              }
               loading="lazy"
               onError={() => setImgError(true)}
-              className="w-full h-full object-cover transition-transform duration-700 scale-105 group-hover:scale-110"
+              className="w-full h-full object-cover"
             />
           ) : (
             <div
@@ -1918,17 +2237,21 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
 
         {/* Barra superior: etiqueta ▶ estilo Clips + controles de video/carrito */}
         <div className="relative z-10 p-2.5 flex items-center justify-between gap-1.5 w-full">
-          <span
-            style={customItemBadgeStyle}
-            className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-              customItemBadgeStyle
-                ? 'glass-badge-custom'
-                : 'text-white bg-slate-950/55 backdrop-blur-md border-white/25'
-            }`}
-          >
-            <Play className="w-2.5 h-2.5 shrink-0 fill-current" />
-            <span className="truncate max-w-[75px]">{item.badge || 'Video'}</span>
-          </span>
+          {Boolean(item.badge?.trim()) ? (
+            <span
+              style={customItemBadgeStyle}
+              className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                customItemBadgeStyle
+                  ? 'glass-badge-custom'
+                  : 'text-white bg-slate-950/55 backdrop-blur-md border-white/25'
+              }`}
+            >
+              <Play className="w-2.5 h-2.5 shrink-0 fill-current" />
+              <span className="truncate max-w-[75px]">{item.badge}</span>
+            </span>
+          ) : (
+            <span />
+          )}
 
           {hasPlayableVideo && parsedVideo?.type === 'video' ? (
             <div className="flex items-center gap-1">
@@ -2021,18 +2344,20 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
             );
           })()}
 
-          <h3
-            style={customItemTitleColor ? { color: customItemTitleColor } : undefined}
-            className={`text-xs sm:text-sm font-extrabold leading-tight line-clamp-2 ${
-              customItemTitleColor
-                ? ''
-                : hasCustomCardBg && !isCustomCardDark
-                  ? 'text-slate-950'
-                  : 'text-white'
-            }`}
-          >
-            {displayTitle}
-          </h3>
+          {Boolean(displayTitle) && (
+            <h3
+              style={customItemTitleColor ? { color: customItemTitleColor } : undefined}
+              className={`text-xs sm:text-sm font-extrabold leading-tight line-clamp-2 ${
+                customItemTitleColor
+                  ? ''
+                  : hasCustomCardBg && !isCustomCardDark
+                    ? 'text-slate-950'
+                    : 'text-white'
+              }`}
+            >
+              {displayTitle}
+            </h3>
+          )}
 
           {typeof displayPrice === 'number' && (
             <div className="flex items-center justify-between gap-1 pt-0.5">
@@ -2152,14 +2477,16 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
             previewOnly ? '' : 'cursor-pointer'
           }`}
         >
-          <span
-            style={customItemTitleColor ? { color: customItemTitleColor } : undefined}
-            className={`text-[10px] sm:text-[11px] font-black uppercase leading-[1.05] tracking-tight ${
-              customItemTitleColor ? '' : headerTextClass
-            }`}
-          >
-            {item.title || 'OFERTAS RELÁMPAGO'}
-          </span>
+          {Boolean(item.title?.trim()) && (
+            <span
+              style={customItemTitleColor ? { color: customItemTitleColor } : undefined}
+              className={`text-[10px] sm:text-[11px] font-black uppercase leading-[1.05] tracking-tight ${
+                customItemTitleColor ? '' : headerTextClass
+              }`}
+            >
+              {item.title}
+            </span>
+          )}
 
           {timerEnabled && (() => {
             const flashBoxClass = item.timerColor
@@ -2286,17 +2613,17 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   // ESTILO 4: TARJETA PRODUCTO MERCADO LIBRE / TARJETA LIBRE
   // ===========================================================================
   const displayTitle = item.isFreeCard
-    ? item.title || 'Tarjeta promocional'
-    : item.title?.trim() || matchedProduct?.title || 'Producto destacado';
+    ? item.title?.trim() || ''
+    : item.title?.trim() || matchedProduct?.title || '';
   const displayImage = item.isFreeCard
-    ? item.image || ''
+    ? item.image?.trim() || ''
     : item.image?.trim() || matchedProduct?.image || '';
   const displayPrice = item.isFreeCard
     ? manualPrice
-    : manualPrice ?? matchedProduct?.price ?? 164900;
+    : manualPrice ?? matchedProduct?.price;
   const displayOriginal = item.isFreeCard
     ? manualOriginalPrice
-    : manualOriginalPrice ?? matchedProduct?.originalPrice ?? 215000;
+    : manualOriginalPrice ?? matchedProduct?.originalPrice;
   const discountPct =
     typeof displayPrice === 'number' &&
     typeof displayOriginal === 'number' &&
@@ -2306,14 +2633,10 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
         ? 0
         : matchedProduct
           ? getDiscountPct(matchedProduct)
-          : 35;
+          : 0;
   const freeShippingLabel =
     item.subtitle?.trim() ||
-    (item.isFreeCard
-      ? ''
-      : matchedProduct?.freeShipping
-        ? 'Envío gratis'
-        : 'Envío rápido');
+    (!item.isFreeCard && matchedProduct?.freeShipping ? 'Envío gratis' : '');
   const soldText =
     item.installmentsText?.trim() ||
     (!item.isFreeCard && matchedProduct
@@ -2336,7 +2659,22 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
     >
       {/* Mitad superior: Foto o Video del producto + Badge relámpago/Más vendido + Botón carrito */}
       <div
-        className={`relative aspect-square w-full overflow-hidden flex items-center justify-center ${
+        style={
+          typeof mediaHeightPx === 'number' && Number.isFinite(mediaHeightPx)
+            ? { height: `${Math.max(88, Math.min(360, Math.round(mediaHeightPx)))}px` }
+            : undefined
+        }
+        className={`relative ${
+          typeof mediaHeightPx === 'number' && Number.isFinite(mediaHeightPx)
+            ? ''
+            : cardAspectPreset === '4/3'
+              ? 'aspect-[4/3]'
+              : cardAspectPreset === '16/9'
+                ? 'aspect-video'
+                : cardAspectPreset === '3/4'
+                  ? 'aspect-[3/4]'
+                  : 'aspect-square'
+        } w-full overflow-hidden flex items-center justify-center ${
           showCardVideo
             ? 'bg-slate-950 p-0'
             : hasCustomCardBg
@@ -2350,16 +2688,33 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
             displayTitle,
             'top-right',
             'w-full h-full object-cover',
-            '1/1'
+            cardAspectPreset && cardAspectPreset !== 'auto' ? cardAspectPreset : '1/1',
+            cardAspectPreset && cardAspectPreset !== 'auto'
+              ? {
+                  mobile: cardAspectPreset,
+                  tablet: cardAspectPreset,
+                  desktop: cardAspectPreset,
+                }
+              : undefined
           )
         ) : !imgError && displayImage ? (
           <OptimizedImage
             src={displayImage}
             alt={displayTitle}
             imageVariant="card"
+            cloudinaryConfig={item.videoCloudinary}
+            responsiveAspectRatios={
+              cardAspectPreset && cardAspectPreset !== 'auto'
+                ? {
+                    mobile: cardAspectPreset,
+                    tablet: cardAspectPreset,
+                    desktop: cardAspectPreset,
+                  }
+                : undefined
+            }
             loading="lazy"
             onError={() => setImgError(true)}
-            className="w-full h-full object-contain transition-transform duration-500 group-hover:scale-105"
+            className="w-full h-full object-cover"
           />
         ) : (
           <Tag className="w-10 h-10 text-slate-300" />
@@ -2404,7 +2759,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
               <span>:</span>
               <span>{pad2(seconds)}</span>
             </div>
-          ) : (() => {
+          ) : item.badge?.trim() ? (() => {
             const isOfferBadgeText = /%|OFF/i.test(item.badge || '');
             const customBottomBadgeStyle = getSolidBadgeStyle(
               item.badgeColor ||
@@ -2423,10 +2778,10 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                       : 'glass-badge-neutral'
                 }`}
               >
-                {item.badge || 'MÁS VENDIDO'}
+                {item.badge}
               </span>
             );
-          })()}
+          })() : null}
         </div>
 
         {/* Botón flotante circular de carrito */}
@@ -2471,18 +2826,20 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
       {/* Mitad inferior: Título, % OFF, precio anterior tachado, precio grande y Envío */}
       <div className="p-2.5 flex-1 flex flex-col justify-between gap-1 text-left">
         <div className="space-y-0.5">
-          <h3
-            style={customItemTitleColor ? { color: customItemTitleColor } : undefined}
-            className={`text-[11px] sm:text-xs font-medium line-clamp-2 leading-snug ${
-              customItemTitleColor
-                ? ''
-                : isCustomCardDark
-                  ? 'text-slate-100'
-                  : 'text-slate-800 dark:text-slate-100'
-            }`}
-          >
-            {displayTitle}
-          </h3>
+          {Boolean(displayTitle) && (
+            <h3
+              style={customItemTitleColor ? { color: customItemTitleColor } : undefined}
+              className={`text-[11px] sm:text-xs font-medium line-clamp-2 leading-snug ${
+                customItemTitleColor
+                  ? ''
+                  : isCustomCardDark
+                    ? 'text-slate-100'
+                    : 'text-slate-800 dark:text-slate-100'
+              }`}
+            >
+              {displayTitle}
+            </h3>
+          )}
 
           <div className="flex flex-wrap items-center gap-1 pt-0.5">
             {discountPct > 0 && (() => {
@@ -2667,7 +3024,7 @@ interface PromoGridBlockSectionProps {
 }
 
 export const PromoGridBlockSection: React.FC<PromoGridBlockSectionProps> = React.memo(({
-  block,
+  block: rawBlock,
   products,
   productIndex: propProductIndex,
   countdownEndTime,
@@ -2679,6 +3036,11 @@ export const PromoGridBlockSection: React.FC<PromoGridBlockSectionProps> = React
   onSelectCategory,
   onAddToCart,
 }) => {
+  const activeViewport = useStorefrontViewport(previewViewport);
+  const block = useMemo(
+    () => resolvePromoBlockForDevice(rawBlock, activeViewport),
+    [rawBlock, activeViewport]
+  );
   const resolvedProductIndex = useMemo(
     () => propProductIndex || buildPromoProductIndex(products),
     [propProductIndex, products]
@@ -2721,40 +3083,115 @@ export const PromoGridBlockSection: React.FC<PromoGridBlockSectionProps> = React
                     ? `${mobileColsClass} sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8`
                     : `${mobileColsClass} sm:grid-cols-3 lg:grid-cols-6`;
 
-  const compactDensity = desktopCols >= 5 || block.mobileColumns === 3;
+  const compactDensity =
+    previewViewport === 'mobile'
+      ? block.mobileColumns === 3
+      : previewViewport === 'desktop'
+        ? desktopCols >= 5
+        : desktopCols >= 5 || block.mobileColumns === 3;
 
   const customBlockBg = sanitizeHexColor(block.bgColor);
   const customBlockBgEnd = sanitizeHexColor(block.bgColorEnd);
   const customBlockBorder = sanitizeHexColor(block.borderColor);
   const customBlockTitleColor = sanitizeHexColor(block.titleColor);
   const customBlockSubtitleColor = sanitizeHexColor(block.subtitleColor);
+  const blockBg1Alpha = customBlockBg ? (hexToRgba(customBlockBg)?.a ?? 1) : 0;
+  const blockBg2Alpha = customBlockBgEnd ? (hexToRgba(customBlockBgEnd)?.a ?? 1) : 0;
+  const hasVisibleCustomBlockBg = blockBg1Alpha > 0 || blockBg2Alpha > 0;
   const hasCustomBlockBg = Boolean(customBlockBg || customBlockBgEnd);
-  const isCustomBlockDark = isDarkOpaqueColor(customBlockBg || customBlockBgEnd);
-  const blockSurfaceStyle = buildSurfaceStyle(
-    customBlockBg,
-    customBlockBgEnd,
-    customBlockBorder
-  );
+  const explicitBlockOpacity =
+    typeof block.bgOpacity === 'number' && Number.isFinite(block.bgOpacity)
+      ? Math.max(0, Math.min(1, block.bgOpacity))
+      : undefined;
+  const effectiveBlockOpacity =
+    explicitBlockOpacity !== undefined
+      ? hasCustomBlockBg && !hasVisibleCustomBlockBg
+        ? 0
+        : explicitBlockOpacity
+      : hasCustomBlockBg
+        ? Math.max(blockBg1Alpha, blockBg2Alpha)
+        : 0.78;
+  const blockNoShadow = Boolean(block.bgNoShadow);
+  const useGlassBlock =
+    explicitBlockOpacity !== undefined || (hasCustomBlockBg && !hasVisibleCustomBlockBg)
+      ? effectiveBlockOpacity >= 0.12
+      : true;
+  const isCustomBlockDark =
+    effectiveBlockOpacity >= 0.45 && isDarkOpaqueColor(customBlockBg || customBlockBgEnd);
 
-  const surfaceStyles = hasCustomBlockBg
-    ? customBlockBorder
-      ? ''
-      : 'border-white/75 dark:border-white/15'
-    : block.blockStyle === 'flash-offers'
-      ? `bg-gradient-to-b from-amber-50/72 via-white/65 to-sky-50/50 dark:from-slate-900/78 dark:via-slate-900/70 dark:to-slate-950/76 ${
-          customBlockBorder ? '' : 'border-white/85 dark:border-amber-500/20'
-        }`
-      : block.blockStyle === 'featured'
-        ? `bg-gradient-to-b from-sky-50/75 via-white/66 to-white/74 dark:from-slate-900/78 dark:via-slate-900/70 dark:to-slate-950/76 ${
-            customBlockBorder ? '' : 'border-white/85 dark:border-white/12'
-          }`
-        : block.blockStyle === 'curated'
-          ? `bg-gradient-to-b from-orange-50/70 via-white/66 to-white/74 dark:from-slate-900/78 dark:via-slate-900/70 dark:to-slate-950/76 ${
+  const toOpacityColor = (rawColor: string, factor01: number): string => {
+    const rgba = hexToRgba(rawColor);
+    if (!rgba) return rawColor;
+    const finalAlpha = Math.max(0, Math.min(1, rgba.a * factor01));
+    return `rgba(${rgba.r}, ${rgba.g}, ${rgba.b}, ${Number(finalAlpha.toFixed(2))})`;
+  };
+
+  const blockSurfaceStyle: React.CSSProperties | undefined =
+    hasCustomBlockBg ||
+    customBlockBorder ||
+    explicitBlockOpacity !== undefined ||
+    blockNoShadow
+      ? {
+          ...(hasVisibleCustomBlockBg
+            ? customBlockBg && customBlockBgEnd
+              ? {
+                  backgroundImage: `linear-gradient(to bottom, ${toOpacityColor(customBlockBg, explicitBlockOpacity ?? 1)}, ${toOpacityColor(customBlockBgEnd, explicitBlockOpacity ?? 1)})`,
+                  backgroundColor: 'transparent',
+                }
+              : {
+                  backgroundColor: toOpacityColor(
+                    (customBlockBg || customBlockBgEnd)!,
+                    explicitBlockOpacity ?? 1
+                  ),
+                  backgroundImage: 'none',
+                }
+            : hasCustomBlockBg
+              ? { backgroundColor: 'transparent', backgroundImage: 'none' }
+              : explicitBlockOpacity !== undefined
+                ? ({
+                    '--promo-block-a': String(explicitBlockOpacity),
+                  } as React.CSSProperties)
+                : {}),
+          ...(customBlockBorder ? { borderColor: customBlockBorder } : {}),
+          ...(effectiveBlockOpacity === 0 || blockNoShadow
+            ? {
+                ...(effectiveBlockOpacity === 0
+                  ? { backdropFilter: 'none', WebkitBackdropFilter: 'none' }
+                  : {}),
+                boxShadow: 'none',
+              }
+            : {}),
+        }
+      : undefined;
+
+  const surfaceStyles =
+    effectiveBlockOpacity === 0
+      ? customBlockBorder
+        ? ''
+        : 'border-transparent'
+      : hasVisibleCustomBlockBg
+        ? customBlockBorder
+          ? ''
+          : 'border-white/75 dark:border-white/15'
+        : explicitBlockOpacity !== undefined
+          ? `bg-[rgba(255,255,255,var(--promo-block-a))] dark:bg-[rgba(15,23,42,var(--promo-block-a))] ${
               customBlockBorder ? '' : 'border-white/85 dark:border-white/12'
             }`
-          : `bg-white/78 dark:bg-slate-900/76 ${
-              customBlockBorder ? '' : 'border-white/85 dark:border-white/12'
-            }`;
+          : block.blockStyle === 'flash-offers'
+            ? `bg-gradient-to-b from-amber-50/72 via-white/65 to-sky-50/50 dark:from-slate-900/78 dark:via-slate-900/70 dark:to-slate-950/76 ${
+                customBlockBorder ? '' : 'border-white/85 dark:border-amber-500/20'
+              }`
+            : block.blockStyle === 'featured'
+              ? `bg-gradient-to-b from-sky-50/75 via-white/66 to-white/74 dark:from-slate-900/78 dark:via-slate-900/70 dark:to-slate-950/76 ${
+                  customBlockBorder ? '' : 'border-white/85 dark:border-white/12'
+                }`
+              : block.blockStyle === 'curated'
+                ? `bg-gradient-to-b from-orange-50/70 via-white/66 to-white/74 dark:from-slate-900/78 dark:via-slate-900/70 dark:to-slate-950/76 ${
+                    customBlockBorder ? '' : 'border-white/85 dark:border-white/12'
+                  }`
+                : `bg-white/78 dark:bg-slate-900/76 ${
+                    customBlockBorder ? '' : 'border-white/85 dark:border-white/12'
+                  }`;
 
   const handleViewAll = () => {
     if (block.viewAllFilterMode === 'offers') {
@@ -2780,7 +3217,9 @@ export const PromoGridBlockSection: React.FC<PromoGridBlockSectionProps> = React
     <section
       aria-label={block.title || 'Bloque de productos'}
       style={blockSurfaceStyle}
-      className={`${previewViewport ? '' : 'perf-section-auto '}glass-promo-block rounded-2xl border ${
+      className={`${previewViewport ? '' : 'perf-section-auto '}${
+        useGlassBlock ? 'glass-promo-block ' : ''
+      }${blockNoShadow ? 'no-grid-shadows ' : ''}rounded-2xl border ${
         previewViewport === 'mobile' ? 'p-2.5' : 'p-2.5 sm:p-4'
       } transition-colors ${surfaceStyles}`}
     >
@@ -2886,7 +3325,11 @@ export const PromoGridBlockSection: React.FC<PromoGridBlockSectionProps> = React
               <button
                 type="button"
                 onClick={handleViewAll}
-                className="min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg glass-btn-surface text-[11px] font-bold text-[#0284C7] dark:text-sky-400 whitespace-nowrap cursor-pointer"
+                className={`min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg border text-[11px] font-bold text-white transition-colors whitespace-nowrap cursor-pointer ${
+                  block.viewAllFilterMode === 'offers'
+                    ? 'bg-[#E78826] hover:bg-[#CF761D] border-[#E78826]'
+                    : 'bg-[#4BA2B6] hover:bg-[#3E8DA0] border-[#4BA2B6]'
+                }`}
               >
                 <span>
                   {block.viewAllFilterMode === 'offers' ? 'Ver ofertas' : 'Ver todo'}
@@ -2917,9 +3360,12 @@ export const PromoGridBlockSection: React.FC<PromoGridBlockSectionProps> = React
             productIndex={resolvedProductIndex}
             countdownEndTime={block.timerExpiresAt || countdownEndTime}
             compactDensity={compactDensity}
+            cardAspectPreset={block.cardAspectPreset}
+            mediaHeightPx={block.mediaHeightPx}
             previewOnly={Boolean(previewViewport)}
             onSelect={onSelectBanner}
             onSelectProduct={onSelectProduct}
+            onSelectCategory={onSelectCategory}
             onShowAllOffers={onShowAllOffers}
             onAddToCart={onAddToCart}
           />
@@ -2937,6 +3383,9 @@ interface PromoBannerGridProps {
   countdownEndTime?: string;
   /** Cantidad de columnas en escritorio: 6 columnas por defecto, configurable hasta 8 columnas */
   desktopColumns?: PromoGridColumns;
+  desktopOverride?: PromoConfigDeviceOverride;
+  mobileOverride?: PromoConfigDeviceOverride;
+  previewViewport?: 'mobile' | 'desktop';
   /** Slot opcional para insertar una sección (p. ej. categorías visuales) entre Ofertas Relámpago y Productos Destacados */
   betweenBlocksSlot?: React.ReactNode;
   onSelectBanner: (item: PromoBannerItem) => void;
@@ -2947,6 +3396,12 @@ interface PromoBannerGridProps {
   onAddToCart?: (product: Product, quantity?: number) => void;
 }
 
+export function getPromoBlockWrapperClass(widthMode?: PromoBlockWidthMode): string {
+  if (widthMode === 'full') return 'w-full px-0';
+  if (widthMode === 'wide') return 'max-w-[1560px] mx-auto px-3 sm:px-6 lg:px-8';
+  return 'max-w-7xl mx-auto px-3 sm:px-6 lg:px-8';
+}
+
 export const PromoBannerGrid: React.FC<PromoBannerGridProps> = React.memo(({
   blocks,
   modularInitialized = false,
@@ -2954,6 +3409,9 @@ export const PromoBannerGrid: React.FC<PromoBannerGridProps> = React.memo(({
   products = [],
   countdownEndTime,
   desktopColumns = 6,
+  desktopOverride,
+  mobileOverride,
+  previewViewport,
   betweenBlocksSlot,
   onSelectBanner,
   onSelectProduct,
@@ -2962,14 +3420,35 @@ export const PromoBannerGrid: React.FC<PromoBannerGridProps> = React.memo(({
   onSelectCategory,
   onAddToCart,
 }) => {
+  const activeViewport = useStorefrontViewport(previewViewport);
   const productIndex = useMemo(() => buildPromoProductIndex(products), [products]);
 
   const resolvedBlocks = useMemo(() => {
-    if (Array.isArray(blocks) && (blocks.length > 0 || modularInitialized)) {
-      return blocks;
-    }
-    return resolvePromoGridBlocks({ desktopColumns, items, modularInitialized });
-  }, [blocks, modularInitialized, desktopColumns, items]);
+    const baseBlocks =
+      Array.isArray(blocks) && (blocks.length > 0 || modularInitialized)
+        ? blocks
+        : resolvePromoGridBlocks({ desktopColumns, items, modularInitialized });
+    const deviceConfig = resolvePromoConfigForDevice(
+      {
+        desktopColumns,
+        items,
+        blocks: baseBlocks,
+        modularInitialized,
+        desktopOverride,
+        mobileOverride,
+      },
+      activeViewport
+    );
+    return deviceConfig.blocks || baseBlocks;
+  }, [
+    blocks,
+    modularInitialized,
+    desktopColumns,
+    items,
+    desktopOverride,
+    mobileOverride,
+    activeViewport,
+  ]);
 
   const visibleBlocks = useMemo(
     () => resolvedBlocks.filter((block) => !block.isHidden),
@@ -2980,6 +3459,24 @@ export const PromoBannerGrid: React.FC<PromoBannerGridProps> = React.memo(({
     return null;
   }
 
+  const renderBlock = (block: PromoGridBlock) => (
+    <div key={block.id} className={getPromoBlockWrapperClass(block.widthMode)}>
+      <PromoGridBlockSection
+        block={block}
+        products={products}
+        productIndex={productIndex}
+        countdownEndTime={countdownEndTime}
+        previewViewport={previewViewport}
+        onSelectBanner={onSelectBanner}
+        onSelectProduct={onSelectProduct}
+        onShowAllOffers={onShowAllOffers}
+        onShowAllCatalog={onShowAllCatalog}
+        onSelectCategory={onSelectCategory}
+        onAddToCart={onAddToCart}
+      />
+    </div>
+  );
+
   if (betweenBlocksSlot) {
     const flashIndex = visibleBlocks.findIndex(
       (b) => b.blockStyle === 'flash-offers' || b.id === 'block-ofertas-relampago'
@@ -2989,35 +3486,19 @@ export const PromoBannerGrid: React.FC<PromoBannerGridProps> = React.memo(({
     const topBlocks = hasFlashOrFirst ? visibleBlocks.slice(0, splitIndex + 1) : [];
     const bottomBlocks = hasFlashOrFirst ? visibleBlocks.slice(splitIndex + 1) : [];
 
-    const renderBlock = (block: PromoGridBlock) => (
-      <PromoGridBlockSection
-        key={block.id}
-        block={block}
-        products={products}
-        productIndex={productIndex}
-        countdownEndTime={countdownEndTime}
-        onSelectBanner={onSelectBanner}
-        onSelectProduct={onSelectProduct}
-        onShowAllOffers={onShowAllOffers}
-        onShowAllCatalog={onShowAllCatalog}
-        onSelectCategory={onSelectCategory}
-        onAddToCart={onAddToCart}
-      />
-    );
-
     return (
       <div
         aria-label="Bloques de productos y promociones destacadas"
         className="mb-6 space-y-4 sm:space-y-6"
       >
         {topBlocks.length > 0 && (
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
+          <div className="space-y-4 sm:space-y-6">
             {topBlocks.map(renderBlock)}
           </div>
         )}
         {betweenBlocksSlot}
         {bottomBlocks.length > 0 && (
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
+          <div className="space-y-4 sm:space-y-6">
             {bottomBlocks.map(renderBlock)}
           </div>
         )}
@@ -3028,23 +3509,9 @@ export const PromoBannerGrid: React.FC<PromoBannerGridProps> = React.memo(({
   return (
     <div
       aria-label="Bloques de productos y promociones destacadas"
-      className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 mb-6 space-y-4 sm:space-y-6"
+      className="mb-6 space-y-4 sm:space-y-6"
     >
-      {visibleBlocks.map((block) => (
-        <PromoGridBlockSection
-          key={block.id}
-          block={block}
-          products={products}
-          productIndex={productIndex}
-          countdownEndTime={countdownEndTime}
-          onSelectBanner={onSelectBanner}
-          onSelectProduct={onSelectProduct}
-          onShowAllOffers={onShowAllOffers}
-          onShowAllCatalog={onShowAllCatalog}
-          onSelectCategory={onSelectCategory}
-          onAddToCart={onAddToCart}
-        />
-      ))}
+      {visibleBlocks.map(renderBlock)}
     </div>
   );
 });

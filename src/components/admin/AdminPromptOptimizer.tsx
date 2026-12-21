@@ -477,7 +477,7 @@ export const AdminPromptOptimizer: React.FC<AdminPromptOptimizerProps> = ({
           <button
             type="submit"
             disabled={isGenerating}
-            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#0EA5E9] hover:bg-[#0284C7] disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
+            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-60 text-[#4BA2B6] text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap"
           >
             {isGenerating ? (
               <>
@@ -540,7 +540,7 @@ export const AdminPromptOptimizer: React.FC<AdminPromptOptimizerProps> = ({
               <button
                 type="button"
                 onClick={() => void handleOptimizeSubmit()}
-                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Reintentar
               </button>
@@ -723,7 +723,7 @@ export const AdminPromptOptimizer: React.FC<AdminPromptOptimizerProps> = ({
                       <button
                         type="button"
                         onClick={() => handleApplyToSelectedProduct(false)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-bold cursor-pointer whitespace-nowrap"
                       >
                         <Package className="w-3.5 h-3.5" />
                         <span>Aplicar al producto</span>
@@ -737,7 +737,7 @@ export const AdminPromptOptimizer: React.FC<AdminPromptOptimizerProps> = ({
                             editableDescription
                           )
                         }
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-bold cursor-pointer whitespace-nowrap"
                       >
                         <Package className="w-3.5 h-3.5" />
                         <span>Crear producto con este texto</span>

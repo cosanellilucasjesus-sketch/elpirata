@@ -594,7 +594,7 @@ export const VisualSearchModal: React.FC<VisualSearchModalProps> = ({
                         onSelectProduct(prod);
                         onClose();
                       }}
-                      className="flex items-center gap-2.5 p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] bg-white dark:bg-slate-800/70 text-left transition-colors cursor-pointer group"
+                      className="flex items-center gap-2.5 p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#3E8DA0] bg-white dark:bg-slate-800/70 text-left transition-colors cursor-pointer group"
                     >
                       <div className="w-12 h-12 rounded-md bg-white border border-slate-100 dark:border-slate-700 p-1 shrink-0 overflow-hidden">
                         <OptimizedImage

@@ -921,7 +921,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                             aria-current={isActive ? 'true' : 'false'}
                             className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl border-2 overflow-hidden transition-all shrink-0 bg-slate-900 cursor-pointer flex items-center justify-center ${
                               isActive
-                                ? 'border-[#EA580C] ring-2 ring-[#EA580C]/25'
+                                ? 'border-[#4BA2B6] ring-2 ring-[#EA580C]/25'
                                 : 'border-slate-300 hover:border-slate-500 opacity-85 hover:opacity-100'
                             }`}
                           >
@@ -951,7 +951,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                           aria-current={isActive ? 'true' : 'false'}
                           className={`w-14 h-14 sm:w-16 sm:h-16 rounded-xl border-2 p-1 overflow-hidden transition-all shrink-0 bg-white/95 dark:bg-slate-800/80 cursor-pointer ${
                             isActive
-                              ? 'border-[#0EA5E9] ring-2 ring-[#0EA5E9]/25 shadow-xs'
+                              ? 'border-[#4BA2B6] ring-2 ring-[#0EA5E9]/25 shadow-xs'
                               : 'border-slate-200/90 dark:border-white/10 hover:border-slate-400 opacity-75 hover:opacity-100'
                           }`}
                         >
@@ -1126,8 +1126,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                             className={`h-2 rounded-full transition-all cursor-pointer ${
                               isActive
                                 ? media.kind === 'video'
-                                  ? 'w-6 bg-[#EA580C]'
-                                  : 'w-6 bg-[#0EA5E9]'
+                                  ? 'w-6 bg-transparent border border-[#4BA2B6]'
+                                  : 'w-6 bg-transparent border border-[#4BA2B6]'
                                 : 'w-2 bg-slate-300 dark:bg-slate-600 hover:bg-slate-400'
                             }`}
                           />

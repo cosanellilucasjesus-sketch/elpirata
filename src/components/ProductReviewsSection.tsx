@@ -444,7 +444,7 @@ export const ProductReviewsSection: React.FC<ProductReviewsSectionProps> = ({
                         aria-label={`${starValue} ${starValue === 1 ? 'estrella' : 'estrellas'} - ${RATING_LABELS[starValue]}`}
                         onMouseEnter={() => setHoverRating(starValue)}
                         onClick={() => setSelectedRating(starValue)}
-                        className="w-10 h-10 flex items-center justify-center rounded-xs hover:bg-sky-100/70 dark:hover:bg-slate-700/70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0EA5E9] transition-colors cursor-pointer"
+                        className="w-10 h-10 flex items-center justify-center rounded-xs hover:bg-sky-100/70 dark:hover:bg-slate-700/70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#4BA2B6] transition-colors cursor-pointer"
                       >
                         <Star
                           className={`w-6 h-6 transition-transform ${

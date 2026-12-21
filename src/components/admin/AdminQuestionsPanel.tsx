@@ -381,7 +381,7 @@ export const AdminQuestionsPanel: React.FC<AdminQuestionsPanelProps> = ({
               onClick={() => setFilter(tab.id)}
               className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors tabular-nums cursor-pointer whitespace-nowrap ${
                 filter === tab.id
-                  ? 'bg-[#0EA5E9] text-white'
+                  ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
             >
@@ -584,7 +584,7 @@ export const AdminQuestionsPanel: React.FC<AdminQuestionsPanelProps> = ({
                           key={tpl.label}
                           type="button"
                           onClick={() => handleApplyTemplate(q.id, tpl.text)}
-                          className="min-h-[30px] px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-sky-50 dark:hover:bg-sky-950/50 border border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9] text-[11px] font-semibold text-slate-700 dark:text-slate-300 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                          className="min-h-[30px] px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-sky-50 dark:hover:bg-sky-950/50 border border-slate-200 dark:border-slate-700 hover:border-[#3E8DA0] text-[11px] font-semibold text-slate-700 dark:text-slate-300 rounded-md transition-colors cursor-pointer whitespace-nowrap"
                         >
                           {tpl.label}
                         </button>
@@ -644,7 +644,7 @@ export const AdminQuestionsPanel: React.FC<AdminQuestionsPanelProps> = ({
                           type="button"
                           disabled={isSubmittingThis || !draftValue.trim()}
                           onClick={() => void handleSubmitAnswer(q)}
-                          className="min-h-[38px] px-4 py-2 bg-[#0EA5E9] hover:bg-[#0284C7] disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                          className="min-h-[38px] px-4 py-2 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-[#4BA2B6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                         >
                           {isSubmittingThis ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -710,7 +710,7 @@ export const AdminQuestionsPanel: React.FC<AdminQuestionsPanelProps> = ({
                         type="button"
                         disabled={isDeletingThis}
                         onClick={() => void handleDeleteQuestion(q.id)}
-                        className="min-h-[30px] px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-md inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                        className="min-h-[30px] px-2.5 py-1 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-semibold rounded-md inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
                       >
                         {isDeletingThis && <Loader2 className="w-3 h-3 animate-spin" />}
                         <span>Confirmar</span>

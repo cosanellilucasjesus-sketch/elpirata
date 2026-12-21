@@ -212,7 +212,7 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({
           <button
             type="button"
             onClick={() => onNavigateSection('catalog-create')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>Publicar producto</span>
             <ArrowUpRight className="w-4 h-4" />
@@ -532,7 +532,7 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenOrderDetail(order)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-sky-500 hover:text-white text-slate-700 dark:text-slate-200 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-[#3E8DA0] hover:text-white text-slate-700 dark:text-slate-200 rounded-md text-xs font-semibold transition-colors cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       <span>Ver</span>

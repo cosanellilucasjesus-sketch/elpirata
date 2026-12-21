@@ -21,12 +21,20 @@ import {
   HeroDesignStyle,
   HeroInactiveMode,
   HeroPromoCountdownConfig,
+  HeroSecondaryBannerConfig,
   HeroShapePreset,
   HeroSizePreset,
   HeroSlideConfig,
   HeroWidthMode,
   normalizeHeroStyleConfig,
 } from '../config/heroBannerConfig';
+import {
+  HeroDeviceSettingsOverride,
+  resolveHeroSettingsForDevice,
+  resolveHeroSlideForDevice,
+} from '../config/responsiveBannerConfig';
+import { useStorefrontViewport } from '../utils/useStorefrontViewport';
+import { SecondaryBannersStack } from './SecondaryBannersStack';
 import { Product, ProductCardBackgroundConfig } from '../types';
 import { FlashBannerResolvedPalette } from '../config/productCardCustomization';
 import { ProductCard } from './ProductCard';
@@ -41,6 +49,7 @@ import {
   ResponsiveBannerVideo,
   ResponsiveVideoAspectMap,
 } from './ResponsiveBannerVideo';
+import { BannerCloudinaryVideoConfig } from '../utils/video';
 import {
   useCarouselRuntimeGuards,
   useGpuSwipeTrack,
@@ -118,33 +127,225 @@ function getWidthWrapperClass(
       return 'max-w-[1560px] mx-auto px-3 sm:px-5 pt-3 mb-6';
     case 'full':
       return 'w-full px-0 pt-0 mb-6';
+    case 'custom':
+      return 'w-full mx-auto px-3 sm:px-4 pt-3 mb-6';
     case 'contained':
     default:
       return 'max-w-7xl mx-auto px-3 sm:px-4 pt-3 mb-6';
   }
 }
 
+const DESKTOP_SPAN_MAP: Record<number, string> = {
+  2: 'col-span-2',
+  3: 'col-span-3',
+  4: 'col-span-4',
+  5: 'col-span-5',
+  6: 'col-span-6',
+  7: 'col-span-7',
+  8: 'col-span-8',
+  9: 'col-span-9',
+  10: 'col-span-10',
+  11: 'col-span-11',
+  12: 'col-span-12',
+};
+
+const LG_SPAN_MAP: Record<number, string> = {
+  2: 'lg:col-span-2',
+  3: 'lg:col-span-3',
+  4: 'lg:col-span-4',
+  5: 'lg:col-span-5',
+  6: 'lg:col-span-6',
+  7: 'lg:col-span-7',
+  8: 'lg:col-span-8',
+  9: 'lg:col-span-9',
+  10: 'lg:col-span-10',
+  11: 'lg:col-span-11',
+  12: 'lg:col-span-12',
+};
+
 function getHeroSizeAspectConfig(
-  previewViewport?: 'mobile' | 'desktop'
+  style: HeroBannerStyleConfig,
+  previewViewport?: 'mobile' | 'desktop',
+  hasSideBySideSecondaryStack?: boolean,
+  secondarySpanCols = 4,
+  hasIndependentSecondaryHeight = false,
+  heroSpanCols = 12
 ): {
   aspectClass: string;
+  secondaryStackClass: string;
+  dimensionStyle: React.CSSProperties;
   responsiveAspectRatios: ResponsiveVideoAspectMap;
 } {
+  const aspectPreset = style.aspectPreset || 'auto';
+  const hasFixedAspectRatio = aspectPreset !== 'auto' && aspectPreset !== 'custom';
+  const defaultStackHeight =
+    style.sizePreset === 'compact'
+      ? 268
+      : style.sizePreset === 'expanded'
+        ? 404
+        : style.sizePreset === 'cinematic'
+          ? 460
+          : 344;
+  const resolvedDesktopPx =
+    typeof style.desktopHeightPx === 'number' && style.desktopHeightPx > 0
+      ? style.desktopHeightPx
+      : aspectPreset === 'custom'
+        ? 344
+        : hasSideBySideSecondaryStack
+          ? defaultStackHeight
+          : style.sizePreset === 'compact'
+            ? 220
+            : style.sizePreset === 'expanded'
+              ? 380
+              : style.sizePreset === 'cinematic'
+                ? 440
+                : undefined;
+
+  const hasExplicitDesktopHeight =
+    Boolean(resolvedDesktopPx) ||
+    aspectPreset === 'custom' ||
+    (!hasFixedAspectRatio &&
+      (Boolean(hasSideBySideSecondaryStack) || style.sizePreset !== 'standard'));
+
+  const resolvedMobilePx =
+    typeof style.mobileHeightPx === 'number' && style.mobileHeightPx > 0
+      ? style.mobileHeightPx
+      : undefined;
+
+  const dimensionStyle: React.CSSProperties = {
+    ...(resolvedDesktopPx
+      ? ({ '--hero-h-d': `${resolvedDesktopPx}px` } as React.CSSProperties)
+      : {}),
+    ...(resolvedMobilePx
+      ? ({ '--hero-h-m': `${resolvedMobilePx}px` } as React.CSSProperties)
+      : {}),
+  };
+
+  const aspectClassMap: Record<string, string> = {
+    '16/9': 'lg:aspect-video',
+    '21/9': 'lg:aspect-[21/9]',
+    '32/9': 'lg:aspect-[32/9]',
+    '4/3': 'lg:aspect-[4/3]',
+    '3/1': 'lg:aspect-[3/1]',
+    '1/1': 'lg:aspect-square',
+  };
+  const previewDesktopAspectMap: Record<string, string> = {
+    '16/9': 'aspect-video',
+    '21/9': 'aspect-[21/9]',
+    '32/9': 'aspect-[32/9]',
+    '4/3': 'aspect-[4/3]',
+    '3/1': 'aspect-[3/1]',
+    '1/1': 'aspect-square',
+  };
+
+  const mobileAspectMap: Record<string, string> = {
+    '16/9': 'aspect-video',
+    '4/3': 'aspect-[4/3]',
+    '1/1': 'aspect-square',
+    '21/9': 'aspect-[21/9]',
+    '32/9': 'aspect-[32/9]',
+    '3/1': 'aspect-[3/1]',
+  };
+
+  const mobileClass = resolvedMobilePx
+    ? 'h-[var(--hero-h-m)]'
+    : aspectPreset !== 'auto' &&
+        aspectPreset !== 'custom' &&
+        mobileAspectMap[aspectPreset]
+      ? mobileAspectMap[aspectPreset]
+      : 'aspect-video';
+
+  const resolvedMobileAspectRatio =
+    aspectPreset !== 'auto' &&
+    aspectPreset !== 'custom' &&
+    mobileAspectMap[aspectPreset]
+      ? aspectPreset
+      : '16/9';
+
   if (previewViewport === 'mobile') {
     return {
-      aspectClass: 'aspect-video',
-      responsiveAspectRatios: { mobile: '16/9', tablet: '16/9', desktop: '16/9' },
+      aspectClass: mobileClass,
+      secondaryStackClass: 'hidden',
+      dimensionStyle,
+      responsiveAspectRatios: {
+        mobile: resolvedMobileAspectRatio,
+        tablet: resolvedMobileAspectRatio,
+        desktop: resolvedMobileAspectRatio,
+      },
     };
   }
+
+  const desktopOnlyClass = hasExplicitDesktopHeight
+    ? 'h-[var(--hero-h-d)]'
+    : aspectPreset !== 'auto' && previewDesktopAspectMap[aspectPreset]
+      ? previewDesktopAspectMap[aspectPreset]
+      : 'aspect-[32/9]';
+
+  const dSecSpan = DESKTOP_SPAN_MAP[secondarySpanCols] || 'col-span-4';
+  const lgSecSpan = LG_SPAN_MAP[secondarySpanCols] || 'lg:col-span-4';
+
+  const defaultAutoDesktopRatio =
+    hasSideBySideSecondaryStack
+      ? heroSpanCols <= 6
+        ? '16/9'
+        : '21/9'
+      : '32/9';
+  const resolvedDesktopAspectRatio =
+    aspectPreset !== 'auto' && aspectPreset !== 'custom'
+      ? aspectPreset
+      : defaultAutoDesktopRatio;
+
   if (previewViewport === 'desktop') {
     return {
-      aspectClass: 'aspect-[32/9]',
-      responsiveAspectRatios: { mobile: '16/9', tablet: '16/9', desktop: '32/9' },
+      aspectClass: desktopOnlyClass,
+      secondaryStackClass: hasIndependentSecondaryHeight
+        ? `${dSecSpan} min-h-[var(--hero-h-d)]`
+        : hasFixedAspectRatio
+          ? `${dSecSpan} h-full`
+          : `${dSecSpan} h-[var(--hero-h-d)]`,
+      dimensionStyle,
+      responsiveAspectRatios: {
+        mobile: '16/9',
+        tablet: '16/9',
+        desktop: resolvedDesktopAspectRatio,
+      },
     };
   }
+
+  const responsiveDesktopClass = hasExplicitDesktopHeight
+    ? 'lg:aspect-auto lg:h-[var(--hero-h-d)]'
+    : aspectPreset !== 'auto' && aspectClassMap[aspectPreset]
+      ? `lg:h-auto ${aspectClassMap[aspectPreset]}`
+      : 'lg:h-auto lg:aspect-[32/9]';
+
+  const secondaryStackClass = hasIndependentSecondaryHeight
+    ? `hidden lg:block ${lgSecSpan} lg:min-h-[var(--hero-h-d)]`
+    : hasFixedAspectRatio
+      ? `hidden lg:block ${lgSecSpan} lg:h-full`
+      : hasSideBySideSecondaryStack &&
+          !resolvedDesktopPx &&
+          style.sizePreset === 'standard'
+        ? `hidden lg:block ${lgSecSpan} lg:h-[344px] xl:h-[368px]`
+        : `hidden lg:block ${lgSecSpan} lg:h-[var(--hero-h-d)]`;
+
+  const heroClass =
+    hasSideBySideSecondaryStack &&
+    !resolvedDesktopPx &&
+    !resolvedMobilePx &&
+    style.sizePreset === 'standard' &&
+    aspectPreset === 'auto'
+      ? 'aspect-video lg:aspect-auto lg:h-[344px] xl:h-[368px]'
+      : `${mobileClass} ${responsiveDesktopClass}`;
+
   return {
-    aspectClass: 'aspect-video lg:aspect-[32/9]',
-    responsiveAspectRatios: { mobile: '16/9', tablet: '16/9', desktop: '32/9' },
+    aspectClass: heroClass,
+    secondaryStackClass,
+    dimensionStyle,
+    responsiveAspectRatios: {
+      mobile: '16/9',
+      tablet: '16/9',
+      desktop: resolvedDesktopAspectRatio,
+    },
   };
 }
 
@@ -186,9 +387,6 @@ function getShapeClasses(
 
   if (shapePreset === 'chamfer-tech') {
     return {
-      outerShadowStyle: {
-        filter: 'drop-shadow(0 12px 24px rgba(15, 23, 42, 0.22))',
-      },
       containerRadiusClass: 'rounded-none',
       containerClipStyle: {
         clipPath:
@@ -203,16 +401,15 @@ function getShapeClasses(
       containerRadiusClass: 'rounded-none',
       borderClass:
         widthMode === 'full'
-          ? 'border-b border-slate-200/80 dark:border-slate-700/80 shadow-[0_10px_24px_-8px_rgba(15,23,42,0.2)]'
-          : 'border border-slate-200/80 dark:border-slate-700/80 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.24)]',
+          ? 'border-b border-slate-200/80 dark:border-slate-700/80'
+          : 'border border-slate-200/80 dark:border-slate-700/80',
     };
   }
 
   if (shapePreset === 'pill-organic') {
     return {
       containerRadiusClass: 'rounded-[28px] sm:rounded-[38px]',
-      borderClass:
-        'border border-slate-200/80 dark:border-slate-700/80 shadow-[0_14px_32px_-8px_rgba(15,23,42,0.26)]',
+      borderClass: 'border border-slate-200/80 dark:border-slate-700/80',
     };
   }
 
@@ -220,8 +417,7 @@ function getShapeClasses(
     return {
       containerRadiusClass:
         'rounded-tl-[38px] rounded-tr-[10px] rounded-br-[38px] rounded-bl-[10px]',
-      borderClass:
-        'border border-slate-200/80 dark:border-slate-700/80 shadow-[0_14px_30px_-8px_rgba(15,23,42,0.24)]',
+      borderClass: 'border border-slate-200/80 dark:border-slate-700/80',
     };
   }
 
@@ -229,16 +425,15 @@ function getShapeClasses(
     return {
       containerRadiusClass: 'rounded-[24px]',
       borderClass: isActiveNoBg
-        ? 'border-2 border-slate-300/90 dark:border-slate-700 shadow-[0_16px_36px_-10px_rgba(15,23,42,0.22)] ring-1 ring-slate-200/60 dark:ring-slate-700/60'
-        : 'border border-white/30 shadow-[0_16px_36px_-10px_rgba(15,23,42,0.34)] ring-1 ring-white/20',
+        ? 'border-2 border-slate-300/90 dark:border-slate-700 ring-1 ring-slate-200/60 dark:ring-slate-700/60'
+        : 'border border-white/30 ring-1 ring-white/20',
     };
   }
 
   return {
     containerRadiusClass:
       widthMode === 'full' ? 'rounded-none sm:rounded-[20px]' : 'rounded-[20px]',
-    borderClass:
-      'border border-slate-200/80 dark:border-slate-700/80 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.24),0_4px_12px_-4px_rgba(15,23,42,0.12)]',
+    borderClass: 'border border-slate-200/80 dark:border-slate-700/80',
   };
 }
 
@@ -346,13 +541,16 @@ const HeroSlideTimerBadge: React.FC<{
 
 interface HeroBannerVideoLayerProps {
   videoUrl?: string;
+  mobileVideoUrl?: string;
   posterUrl?: string;
   title: string;
   isActiveSlide: boolean;
   isViewportVisible?: boolean;
   prefersSaveData?: boolean;
+  isMobileViewport?: boolean;
   aspectRatio?: string;
   responsiveAspectRatios?: ResponsiveVideoAspectMap;
+  cloudinaryConfig?: BannerCloudinaryVideoConfig;
   previewViewport?: 'mobile' | 'desktop';
   onVideoError: () => void;
   muteButtonPositionClass?: string;
@@ -360,13 +558,16 @@ interface HeroBannerVideoLayerProps {
 
 const HeroBannerVideoLayer: React.FC<HeroBannerVideoLayerProps> = ({
   videoUrl,
+  mobileVideoUrl,
   posterUrl,
   title,
   isActiveSlide,
   isViewportVisible = true,
   prefersSaveData = false,
+  isMobileViewport = false,
   aspectRatio,
   responsiveAspectRatios,
+  cloudinaryConfig,
   previewViewport,
   onVideoError,
   muteButtonPositionClass = 'bottom-2.5 right-2.5 sm:right-4',
@@ -380,7 +581,14 @@ const HeroBannerVideoLayer: React.FC<HeroBannerVideoLayerProps> = ({
   const shouldPlayRef = useRef(shouldPlayNow);
   shouldPlayRef.current = shouldPlayNow;
 
-  const parsedVideo = useMemo(() => parseVideoSource(videoUrl), [videoUrl]);
+  const effectiveVideoUrl =
+    isMobileViewport && mobileVideoUrl?.trim()
+      ? mobileVideoUrl.trim()
+      : (videoUrl || '').trim();
+  const parsedVideo = useMemo(
+    () => parseVideoSource(effectiveVideoUrl),
+    [effectiveVideoUrl]
+  );
   const deferredForSaveData = prefersSaveData && !saveDataUnlocked;
 
   const attemptPlay = useCallback(() => {
@@ -441,14 +649,14 @@ const HeroBannerVideoLayer: React.FC<HeroBannerVideoLayerProps> = ({
 
   if (deferredForSaveData) {
     return (
-      <div className="absolute inset-0 overflow-hidden bg-slate-950 select-none">
+      <div className="absolute inset-0 overflow-hidden bg-transparent select-none">
         {posterUrl && (
           <img
             src={posterUrl}
             alt={title}
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover opacity-75"
+            className="w-full h-full object-cover"
           />
         )}
         <button
@@ -458,7 +666,7 @@ const HeroBannerVideoLayer: React.FC<HeroBannerVideoLayerProps> = ({
             setSaveDataUnlocked(true);
             setIsPaused(false);
           }}
-          className="absolute inset-0 z-25 flex items-center justify-center bg-slate-950/35 hover:bg-slate-950/45 transition-colors cursor-pointer"
+          className="absolute inset-0 z-25 flex items-center justify-center bg-transparent transition-colors cursor-pointer"
           aria-label="Reproducir video (ahorro de datos)"
         >
           <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full glass-btn-overlay text-xs font-bold">
@@ -500,7 +708,7 @@ const HeroBannerVideoLayer: React.FC<HeroBannerVideoLayerProps> = ({
 
   if (parsedVideo.type === 'iframe') {
     return (
-      <div className="absolute inset-0 overflow-hidden bg-slate-950 pointer-events-none select-none">
+      <div className="absolute inset-0 overflow-hidden bg-transparent pointer-events-none select-none">
         <iframe
           key={parsedVideo.src}
           src={parsedVideo.src}
@@ -516,13 +724,14 @@ const HeroBannerVideoLayer: React.FC<HeroBannerVideoLayerProps> = ({
 
   return (
     <>
-      <div className="absolute inset-0 w-full h-full overflow-hidden bg-slate-950 pointer-events-none select-none">
+      <div className="absolute inset-0 w-full h-full overflow-hidden bg-transparent pointer-events-none select-none">
         <ResponsiveBannerVideo
-          src={(videoUrl || '').trim() || parsedVideo.src}
+          src={effectiveVideoUrl || parsedVideo.src}
           poster={posterUrl || undefined}
           title={title}
           aspectRatio={aspectRatio || '16/9'}
           responsiveAspectRatios={responsiveAspectRatios}
+          cloudinaryConfig={cloudinaryConfig}
           previewViewport={previewViewport}
           fillContainer
           className="w-full h-full object-cover"
@@ -557,7 +766,7 @@ const HeroBannerVideoLayer: React.FC<HeroBannerVideoLayerProps> = ({
         <button
           type="button"
           onClick={handleTogglePlay}
-          className="absolute inset-0 z-25 flex items-center justify-center bg-slate-950/35 hover:bg-slate-950/45 transition-colors cursor-pointer pointer-events-auto"
+          className="absolute inset-0 z-25 flex items-center justify-center bg-transparent transition-colors cursor-pointer pointer-events-auto"
           aria-label="Reproducir video"
         >
           <span className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass-btn-overlay text-xs font-bold">
@@ -591,6 +800,8 @@ interface HeroBannerProps {
   onSelectProduct?: (product: Product) => void;
   onNavigateLink?: (href: string) => void;
   slides?: HeroSlideConfig[];
+  showSecondaryBanners?: boolean;
+  secondaryBanners?: HeroSecondaryBannerConfig[];
   autoplaySeconds?: number;
   countdown?: HeroPromoCountdownConfig;
   styleConfig?: HeroBannerStyleConfig;
@@ -609,6 +820,8 @@ interface HeroBannerProps {
   initialSlideIndex?: number;
   previewViewport?: 'mobile' | 'desktop';
   previewOnly?: boolean;
+  desktopOverride?: HeroDeviceSettingsOverride;
+  mobileOverride?: HeroDeviceSettingsOverride;
 }
 
 export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
@@ -618,6 +831,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
   onSelectProduct,
   onNavigateLink,
   slides: propSlides,
+  showSecondaryBanners = true,
+  secondaryBanners,
   autoplaySeconds = HERO_AUTOPLAY_SECONDS,
   countdown = DEFAULT_HERO_COUNTDOWN,
   styleConfig,
@@ -636,26 +851,136 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
   initialSlideIndex,
   previewViewport,
   previewOnly = false,
+  desktopOverride,
+  mobileOverride,
 }) => {
-  const slides =
-    propSlides && propSlides.length > 0 ? propSlides : DEFAULT_HERO_SLIDES;
+  const activeViewport = useStorefrontViewport(previewViewport);
+
+  const deviceResolvedProps = useMemo(() => {
+    if (!desktopOverride && !mobileOverride) return null;
+    return resolveHeroSettingsForDevice(
+      {
+        isActive,
+        inactiveMode,
+        replacementGridTitle,
+        replacementGridSubtitle,
+        replacementProductIds,
+        replacementMaxItems,
+        autoplaySeconds,
+        showSecondaryBanners,
+        secondaryBanners,
+        countdown,
+        style: styleConfig || DEFAULT_HERO_STYLE_CONFIG,
+        slides:
+          propSlides && propSlides.length > 0 ? propSlides : DEFAULT_HERO_SLIDES,
+        desktopOverride,
+        mobileOverride,
+      },
+      activeViewport
+    );
+  }, [
+    desktopOverride,
+    mobileOverride,
+    isActive,
+    inactiveMode,
+    replacementGridTitle,
+    replacementGridSubtitle,
+    replacementProductIds,
+    replacementMaxItems,
+    autoplaySeconds,
+    showSecondaryBanners,
+    secondaryBanners,
+    countdown,
+    styleConfig,
+    propSlides,
+    activeViewport,
+  ]);
+
+  const effectiveIsActive = deviceResolvedProps
+    ? deviceResolvedProps.isActive !== false
+    : isActive;
+  const effectiveInactiveMode = deviceResolvedProps
+    ? deviceResolvedProps.inactiveMode || 'product-grid'
+    : inactiveMode;
+  const effectiveReplacementGridTitle = deviceResolvedProps
+    ? deviceResolvedProps.replacementGridTitle
+    : replacementGridTitle;
+  const effectiveReplacementGridSubtitle = deviceResolvedProps
+    ? deviceResolvedProps.replacementGridSubtitle
+    : replacementGridSubtitle;
+  const effectiveReplacementProductIds = deviceResolvedProps
+    ? deviceResolvedProps.replacementProductIds
+    : replacementProductIds;
+  const effectiveReplacementMaxItems = deviceResolvedProps
+    ? deviceResolvedProps.replacementMaxItems ?? 4
+    : replacementMaxItems;
+  const effectiveAutoplayProp = deviceResolvedProps
+    ? deviceResolvedProps.autoplaySeconds ?? HERO_AUTOPLAY_SECONDS
+    : autoplaySeconds;
+  const effectiveCountdown = deviceResolvedProps
+    ? deviceResolvedProps.countdown || DEFAULT_HERO_COUNTDOWN
+    : countdown;
+  const effectiveShowSecondary = deviceResolvedProps
+    ? deviceResolvedProps.showSecondaryBanners !== false
+    : showSecondaryBanners !== false;
+  const effectiveSecondaryList = deviceResolvedProps
+    ? deviceResolvedProps.secondaryBanners
+    : secondaryBanners;
+  const effectiveStyleProp = deviceResolvedProps
+    ? deviceResolvedProps.style
+    : styleConfig;
+
+  const rawSlides = deviceResolvedProps
+    ? deviceResolvedProps.slides
+    : propSlides && propSlides.length > 0
+      ? propSlides
+      : DEFAULT_HERO_SLIDES;
+  const slides = useMemo(
+    () =>
+      rawSlides
+        .map((s) => resolveHeroSlideForDevice(s, activeViewport))
+        .filter((s) => s.isActive !== false),
+    [rawSlides, activeViewport]
+  );
+  const activeSecondaryBanners = useMemo(
+    () =>
+      effectiveShowSecondary && Array.isArray(effectiveSecondaryList)
+        ? effectiveSecondaryList.filter((b) => b.isActive !== false).slice(0, 6)
+        : [],
+    [effectiveShowSecondary, effectiveSecondaryList]
+  );
   const isPreviewMode = Boolean(previewOnly || previewViewport);
 
   const resolvedStyle = useMemo(
-    () => normalizeHeroStyleConfig(styleConfig || DEFAULT_HERO_STYLE_CONFIG),
-    [styleConfig]
+    () => normalizeHeroStyleConfig(effectiveStyleProp || DEFAULT_HERO_STYLE_CONFIG),
+    [effectiveStyleProp]
   );
+  const desktopGridLayout = resolvedStyle.desktopGridLayout || 'hero-left';
+  const isHeroOnlyLayout = desktopGridLayout === 'hero-only';
+  const hasDesktopSecondaryStack =
+    activeSecondaryBanners.length > 0 &&
+    previewViewport !== 'mobile' &&
+    !isHeroOnlyLayout;
+  const isSideBySideLayout =
+    hasDesktopSecondaryStack &&
+    (desktopGridLayout === 'hero-left' || desktopGridLayout === 'hero-right');
+  const isStackedRowLayout =
+    hasDesktopSecondaryStack &&
+    (desktopGridLayout === 'hero-top' || desktopGridLayout === 'hero-bottom');
+  const isBentoSplitLayout =
+    hasDesktopSecondaryStack && desktopGridLayout === 'bento-split';
 
   const replacementProducts = useMemo(() => {
     const maxItems =
-      typeof replacementMaxItems === 'number' && Number.isFinite(replacementMaxItems)
-        ? Math.max(2, Math.min(8, Math.round(replacementMaxItems)))
+      typeof effectiveReplacementMaxItems === 'number' &&
+      Number.isFinite(effectiveReplacementMaxItems)
+        ? Math.max(2, Math.min(8, Math.round(effectiveReplacementMaxItems)))
         : 4;
     const activePool = products.filter((p) => p.isActive !== false);
     const chosen: Product[] = [];
     const seen = new Set<string>();
-    if (Array.isArray(replacementProductIds)) {
-      for (const pid of replacementProductIds) {
+    if (Array.isArray(effectiveReplacementProductIds)) {
+      for (const pid of effectiveReplacementProductIds) {
         const match = activePool.find((p) => p.id === pid);
         if (match && !seen.has(match.id)) {
           chosen.push(match);
@@ -685,7 +1010,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
       }
     }
     return chosen;
-  }, [products, replacementProductIds, replacementMaxItems]);
+  }, [products, effectiveReplacementProductIds, effectiveReplacementMaxItems]);
 
   const [currentSlide, setCurrentSlide] = useState(() =>
     typeof initialSlideIndex === 'number' &&
@@ -698,37 +1023,11 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
   const [timerResetKey, setTimerResetKey] = useState(0);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [failedVideoUrls, setFailedVideoUrls] = useState<Record<string, string>>({});
-  const [matchesMobileMedia, setMatchesMobileMedia] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return false;
-    }
-    return window.matchMedia('(max-width: 639px)').matches;
-  });
+
   const sectionRef = useRef<HTMLElement>(null);
   const resumeTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    if (
-      previewViewport ||
-      typeof window === 'undefined' ||
-      typeof window.matchMedia !== 'function'
-    ) {
-      return;
-    }
-    const mq = window.matchMedia('(max-width: 639px)');
-    const updateMatch = () => setMatchesMobileMedia(mq.matches);
-    updateMatch();
-    if (typeof mq.addEventListener === 'function') {
-      mq.addEventListener('change', updateMatch);
-      return () => mq.removeEventListener('change', updateMatch);
-    }
-    mq.addListener(updateMatch);
-    return () => mq.removeListener(updateMatch);
-  }, [previewViewport]);
-
-  const isMobileViewport = previewViewport
-    ? previewViewport === 'mobile'
-    : matchesMobileMedia;
+  const isMobileViewport = activeViewport === 'mobile';
 
   const isEffectivelyPaused = isPaused;
 
@@ -789,13 +1088,13 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
   );
 
   const effectiveAutoplaySeconds = useMemo(() => {
-    if (autoplaySeconds === undefined || autoplaySeconds === null) {
+    if (effectiveAutoplayProp === undefined || effectiveAutoplayProp === null) {
       return HERO_AUTOPLAY_SECONDS;
     }
-    const numeric = Number(autoplaySeconds);
+    const numeric = Number(effectiveAutoplayProp);
     if (!Number.isFinite(numeric)) return HERO_AUTOPLAY_SECONDS;
     return Math.max(0, Math.min(60, numeric));
-  }, [autoplaySeconds]);
+  }, [effectiveAutoplayProp]);
 
   useEffect(() => {
     if (
@@ -868,8 +1167,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
   const isActiveCleanImage =
     (activeSlide?.designStyle || resolvedStyle.designStyle) === 'clean-image';
 
-  const countdownBg1 = sanitizeHexColor(countdown?.bgColor);
-  const countdownBg2 = sanitizeHexColor(countdown?.bgColorEnd);
+  const countdownBg1 = sanitizeHexColor(effectiveCountdown?.bgColor);
+  const countdownBg2 = sanitizeHexColor(effectiveCountdown?.bgColorEnd);
   const hasCustomCountdownBg = Boolean(countdownBg1 || countdownBg2);
   const countdownFrom = countdownBg1 || countdownBg2 || activeColors.from;
   const countdownVia =
@@ -893,17 +1192,53 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
       ? undefined
       : activeColors.hasCustomBg || activeSlideBgOpacity < 1
         ? {
-            background: `linear-gradient(to right, ${toColorWithOpacity(activeColors.from, activeSlideBgOpacity)}, ${toColorWithOpacity(activeColors.via, activeSlideBgOpacity)}, ${toColorWithOpacity(activeColors.to, activeSlideBgOpacity)})`,
+            background: `linear-gradient(to right, ${toColorWithOpacity(countdownFrom, activeSlideBgOpacity)}, ${toColorWithOpacity(countdownVia, activeSlideBgOpacity)}, ${toColorWithOpacity(countdownTo, activeSlideBgOpacity)})`,
           }
         : undefined;
 
   const hasMultipleSlides = slides.length > 1;
+  const splitPreset = resolvedStyle.desktopSplitPreset || '8-4';
+  const heroSpanCols =
+    splitPreset === '9-3'
+      ? 9
+      : splitPreset === '7-5'
+        ? 7
+        : splitPreset === '6-6'
+          ? 6
+          : splitPreset === 'custom'
+            ? Math.max(4, Math.min(10, resolvedStyle.desktopHeroColSpan ?? 8))
+            : 8;
+  const secondarySpanCols = Math.max(2, 12 - heroSpanCols);
+  const desktopGridGapPx = resolvedStyle.desktopGridGapPx ?? 14;
+  const hasIndependentSecondaryHeight = activeSecondaryBanners.some(
+    (b) =>
+      (typeof b.desktopHeightPx === 'number' && Number.isFinite(b.desktopHeightPx)) ||
+      (b.aspectPreset && b.aspectPreset !== 'auto')
+  );
+
   const widthWrapperClass = getWidthWrapperClass(
     resolvedStyle.widthMode,
     previewViewport
   );
-  const { aspectClass: heroAspectClass, responsiveAspectRatios: heroAspectRatios } =
-    getHeroSizeAspectConfig(previewViewport);
+  const {
+    aspectClass: heroAspectClass,
+    secondaryStackClass,
+    dimensionStyle: heroDimensionStyle,
+    responsiveAspectRatios: heroAspectRatios,
+  } = getHeroSizeAspectConfig(
+    resolvedStyle,
+    previewViewport,
+    isSideBySideLayout,
+    secondarySpanCols,
+    hasIndependentSecondaryHeight,
+    heroSpanCols
+  );
+  const customWidthSectionStyle: React.CSSProperties | undefined =
+    resolvedStyle.widthMode === 'custom' &&
+    typeof resolvedStyle.customMaxWidthPx === 'number' &&
+    previewViewport !== 'mobile'
+      ? { maxWidth: `${resolvedStyle.customMaxWidthPx}px` }
+      : undefined;
   const titleSizeClass = getTitleSizeClass(
     resolvedStyle.sizePreset,
     previewViewport
@@ -919,14 +1254,30 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
     resolvedStyle.sizePreset === 'compact' ||
     resolvedStyle.sizePreset === 'standard';
 
-  if (isActive === false) {
-    if (inactiveMode === 'hidden') {
+  const gridBgColor = sanitizeHexColor(resolvedStyle.gridBgColor);
+  const gridBgColorEnd = sanitizeHexColor(resolvedStyle.gridBgColorEnd);
+  const gridBorderColor = sanitizeHexColor(resolvedStyle.gridBorderColor);
+  const gridBg1Alpha = gridBgColor ? (hexToRgba(gridBgColor)?.a ?? 1) : 0;
+  const gridBg2Alpha = gridBgColorEnd ? (hexToRgba(gridBgColorEnd)?.a ?? 1) : 0;
+  const hasVisibleCustomGridBg = gridBg1Alpha > 0 || gridBg2Alpha > 0;
+  const hasCustomGridBg = Boolean(gridBgColor || gridBgColorEnd);
+  const hasCustomGridBorder =
+    Boolean(gridBorderColor) && (hexToRgba(gridBorderColor!)?.a ?? 1) > 0;
+  const gridNoShadow = Boolean(resolvedStyle.gridNoShadow);
+  const explicitGridBgOpacity =
+    typeof resolvedStyle.gridBgOpacity === 'number' &&
+    Number.isFinite(resolvedStyle.gridBgOpacity)
+      ? Math.max(0, Math.min(1, resolvedStyle.gridBgOpacity))
+      : undefined;
+
+  if (effectiveIsActive === false) {
+    if (effectiveInactiveMode === 'hidden') {
       if (!isPreviewMode) {
         return null;
       }
       return (
         <section className={widthWrapperClass} aria-label="Banner principal oculto">
-          <div className="glass-promo-block rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/70 p-6 text-center space-y-1.5">
+          <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/40 p-6 text-center space-y-1.5">
             <div className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
               <EyeOff className="w-4 h-4" />
             </div>
@@ -949,56 +1300,149 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
           : 'grid-cols-4'
         : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4';
     const resolvedGridTitle =
-      replacementGridTitle?.trim() || 'Selección Destacada de la Tienda';
+      typeof effectiveReplacementGridTitle === 'string'
+        ? effectiveReplacementGridTitle.trim()
+        : 'Selección Destacada de la Tienda';
     const resolvedGridSubtitle =
-      replacementGridSubtitle?.trim() ||
-      'Productos seleccionados con stock inmediato y entrega rápida';
+      typeof effectiveReplacementGridSubtitle === 'string'
+        ? effectiveReplacementGridSubtitle.trim()
+        : 'Productos seleccionados con stock inmediato y entrega rápida';
+
+    const repOp =
+      explicitGridBgOpacity !== undefined
+        ? hasCustomGridBg && !hasVisibleCustomGridBg
+          ? 0
+          : explicitGridBgOpacity
+        : hasCustomGridBg
+          ? Math.max(gridBg1Alpha, gridBg2Alpha)
+          : 1;
+    const hasCustomRepSettings =
+      explicitGridBgOpacity !== undefined ||
+      hasCustomGridBg ||
+      hasCustomGridBorder ||
+      gridNoShadow;
+    const useGlassRep = !hasCustomRepSettings || repOp >= 0.15;
+    const isDarkRepCustom =
+      hasVisibleCustomGridBg &&
+      repOp >= 0.45 &&
+      !isLightOpaqueColor(gridBgColor || gridBgColorEnd);
+
+    const repContainerStyle: React.CSSProperties | undefined = hasCustomRepSettings
+      ? {
+          ...(hasVisibleCustomGridBg
+            ? gridBgColor && gridBgColorEnd
+              ? {
+                  backgroundImage: `linear-gradient(to bottom, ${toColorWithOpacity(gridBgColor, explicitGridBgOpacity ?? 1)}, ${toColorWithOpacity(gridBgColorEnd, explicitGridBgOpacity ?? 1)})`,
+                  backgroundColor: 'transparent',
+                }
+              : {
+                  backgroundColor: toColorWithOpacity(
+                    (gridBgColor || gridBgColorEnd)!,
+                    explicitGridBgOpacity ?? 1
+                  ),
+                  backgroundImage: 'none',
+                }
+            : hasCustomGridBg
+              ? { backgroundColor: 'transparent', backgroundImage: 'none' }
+              : ({
+                  '--hero-rep-a': String(repOp),
+                } as React.CSSProperties)),
+          ...(hasCustomGridBorder ? { borderColor: gridBorderColor } : {}),
+          ...(repOp === 0 || gridNoShadow
+            ? {
+                ...(repOp === 0
+                  ? { backdropFilter: 'none', WebkitBackdropFilter: 'none' }
+                  : {}),
+                boxShadow: 'none',
+              }
+            : {}),
+        }
+      : undefined;
 
     return (
       <section
         ref={sectionRef}
-        className={widthWrapperClass}
+        className={`${widthWrapperClass}${gridNoShadow ? ' no-grid-shadows' : ''}`}
         aria-label={resolvedGridTitle}
       >
-        {countdown?.enabled && (
+        {effectiveCountdown?.enabled && (
           <div
             style={countdownWrapperStyle}
-            className={`mb-2.5 rounded-2xl overflow-hidden border border-white/35 dark:border-white/15 backdrop-blur-md shadow-[0_12px_30px_-10px_rgba(2,132,199,0.28),inset_0_1px_0_rgba(255,255,255,0.3)] ${
+            className={`mb-2.5 rounded-2xl overflow-hidden border border-white/35 dark:border-white/15 backdrop-blur-md ${
               hasCustomCountdownBg
                 ? ''
                 : isActiveNoBg
-                  ? 'bg-slate-900/90 dark:bg-slate-900/90'
+                  ? 'bg-transparent'
                   : activeColors.hasCustomBg || activeSlideBgOpacity < 1
                     ? ''
                     : `bg-gradient-to-r ${activeSlideGradient}`
             }`}
           >
             <CountdownTimer
-              enabled={Boolean(countdown?.enabled)}
-              title={countdown?.title}
-              expiresAt={countdown?.expiresAt || DEFAULT_HERO_COUNTDOWN.expiresAt}
-              timerColor={countdown?.timerColor}
-              timerOpacity={countdown?.timerOpacity}
+              enabled={Boolean(effectiveCountdown?.enabled)}
+              title={effectiveCountdown?.title}
+              expiresAt={effectiveCountdown?.expiresAt || DEFAULT_HERO_COUNTDOWN.expiresAt}
+              timerColor={effectiveCountdown?.timerColor}
+              timerOpacity={effectiveCountdown?.timerOpacity}
               isLightBackground={isLightCountdownBg}
               onActionClick={scrollToCatalog || (() => onSelectCategory('all'))}
             />
           </div>
         )}
 
-        <div className="glass-promo-block rounded-2xl border border-white/85 dark:border-white/14 bg-gradient-to-b from-sky-50/80 via-white/75 to-white/85 dark:from-slate-900/80 dark:via-slate-900/72 dark:to-slate-950/78 p-3 sm:p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-sky-100/80 dark:border-white/10">
+        <div
+          style={repContainerStyle}
+          className={`rounded-2xl border ${
+            hasCustomGridBorder
+              ? ''
+              : hasCustomRepSettings && repOp === 0
+                ? 'border-transparent'
+                : 'border-white/85 dark:border-white/14'
+          } ${
+            hasVisibleCustomGridBg
+              ? ''
+              : hasCustomRepSettings
+                ? 'bg-[rgba(248,250,252,var(--hero-rep-a))] dark:bg-[rgba(15,23,42,var(--hero-rep-a))]'
+                : 'bg-transparent'
+          } p-3 sm:p-4 space-y-3 transition-colors`}
+        >
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b ${
+              isDarkRepCustom
+                ? 'border-white/15'
+                : 'border-sky-100/80 dark:border-white/10'
+            }`}
+          >
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="flex flex-wrap items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#0284C7] dark:text-sky-400 shrink-0" />
-                <h2 className="text-sm sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
-                  {resolvedGridTitle}
-                </h2>
+                <Sparkles
+                  className={`w-4 h-4 shrink-0 ${
+                    isDarkRepCustom
+                      ? 'text-sky-300'
+                      : 'text-[#0284C7] dark:text-sky-400'
+                  }`}
+                />
+                {Boolean(resolvedGridTitle) && (
+                  <h2
+                    className={`text-sm sm:text-lg font-extrabold tracking-tight truncate ${
+                      isDarkRepCustom ? 'text-white' : 'text-slate-900 dark:text-white'
+                    }`}
+                  >
+                    {resolvedGridTitle}
+                  </h2>
+                )}
                 <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md leading-none glass-badge-sky shrink-0">
                   DESTACADOS
                 </span>
               </div>
               {resolvedGridSubtitle && (
-                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
+                <p
+                  className={`text-[11px] sm:text-xs line-clamp-1 ${
+                    isDarkRepCustom
+                      ? 'text-slate-200'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
                   {resolvedGridSubtitle}
                 </p>
               )}
@@ -1062,37 +1506,183 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
   return (
     <section
       ref={sectionRef}
-      className={widthWrapperClass}
+      style={customWidthSectionStyle}
+      className={`${widthWrapperClass}${gridNoShadow ? ' no-grid-shadows' : ''}`}
       aria-roledescription="carrusel"
       aria-label="Banner principal de ofertas"
     >
       {/* Active Promotion Countdown Widget (separated above so the hero card maintains exact Category Banner height) */}
-      {countdown?.enabled && (
+      {effectiveCountdown?.enabled && (
         <div
           style={countdownWrapperStyle}
-          className={`mb-2.5 rounded-2xl overflow-hidden border border-white/35 dark:border-white/15 backdrop-blur-md shadow-[0_12px_30px_-10px_rgba(2,132,199,0.28),inset_0_1px_0_rgba(255,255,255,0.3)] ${
+          className={`mb-2.5 rounded-2xl overflow-hidden border border-white/35 dark:border-white/15 backdrop-blur-md ${
             hasCustomCountdownBg
               ? ''
               : isActiveNoBg
-                ? 'bg-slate-900/90 dark:bg-slate-900/90'
+                ? 'bg-transparent'
                 : activeColors.hasCustomBg || activeSlideBgOpacity < 1
                   ? ''
                   : `bg-gradient-to-r ${activeSlideGradient}`
           }`}
         >
           <CountdownTimer
-            enabled={Boolean(countdown?.enabled)}
-            title={countdown?.title}
-            expiresAt={countdown?.expiresAt || DEFAULT_HERO_COUNTDOWN.expiresAt}
-            timerColor={countdown?.timerColor}
-            timerOpacity={countdown?.timerOpacity}
+            enabled={Boolean(effectiveCountdown?.enabled)}
+            title={effectiveCountdown?.title}
+            expiresAt={effectiveCountdown?.expiresAt || DEFAULT_HERO_COUNTDOWN.expiresAt}
+            timerColor={effectiveCountdown?.timerColor}
+            timerOpacity={effectiveCountdown?.timerOpacity}
             isLightBackground={isLightCountdownBg}
             onActionClick={scrollToCatalog || (() => onSelectCategory('all'))}
           />
         </div>
       )}
 
-      <div style={shapeClasses.outerShadowStyle}>
+      {(() => {
+        const heroWidthPct =
+          !isSideBySideLayout &&
+          !isBentoSplitLayout &&
+          previewViewport !== 'mobile' &&
+          typeof resolvedStyle.desktopHeroWidthPct === 'number' &&
+          resolvedStyle.desktopHeroWidthPct < 100
+            ? resolvedStyle.desktopHeroWidthPct
+            : undefined;
+        const heroColsDesktopClass = DESKTOP_SPAN_MAP[heroSpanCols] || 'col-span-8';
+        const heroColsLgClass = LG_SPAN_MAP[heroSpanCols] || 'lg:col-span-8';
+
+        const activeGridOp =
+          explicitGridBgOpacity !== undefined
+            ? hasCustomGridBg && !hasVisibleCustomGridBg
+              ? 0
+              : explicitGridBgOpacity
+            : hasCustomGridBg
+              ? Math.max(gridBg1Alpha, gridBg2Alpha)
+              : 0;
+        const showGridSurface = activeGridOp > 0 || hasCustomGridBorder;
+        const useGlassGrid = showGridSurface && activeGridOp >= 0.15;
+
+        const baseLayoutClass = isBentoSplitLayout
+          ? previewViewport === 'desktop'
+            ? 'grid grid-cols-12 grid-flow-dense items-stretch'
+            : 'grid grid-cols-1 lg:grid-cols-12 lg:grid-flow-dense lg:items-stretch lg:[gap:var(--hero-grid-gap)]'
+          : isStackedRowLayout
+            ? previewViewport === 'desktop'
+              ? 'flex flex-col'
+              : 'flex flex-col lg:[gap:var(--hero-grid-gap)]'
+            : isSideBySideLayout
+              ? previewViewport === 'desktop'
+                ? 'grid grid-cols-12 items-stretch'
+                : 'grid grid-cols-1 lg:grid-cols-12 lg:[gap:var(--hero-grid-gap)] lg:items-stretch'
+              : '';
+
+        const gridSurfaceClass = showGridSurface
+          ? `rounded-2xl border ${
+              hasCustomGridBorder
+                ? ''
+                : activeGridOp > 0
+                  ? 'border-white/75 dark:border-white/12'
+                  : 'border-transparent'
+            } ${
+              activeGridOp > 0 && !hasVisibleCustomGridBg
+                ? 'bg-[rgba(255,255,255,var(--hero-grid-a))] dark:bg-[rgba(15,23,42,var(--hero-grid-a))]'
+                : ''
+            } p-2 sm:p-3 transition-colors`
+          : '';
+
+        const outerContainerClass = [baseLayoutClass, gridSurfaceClass]
+          .filter(Boolean)
+          .join(' ');
+
+        const gapStyle: React.CSSProperties | undefined =
+          hasDesktopSecondaryStack
+            ? previewViewport === 'desktop'
+              ? { gap: `${desktopGridGapPx}px` }
+              : ({ '--hero-grid-gap': `${desktopGridGapPx}px` } as React.CSSProperties)
+            : undefined;
+
+        const gridSurfaceStyle: React.CSSProperties | undefined = showGridSurface
+          ? {
+              ...(activeGridOp > 0
+                ? hasVisibleCustomGridBg
+                  ? gridBgColor && gridBgColorEnd
+                    ? {
+                        backgroundImage: `linear-gradient(to bottom, ${toColorWithOpacity(gridBgColor, explicitGridBgOpacity ?? 1)}, ${toColorWithOpacity(gridBgColorEnd, explicitGridBgOpacity ?? 1)})`,
+                        backgroundColor: 'transparent',
+                      }
+                    : {
+                        backgroundColor: toColorWithOpacity(
+                          (gridBgColor || gridBgColorEnd)!,
+                          explicitGridBgOpacity ?? 1
+                        ),
+                        backgroundImage: 'none',
+                      }
+                  : ({ '--hero-grid-a': String(activeGridOp) } as React.CSSProperties)
+                : { backgroundColor: 'transparent', backgroundImage: 'none' }),
+              ...(hasCustomGridBorder ? { borderColor: gridBorderColor } : {}),
+              ...(activeGridOp === 0 || gridNoShadow
+                ? {
+                    ...(activeGridOp === 0
+                      ? { backdropFilter: 'none', WebkitBackdropFilter: 'none' }
+                      : {}),
+                    boxShadow: 'none',
+                  }
+                : {}),
+            }
+          : undefined;
+
+        const outerContainerStyle: React.CSSProperties | undefined =
+          gapStyle || gridSurfaceStyle
+            ? { ...(gapStyle || {}), ...(gridSurfaceStyle || {}) }
+            : undefined;
+
+        const heroCellClass = [
+          isSideBySideLayout
+            ? previewViewport === 'desktop'
+              ? `${heroColsDesktopClass} h-full ${desktopGridLayout === 'hero-right' ? 'order-2' : 'order-1'}`
+              : `${heroColsLgClass} lg:h-full ${desktopGridLayout === 'hero-right' ? 'order-1 lg:order-2' : 'order-1'}`
+            : isBentoSplitLayout
+              ? previewViewport === 'desktop'
+                ? `${heroColsDesktopClass} h-full`
+                : `${heroColsLgClass} lg:h-full`
+              : isStackedRowLayout
+                ? desktopGridLayout === 'hero-bottom'
+                  ? previewViewport === 'desktop'
+                    ? 'order-2'
+                    : 'order-1 lg:order-2'
+                  : 'order-1'
+                : '',
+          heroWidthPct
+            ? previewViewport === 'desktop'
+              ? 'w-[var(--hero-w-d)] mx-auto'
+              : 'w-full lg:w-[var(--hero-w-d)] lg:mx-auto'
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+
+        const effectiveOuterShadow = gridNoShadow ? undefined : shapeClasses.outerShadowStyle;
+        const heroCellStyle: React.CSSProperties | undefined =
+          effectiveOuterShadow || heroWidthPct
+            ? {
+                ...(effectiveOuterShadow || {}),
+                ...(heroWidthPct
+                  ? ({ '--hero-w-d': `${heroWidthPct}%` } as React.CSSProperties)
+                  : {}),
+              }
+            : undefined;
+
+        return (
+      <div style={outerContainerStyle} className={outerContainerClass}>
+        <div style={heroCellStyle} className={heroCellClass}>
+        {slides.length === 0 ? (
+          <div
+            className={`w-full ${heroAspectClass} ${shapeClasses.containerRadiusClass} border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-900/70 flex flex-col items-center justify-center p-6 text-center`}
+          >
+            <EyeOff className="w-5 h-5 text-slate-400 mb-1.5" />
+            <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+              Todos los slides principales están desactivados
+            </p>
+          </div>
+        ) : (
         <div
           onPointerEnter={(e) => {
             if (e.pointerType === 'mouse') {
@@ -1119,10 +1709,10 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
             }
           }}
           onKeyDown={handleCarouselKeyDown}
-          style={shapeClasses.containerClipStyle}
-          className={`group/hero relative w-full ${heroAspectClass} ${shapeClasses.containerRadiusClass} ${shapeClasses.borderClass} ring-1 ring-inset ring-white/25 dark:ring-white/12 overflow-hidden transition-all duration-300 ${
+          style={{ ...shapeClasses.containerClipStyle, ...heroDimensionStyle }}
+          className={`group/hero relative w-full ${heroAspectClass} ${shapeClasses.containerRadiusClass} ${shapeClasses.borderClass} overflow-hidden transition-all duration-300 ${
             isActiveNoBg
-              ? 'bg-white/82 dark:bg-slate-950/78 backdrop-blur-xl'
+              ? 'bg-transparent'
               : activeColors.hasCustomBg || activeSlideBgOpacity < 1 || isActiveCleanImage
                 ? 'bg-transparent'
                 : `bg-gradient-to-r ${activeSlideGradient}`
@@ -1176,8 +1766,13 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                   isLightOpaqueColor(colors.from) &&
                   designStyle !== 'clean-image';
 
-                const parsedVideo = parseVideoSource(slide.videoUrl);
-                const cleanVideoUrl = (slide.videoUrl || '').trim();
+                const cleanDesktopVideoUrl = (slide.videoUrl || '').trim();
+                const cleanMobileVideoUrl = (slide.mobileVideoUrl || '').trim();
+                const cleanVideoUrl =
+                  isMobileViewport && cleanMobileVideoUrl
+                    ? cleanMobileVideoUrl
+                    : cleanDesktopVideoUrl;
+                const parsedVideo = parseVideoSource(cleanVideoUrl);
                 const isVideoMode =
                   Boolean(parsedVideo) &&
                   failedVideoUrls[slideKey] !== cleanVideoUrl &&
@@ -1228,16 +1823,18 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                 const hasMedia = isVideoMode || hasImage;
 
                 const primaryDestination = resolveBannerDestination(products, {
+                  redirectType: slide.redirectType,
                   productId: slide.productId,
                   linkUrl: slide.linkUrl,
                   categoryId: slide.targetCategory || 'all',
                   image: slide.isBrandArt ? undefined : slide.image,
                   title: slide.isBrandArt ? undefined : slide.title,
-                  matchByImage: !slide.isBrandArt && (!slide.targetCategory || slide.targetCategory === 'all'),
+                  matchByImage: false,
                 });
 
                 const secondaryDestination = slide.secondaryCta
                   ? resolveBannerDestination(products, {
+                      redirectType: slide.secondaryRedirectType,
                       productId: slide.secondaryProductId,
                       linkUrl: slide.secondaryLinkUrl,
                       categoryId: slide.secondaryCategory || 'all',
@@ -1300,33 +1897,166 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                   );
                 };
 
+                const overlay = slide.overlayLayout;
+                const overlayHoriz = overlay?.horizontalAlign || 'left';
+                const overlayVert =
+                  overlay?.verticalAlign ||
+                  (designStyle === 'bottom-vignette' ? 'bottom' : 'center');
+                const overlayTextAlign = overlay?.textAlign || 'left';
+                const overlayScale = overlay?.cardScale || 'standard';
+                const overlaySurface = overlay?.cardSurface || 'auto';
+                const overlayOpacityPct =
+                  typeof overlay?.cardOpacity === 'number'
+                    ? overlay.cardOpacity
+                    : overlaySurface === 'solid-dark'
+                      ? 86
+                      : overlaySurface === 'solid-light'
+                        ? 92
+                        : 58;
+                const overlayWidthPct =
+                  typeof overlay?.cardWidthPct === 'number'
+                    ? Math.max(35, Math.min(100, overlay.cardWidthPct))
+                    : undefined;
+                const overlayMediaSide = overlay?.mediaSide || 'right';
+                const showOverlayBadge = overlay?.showBadge !== false;
+                const showOverlaySubtitle = overlay?.showSubtitle !== false;
+                const showOverlayExtra = overlay?.showExtra !== false;
+                const showOverlayButtons = overlay?.showButtons !== false;
+
+                const effectiveLightCardText =
+                  overlaySurface === 'solid-light'
+                    ? true
+                    : overlaySurface === 'solid-dark'
+                      ? false
+                      : isNoBg || useLightContrast;
+
+                const textAlignFlexClass =
+                  overlayTextAlign === 'center'
+                    ? 'text-center items-center'
+                    : overlayTextAlign === 'right'
+                      ? 'text-right items-end'
+                      : 'text-left items-start';
+                const buttonRowJustifyClass =
+                  overlayTextAlign === 'center'
+                    ? 'justify-center'
+                    : overlayTextAlign === 'right'
+                      ? 'justify-end'
+                      : 'justify-start';
+                const cardHorizMarginClass =
+                  overlayHoriz === 'center'
+                    ? 'mx-auto'
+                    : overlayHoriz === 'right'
+                      ? 'ml-auto'
+                      : 'mr-auto';
+                const cardVertFlexClass =
+                  overlayVert === 'top'
+                    ? 'items-start'
+                    : overlayVert === 'bottom'
+                      ? 'items-end'
+                      : 'items-center';
+                const scaleSpacingClass =
+                  overlayScale === 'compact'
+                    ? 'space-y-1'
+                    : overlayScale === 'large'
+                      ? 'space-y-2.5 sm:space-y-3'
+                      : isCategorySized
+                        ? 'space-y-1 sm:space-y-1.5'
+                        : 'space-y-2 sm:space-y-2.5';
+                const scalePaddingClass =
+                  overlayScale === 'compact'
+                    ? 'p-2.5 sm:p-3.5'
+                    : overlayScale === 'large'
+                      ? 'p-4 sm:p-6'
+                      : isCategorySized
+                        ? 'p-3 sm:p-4'
+                        : 'p-4 sm:p-5';
+
+                const resolveOverlayBoxPresentation = (defaultIsBoxed: boolean): {
+                  className: string;
+                  style?: React.CSSProperties;
+                } => {
+                  const isBoxed =
+                    overlaySurface === 'none'
+                      ? false
+                      : overlaySurface === 'auto'
+                        ? defaultIsBoxed
+                        : true;
+                  const widthStyle: React.CSSProperties | undefined = overlayWidthPct
+                    ? { width: '100%', maxWidth: `${overlayWidthPct}%` }
+                    : undefined;
+                  if (!isBoxed) {
+                    return { className: '', style: widthStyle };
+                  }
+                  const alpha = Math.max(0, Math.min(1, overlayOpacityPct / 100));
+                  const surfaceType =
+                    overlaySurface === 'auto' ? 'glass' : overlaySurface;
+
+                  if (surfaceType === 'solid-dark') {
+                    return {
+                      className: `rounded-2xl ${scalePaddingClass} border border-white/15 backdrop-blur-md`,
+                      style: {
+                        ...widthStyle,
+                        backgroundColor: `rgba(15, 23, 42, ${alpha})`,
+                      },
+                    };
+                  }
+                  if (surfaceType === 'solid-light') {
+                    return {
+                      className: `rounded-2xl ${scalePaddingClass} border border-slate-200/90 backdrop-blur-md`,
+                      style: {
+                        ...widthStyle,
+                        backgroundColor: `rgba(255, 255, 255, ${alpha})`,
+                      },
+                    };
+                  }
+                  // glass
+                  return {
+                    className: `backdrop-blur-xl rounded-2xl ${scalePaddingClass} border ${
+                      isNoBg
+                        ? 'border-white/80 dark:border-white/15'
+                        : 'border-white/30'
+                    }`,
+                    style: {
+                      ...widthStyle,
+                      background: isNoBg
+                        ? `rgba(255, 255, 255, ${alpha})`
+                        : toColorWithOpacity(
+                            colors.from,
+                            alpha * (slideBgOpacity ?? 1)
+                          ),
+                    },
+                  };
+                };
+
                 const renderTextColumnContent = () => {
                   const customTitleColor = sanitizeHexColor(slide.titleColor);
                   const customSubtitleColor = sanitizeHexColor(slide.subtitleColor);
                   return (
-                    <>
-                      {slide.badge && (() => {
+                    <div className={`flex flex-col ${textAlignFlexClass} ${scaleSpacingClass}`}>
+                      {showOverlayBadge && slide.badge && (() => {
                         const customBadgeStyle = getSolidBadgeStyle(slide.badgeColor);
                         return (
                           <div
                             style={customBadgeStyle}
                             className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-xs ${
-                              isCategorySized
+                              isCategorySized || overlayScale === 'compact'
                                 ? 'text-[9.5px] sm:text-[11px]'
-                                : 'text-[10px] sm:text-xs'
+                                : overlayScale === 'large'
+                                  ? 'text-[11px] sm:text-[13px]'
+                                  : 'text-[10px] sm:text-xs'
                             } font-extrabold uppercase tracking-[0.08em] border ${
                               customBadgeStyle
-                                ? 'shadow-xs'
-                                : isNoBg
+                                ? ''
+                                : effectiveLightCardText
                                   ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                                  : 'bg-[#F97316] text-white shadow-xs border-white/25'
+                                  : 'bg-[#F97316] text-white border-white/25'
                             }`}
                           >
                             <Zap
                               className={`w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 ${
                                 customBadgeStyle
                                   ? 'fill-current'
-                                  : isNoBg
+                                  : effectiveLightCardText
                                     ? 'text-slate-600 dark:text-slate-300'
                                     : 'fill-white text-white'
                               }`}
@@ -1336,46 +2066,49 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                         );
                       })()}
 
-                      {idx === 0 ? (
-                        <h1
-                          style={customTitleColor ? { color: customTitleColor } : undefined}
-                          className={`${titleSizeClass} tracking-tight font-black uppercase text-balance ${
-                            customTitleColor
-                              ? 'drop-shadow-xs'
-                              : isNoBg || useLightContrast
-                                ? 'text-slate-900 dark:text-white'
-                                : 'text-white drop-shadow-xs'
-                          }`}
-                        >
-                          {slide.title}
-                        </h1>
-                      ) : (
-                        <h2
-                          style={customTitleColor ? { color: customTitleColor } : undefined}
-                          className={`${titleSizeClass} tracking-tight font-black uppercase text-balance ${
-                            customTitleColor
-                              ? 'drop-shadow-xs'
-                              : isNoBg || useLightContrast
-                                ? 'text-slate-900 dark:text-white'
-                                : 'text-white drop-shadow-xs'
-                          }`}
-                        >
-                          {slide.title}
-                        </h2>
-                      )}
+                      {Boolean(slide.title?.trim()) &&
+                        (idx === 0 ? (
+                          <h1
+                            style={customTitleColor ? { color: customTitleColor } : undefined}
+                            className={`${titleSizeClass} tracking-tight font-black uppercase text-balance ${
+                              customTitleColor
+                                ? ''
+                                : effectiveLightCardText
+                                  ? 'text-slate-900'
+                                  : 'text-white'
+                            }`}
+                          >
+                            {slide.title}
+                          </h1>
+                        ) : (
+                          <h2
+                            style={customTitleColor ? { color: customTitleColor } : undefined}
+                            className={`${titleSizeClass} tracking-tight font-black uppercase text-balance ${
+                              customTitleColor
+                                ? ''
+                                : effectiveLightCardText
+                                  ? 'text-slate-900'
+                                  : 'text-white'
+                            }`}
+                          >
+                            {slide.title}
+                          </h2>
+                        ))}
 
-                      {slide.subtitle && (
+                      {showOverlaySubtitle && slide.subtitle && (
                         <p
                           style={customSubtitleColor ? { color: customSubtitleColor } : undefined}
                           className={`${
-                            isCategorySized
+                            isCategorySized || overlayScale === 'compact'
                               ? 'text-[11px] sm:text-xs leading-snug line-clamp-1 sm:line-clamp-2'
-                              : 'text-xs sm:text-sm leading-relaxed line-clamp-2 sm:line-clamp-3'
+                              : overlayScale === 'large'
+                                ? 'text-sm sm:text-base leading-relaxed line-clamp-2 sm:line-clamp-3'
+                                : 'text-xs sm:text-sm leading-relaxed line-clamp-2 sm:line-clamp-3'
                           } font-normal max-w-xl ${
                             customSubtitleColor
                               ? ''
-                              : isNoBg || useLightContrast
-                                ? 'text-slate-700 dark:text-slate-300'
+                              : effectiveLightCardText
+                                ? 'text-slate-700'
                                 : 'text-white/90'
                           }`}
                         >
@@ -1383,20 +2116,20 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                         </p>
                       )}
 
-                    {slide.extra && (() => {
+                    {showOverlayExtra && slide.extra && (() => {
                       const customExtra = getShippingLabelStyle(slide.extraColor);
                       return (
                         <div
                           style={customExtra.isLightPill ? undefined : customExtra.style}
-                          className={`flex items-center gap-1.5 ${
-                            isCategorySized
+                          className={`flex items-center gap-1.5 ${buttonRowJustifyClass} ${
+                            isCategorySized || overlayScale === 'compact'
                               ? 'text-[10px] sm:text-[11px]'
                               : 'text-[11px] sm:text-xs'
                           } font-medium ${
                             customExtra.style && !customExtra.isLightPill
                               ? ''
-                              : isNoBg || useLightContrast
-                                ? 'text-slate-700 dark:text-slate-300'
+                              : effectiveLightCardText
+                                ? 'text-slate-700'
                                 : 'text-white/90'
                           }`}
                         >
@@ -1404,8 +2137,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                             className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${
                               customExtra.style && !customExtra.isLightPill
                                 ? ''
-                                : isNoBg || useLightContrast
-                                  ? 'text-slate-600 dark:text-slate-400'
+                                : effectiveLightCardText
+                                  ? 'text-slate-600'
                                   : 'text-orange-200'
                             }`}
                           />
@@ -1431,14 +2164,14 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                           label={slide.timerLabel}
                           timerColor={slide.timerColor}
                           timerOpacity={slide.timerOpacity}
-                          cleanStyle={isNoBg}
+                          cleanStyle={effectiveLightCardText}
                           isActiveSlide={isCurrent}
                         />
                       </div>
                     )}
 
-                    {(slide.ctaText || slide.secondaryCta) && (
-                      <div className="pt-0.5 flex flex-wrap items-center gap-1.5 sm:gap-2.5 pointer-events-auto relative z-20">
+                    {showOverlayButtons && (slide.ctaText || slide.secondaryCta) && (
+                      <div className={`pt-0.5 flex flex-wrap items-center ${buttonRowJustifyClass} gap-1.5 sm:gap-2.5 pointer-events-auto relative z-20`}>
                         {slide.ctaText && primaryDestination && (
                           <a
                             href={primaryDestination.href}
@@ -1454,11 +2187,11 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                               handleDestinationClick(e, primaryDestination);
                             }}
                             className={`inline-flex items-center justify-center no-underline ${
-                              isCategorySized
+                              isCategorySized || overlayScale === 'compact'
                                 ? 'min-h-[30px] sm:min-h-[34px] px-3 sm:px-4 py-1 text-[11px] sm:text-xs'
                                 : 'min-h-[38px] sm:min-h-[42px] px-4 sm:px-5 py-2 text-xs sm:text-sm'
                             } font-bold rounded-xl cursor-pointer ${
-                              isNoBg || useLightContrast
+                              effectiveLightCardText
                                 ? 'glass-btn-dark'
                                 : 'glass-btn-hero-light'
                             }`}
@@ -1482,11 +2215,11 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                               handleDestinationClick(e, secondaryDestination);
                             }}
                             className={`inline-flex items-center justify-center no-underline ${
-                              isCategorySized
+                              isCategorySized || overlayScale === 'compact'
                                 ? 'min-h-[30px] sm:min-h-[34px] px-2.5 sm:px-3.5 py-1 text-[11px] sm:text-xs'
                                 : 'min-h-[38px] sm:min-h-[42px] px-3.5 sm:px-4 py-2 text-xs sm:text-sm'
                             } font-semibold rounded-xl cursor-pointer ${
-                              isNoBg || useLightContrast
+                              effectiveLightCardText
                                 ? 'glass-btn-surface text-slate-800 dark:text-slate-100'
                                 : 'glass-btn-accent'
                             }`}
@@ -1496,7 +2229,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                         )}
                       </div>
                     )}
-                    </>
+                    </div>
                   );
                 };
 
@@ -1504,6 +2237,11 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                 // DISEÑO 4: EDITORIAL 50/50 (SPLIT SIN SUPERPOSICIÓN)
                 // ------------------------------------------------------------
                 if (designStyle === 'split-editorial') {
+                  const splitBox = resolveOverlayBoxPresentation(false);
+                  const textOrderDesktop =
+                    overlayMediaSide === 'left' ? 'order-2' : 'order-1';
+                  const mediaOrderDesktop =
+                    overlayMediaSide === 'left' ? 'order-1' : 'order-2';
                   return (
                     <div
                       key={slideKey}
@@ -1536,9 +2274,9 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                           isMobilePreview
                             ? 'order-2'
                             : isDesktopPreview
-                              ? 'col-span-7 order-1'
-                              : 'order-2 sm:order-1 sm:col-span-7'
-                        } flex items-center ${
+                              ? `col-span-7 ${textOrderDesktop}`
+                              : `order-2 sm:col-span-7 ${overlayMediaSide === 'left' ? 'sm:order-2' : 'sm:order-1'}`
+                        } flex ${cardVertFlexClass} ${
                           isMobilePreview
                             ? hasMultipleSlides
                               ? 'px-11 pt-3 pb-8'
@@ -1552,7 +2290,10 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                                 : 'px-5 sm:px-8 py-4'
                         }`}
                       >
-                        <div className="space-y-1 lg:space-y-1.5 max-w-xl">
+                        <div
+                          style={splitBox.style}
+                          className={`${overlayWidthPct ? '' : 'max-w-xl w-full'} ${cardHorizMarginClass} ${splitBox.className}`}
+                        >
                           {renderTextColumnContent()}
                         </div>
                       </div>
@@ -1562,26 +2303,33 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                           isMobilePreview
                             ? 'order-1 h-24'
                             : isDesktopPreview
-                              ? 'col-span-5 order-2 h-full min-h-full'
-                              : 'order-1 h-24 sm:order-2 sm:h-full sm:min-h-full sm:col-span-5'
+                              ? `col-span-5 ${mediaOrderDesktop} h-full min-h-full`
+                              : `order-1 h-24 ${overlayMediaSide === 'left' ? 'sm:order-1' : 'sm:order-2'} sm:h-full sm:min-h-full sm:col-span-5`
                         } overflow-hidden ${
                           slide.isBrandArt
                             ? 'bg-white'
-                            : 'bg-slate-950/15 dark:bg-slate-900'
+                            : 'bg-transparent'
                         }`}
                       >
                         {hasMedia ? (
                           isVideoMode ? (
                             <HeroBannerVideoLayer
                               videoUrl={slide.videoUrl}
+                              mobileVideoUrl={slide.mobileVideoUrl}
                               posterUrl={resolvedPosterUrl}
                               title={slide.title || `Slide ${idx + 1}`}
                               isActiveSlide={isCurrent}
                               isViewportVisible={isInViewport}
                               prefersSaveData={prefersSaveData}
+                              isMobileViewport={isMobileViewport}
                               previewViewport={previewViewport}
                               aspectRatio="16/9"
-                              responsiveAspectRatios={heroAspectRatios}
+                              responsiveAspectRatios={{
+                                mobile: '16/9',
+                                tablet: '16/9',
+                                desktop: '16/9',
+                              }}
+                              cloudinaryConfig={slide.videoCloudinary}
                               onVideoError={() =>
                                 setFailedVideoUrls((prev) => ({
                                   ...prev,
@@ -1594,6 +2342,13 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                               src={resolvedPrimaryImageSrc}
                               mobileSrc={responsiveMobileSrc}
                               alt={slide.title}
+                              cloudinaryConfig={slide.videoCloudinary}
+                              responsiveAspectRatios={{
+                                mobile: '16/9',
+                                tablet: '16/9',
+                                desktop: '16/9',
+                              }}
+                              previewViewport={previewViewport}
                               {...getSlideImageLoadingProps(
                                 idx,
                                 currentSlide,
@@ -1604,11 +2359,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                               loading={idx === 0 ? 'eager' : 'lazy'}
                               onError={handleSlideImageError}
                               draggable={false}
-                              className={`w-full h-full ${
-                                slide.isBrandArt
-                                  ? 'object-contain p-3 sm:p-4'
-                                  : 'object-cover object-center group-hover/hero:scale-[1.03] transition-transform duration-700'
-                              }`}
+                              className="w-full h-full object-cover"
                             />
                           )
                         ) : (
@@ -1622,9 +2373,29 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                 }
 
                 // ------------------------------------------------------------
-                // DISEÑO 6: AURORA MESH CON TARJETA FLOTANTE
+                // DISEÑO 6: AURORA MESH O MODO MINIATURA INTEGRADA
                 // ------------------------------------------------------------
-                if (designStyle === 'minimal-aurora') {
+                const useThumbnailShowcase =
+                  designStyle === 'minimal-aurora' ||
+                  slide.videoLayout === 'thumbnail';
+
+                if (useThumbnailShowcase) {
+                  const thumbBox = resolveOverlayBoxPresentation(
+                    designStyle === 'bento-glass'
+                  );
+                  const auroraTextCol =
+                    isMobilePreview
+                      ? ''
+                      : isDesktopPreview
+                        ? `col-span-7 ${overlayMediaSide === 'left' ? 'order-2' : 'order-1'}`
+                        : `sm:col-span-7 ${overlayMediaSide === 'left' ? 'sm:order-2' : 'sm:order-1'}`;
+                  const auroraMediaCol =
+                    isMobilePreview
+                      ? 'w-full'
+                      : isDesktopPreview
+                        ? `col-span-5 flex ${overlayMediaSide === 'left' ? 'order-1 justify-start' : 'order-2 justify-end'}`
+                        : `sm:col-span-5 flex ${overlayMediaSide === 'left' ? 'sm:order-1 sm:justify-start' : 'sm:order-2 sm:justify-end'}`;
+
                   return (
                     <div
                       key={slideKey}
@@ -1640,7 +2411,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                               backgroundImage: `radial-gradient(at 14% 20%, ${toColorWithOpacity(colors.via, slideBgOpacity ?? 1)} 0%, transparent 56%), radial-gradient(at 88% 18%, ${toColorWithOpacity(colors.to, slideBgOpacity ?? 1)} 0%, transparent 52%), radial-gradient(at 72% 88%, ${toColorWithOpacity(colors.from, slideBgOpacity ?? 1)} 0%, transparent 55%)`,
                             }
                       }
-                      className={`relative w-full h-full shrink-0 flex items-center overflow-hidden ${
+                      className={`relative w-full h-full shrink-0 flex ${cardVertFlexClass} overflow-hidden ${
                         isNoBg
                           ? 'bg-gradient-to-br from-slate-50 via-white to-sky-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-900 dark:text-slate-100'
                           : 'text-white'
@@ -1670,30 +2441,30 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                                 : 'px-4 sm:px-6 lg:px-8 py-4 sm:py-5 lg:py-4'
                         }`}
                       >
-                        <div
-                          className={`${
-                            isMobilePreview
-                              ? ''
-                              : isDesktopPreview
-                                ? 'col-span-7'
-                                : 'sm:col-span-7'
-                          } space-y-1 sm:space-y-1.5`}
-                        >
-                          {renderTextColumnContent()}
+                        <div className={auroraTextCol}>
+                          <div
+                            style={thumbBox.style}
+                            className={`${cardHorizMarginClass} ${thumbBox.className}`}
+                          >
+                            {renderTextColumnContent()}
+                          </div>
                         </div>
 
                         {hasMedia && (
-                          <div
-                            className={`${
-                              isMobilePreview
-                                ? 'w-full'
-                                : isDesktopPreview
-                                  ? 'col-span-5 flex justify-end'
-                                  : 'sm:col-span-5 flex sm:justify-end'
-                            }`}
-                          >
+                          <div className={auroraMediaCol}>
                             <div
-                              className={`relative aspect-video w-full ${
+                              style={
+                                slide.videoCloudinary?.aspectRatio &&
+                                slide.videoCloudinary.aspectRatio !== 'auto'
+                                  ? { aspectRatio: slide.videoCloudinary.aspectRatio }
+                                  : undefined
+                              }
+                              className={`relative ${
+                                slide.videoCloudinary?.aspectRatio &&
+                                slide.videoCloudinary.aspectRatio !== 'auto'
+                                  ? ''
+                                  : 'aspect-video'
+                              } w-full ${
                                 isMobilePreview
                                   ? 'max-w-full'
                                   : isDesktopPreview
@@ -1701,23 +2472,30 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                                     : isCategorySized
                                       ? 'max-w-[280px] lg:max-w-[240px]'
                                       : 'max-w-[340px] lg:max-w-[260px]'
-                              } rounded-2xl overflow-hidden backdrop-blur-md shadow-[0_18px_36px_-12px_rgba(15,23,42,0.45),inset_0_1px_0_rgba(255,255,255,0.36)] border ${
+                              } rounded-2xl overflow-hidden border ${
                                 isNoBg
-                                  ? 'border-white/80 dark:border-white/15 bg-white/75 dark:bg-slate-900/70'
-                                  : 'border-white/30 bg-white/12'
+                                  ? 'border-white/80 dark:border-white/15 bg-transparent'
+                                  : 'border-white/30 bg-transparent'
                               }`}
                             >
                               {isVideoMode ? (
                                 <HeroBannerVideoLayer
                                   videoUrl={slide.videoUrl}
+                                  mobileVideoUrl={slide.mobileVideoUrl}
                                   posterUrl={resolvedPosterUrl}
                                   title={slide.title || `Slide ${idx + 1}`}
                                   isActiveSlide={isCurrent}
                                   isViewportVisible={isInViewport}
                                   prefersSaveData={prefersSaveData}
+                                  isMobileViewport={isMobileViewport}
                                   previewViewport={previewViewport}
                                   aspectRatio="16/9"
-                                  responsiveAspectRatios={heroAspectRatios}
+                                  responsiveAspectRatios={{
+                                    mobile: '16/9',
+                                    tablet: '16/9',
+                                    desktop: '16/9',
+                                  }}
+                                  cloudinaryConfig={slide.videoCloudinary}
                                   muteButtonPositionClass="bottom-2 right-2"
                                   onVideoError={() =>
                                     setFailedVideoUrls((prev) => ({
@@ -1731,6 +2509,13 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                                   src={resolvedPrimaryImageSrc}
                                   mobileSrc={responsiveMobileSrc}
                                   alt={slide.title}
+                                  cloudinaryConfig={slide.videoCloudinary}
+                                  responsiveAspectRatios={{
+                                    mobile: '16/9',
+                                    tablet: '16/9',
+                                    desktop: '16/9',
+                                  }}
+                                  previewViewport={previewViewport}
                                   {...getSlideImageLoadingProps(
                                     idx,
                                     currentSlide,
@@ -1741,11 +2526,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                                   loading={idx === 0 ? 'eager' : 'lazy'}
                                   onError={handleSlideImageError}
                                   draggable={false}
-                                  className={`w-full h-full ${
-                                    slide.isBrandArt
-                                      ? 'object-contain bg-white p-2'
-                                      : 'object-cover object-center'
-                                  }`}
+                                  className="w-full h-full object-cover"
                                 />
                               )}
                             </div>
@@ -1762,11 +2543,12 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                 // - bento-glass (Cristal Flotante)
                 // - angled-diagonal (Diagonal Tech)
                 // - bottom-vignette (Cinemático Inferior)
+                // - clean-image (Solo Fondo Limpio)
                 // ------------------------------------------------------------
                 const isCleanImage = designStyle === 'clean-image';
                 const isBottomVignette = designStyle === 'bottom-vignette';
                 const isBentoGlass = designStyle === 'bento-glass';
-                const isAngledDiagonal = designStyle === 'angled-diagonal';
+                const fullBleedBox = resolveOverlayBoxPresentation(isBentoGlass);
 
                 return (
                   <div
@@ -1785,9 +2567,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                                 : toColorWithOpacity(colors.from, slideBgOpacity ?? 1),
                           }
                     }
-                    className={`relative w-full h-full shrink-0 ${heroAspectClass} flex ${
-                      isBottomVignette ? 'items-end' : 'items-center'
-                    } overflow-hidden ${
+                    className={`relative w-full h-full shrink-0 ${heroAspectClass} flex ${cardVertFlexClass} overflow-hidden ${
                       isNoBg
                         ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100'
                         : useLightContrast
@@ -1802,13 +2582,16 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                         {isVideoMode ? (
                           <HeroBannerVideoLayer
                             videoUrl={slide.videoUrl}
+                            mobileVideoUrl={slide.mobileVideoUrl}
                             posterUrl={resolvedPosterUrl}
                             title={slide.title || `Slide ${idx + 1}`}
                             isActiveSlide={isCurrent}
                             isViewportVisible={isInViewport}
                             prefersSaveData={prefersSaveData}
+                            isMobileViewport={isMobileViewport}
                             previewViewport={previewViewport}
                             responsiveAspectRatios={heroAspectRatios}
+                            cloudinaryConfig={slide.videoCloudinary}
                             onVideoError={() =>
                               setFailedVideoUrls((prev) => ({
                                 ...prev,
@@ -1817,19 +2600,14 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                             }
                           />
                         ) : (
-                          <div
-                            className={`absolute inset-0 pointer-events-none select-none ${
-                              slide.isBrandArt && !isBottomVignette && !isCleanImage
-                                ? isMobilePreview
-                                  ? 'inset-0 bg-white'
-                                  : 'inset-0 sm:left-auto sm:right-0 sm:w-[54%] lg:w-[48%] bg-white'
-                                : ''
-                            }`}
-                          >
+                          <div className="absolute inset-0 pointer-events-none select-none flex items-center justify-center">
                             <OptimizedImage
                               src={resolvedPrimaryImageSrc}
                               mobileSrc={responsiveMobileSrc}
                               alt={slide.title}
+                              cloudinaryConfig={slide.videoCloudinary}
+                              responsiveAspectRatios={heroAspectRatios}
+                              previewViewport={previewViewport}
                               {...getSlideImageLoadingProps(
                                 idx,
                                 currentSlide,
@@ -1840,152 +2618,11 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                               loading={idx === 0 ? 'eager' : 'lazy'}
                               onError={handleSlideImageError}
                               draggable={false}
-                              className={`w-full h-full ${
-                                slide.isBrandArt || isCleanImage
-                                  ? 'object-cover object-center'
-                                  : 'object-cover object-center sm:object-right scale-[1.02] transition-transform duration-700'
-                              }`}
+                              className="w-full h-full object-cover"
                             />
                           </div>
                         )}
 
-                        {/* Scrim específico del diseño */}
-                        {designStyle === 'curved-split' &&
-                          (isNoBg ? (
-                            <div
-                              aria-hidden="true"
-                              className="absolute inset-0 pointer-events-none"
-                              style={{ opacity: slideBgOpacity ?? 0.95 }}
-                            >
-                              <div className="absolute inset-0 bg-gradient-to-r from-white via-white/90 via-45% to-white/20 dark:from-slate-950 dark:via-slate-950/90 dark:to-slate-950/20" />
-                              <div
-                                className={`${
-                                  isMobilePreview
-                                    ? 'block -left-[18%] -top-[24%] w-[78%] h-[148%]'
-                                    : isDesktopPreview
-                                      ? 'block -left-[12%] -top-[28%] w-[64%] h-[156%]'
-                                      : 'hidden sm:block -left-[12%] -top-[28%] w-[64%] h-[156%]'
-                                } absolute rounded-[50%] bg-white dark:bg-slate-950 pointer-events-none`}
-                              />
-                              {!previewViewport && (
-                                <div className="sm:hidden absolute -left-[18%] -top-[24%] w-[78%] h-[148%] rounded-[50%] bg-white dark:bg-slate-950 pointer-events-none" />
-                              )}
-                            </div>
-                          ) : (
-                            <div
-                              aria-hidden="true"
-                              className="absolute inset-0 pointer-events-none"
-                              style={{ opacity: slideBgOpacity ?? 0.94 }}
-                            >
-                              <div
-                                className="absolute inset-0"
-                                style={{
-                                  background: `linear-gradient(96deg, ${colors.from} 0%, ${colors.via} 44%, color-mix(in srgb, ${colors.via} 82%, transparent) 64%, color-mix(in srgb, ${colors.to} 22%, transparent) 100%)`,
-                                }}
-                              />
-                              <div
-                                className={`${
-                                  isMobilePreview
-                                    ? 'hidden'
-                                    : isDesktopPreview
-                                      ? 'block'
-                                      : 'hidden sm:block'
-                                } absolute -left-[12%] -top-[28%] w-[64%] h-[156%] rounded-[50%] pointer-events-none`}
-                                style={{
-                                  background: `linear-gradient(135deg, ${colors.from} 0%, ${colors.via} 100%)`,
-                                }}
-                              />
-                              <div
-                                className={`${
-                                  isMobilePreview
-                                    ? 'block'
-                                    : isDesktopPreview
-                                      ? 'hidden'
-                                      : 'sm:hidden'
-                                } absolute -left-[18%] -top-[24%] w-[78%] h-[148%] rounded-[50%] pointer-events-none`}
-                                style={{
-                                  background: `linear-gradient(135deg, ${colors.from} 0%, ${colors.via} 100%)`,
-                                }}
-                              />
-                            </div>
-                          ))}
-
-                        {isAngledDiagonal && (
-                          <div
-                            aria-hidden="true"
-                            className="absolute inset-0 pointer-events-none"
-                            style={{ opacity: slideBgOpacity ?? 0.95 }}
-                          >
-                            <div
-                              className={`${
-                                isMobilePreview
-                                  ? 'hidden'
-                                  : isDesktopPreview
-                                    ? 'block'
-                                    : 'hidden sm:block'
-                              } absolute inset-0`}
-                              style={{
-                                background: isNoBg
-                                  ? 'linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)'
-                                  : `linear-gradient(135deg, ${colors.from} 0%, ${colors.via} 100%)`,
-                                clipPath: 'polygon(0 0, 65% 0, 48% 100%, 0 100%)',
-                              }}
-                            />
-                            <div
-                              className={`${
-                                isMobilePreview
-                                  ? 'block'
-                                  : isDesktopPreview
-                                    ? 'hidden'
-                                    : 'sm:hidden'
-                              } absolute inset-0`}
-                              style={{
-                                background: isNoBg
-                                  ? 'linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)'
-                                  : `linear-gradient(135deg, ${colors.from} 0%, ${colors.via} 100%)`,
-                                clipPath: 'polygon(0 0, 84% 0, 64% 100%, 0 100%)',
-                              }}
-                            />
-                            <div
-                              className="absolute inset-0"
-                              style={{
-                                background: isNoBg
-                                  ? 'linear-gradient(95deg, rgba(255,255,255,0.45) 45%, transparent 82%)'
-                                  : `linear-gradient(95deg, color-mix(in srgb, ${colors.to} 36%, transparent) 44%, transparent 82%)`,
-                              }}
-                            />
-                          </div>
-                        )}
-
-                        {isBottomVignette && (
-                          <div
-                            aria-hidden="true"
-                            className="absolute inset-0 pointer-events-none"
-                            style={{ opacity: slideBgOpacity ?? 0.96 }}
-                          >
-                            <div
-                              className="absolute inset-0"
-                              style={{
-                                background: isNoBg
-                                  ? 'linear-gradient(0deg, #ffffff 0%, rgba(255,255,255,0.9) 46%, rgba(255,255,255,0.28) 78%, transparent 100%)'
-                                  : `linear-gradient(0deg, ${colors.from} 0%, color-mix(in srgb, ${colors.via} 88%, transparent) 48%, color-mix(in srgb, ${colors.from} 24%, transparent) 80%, transparent 100%)`,
-                              }}
-                            />
-                          </div>
-                        )}
-
-                        {isBentoGlass && (
-                          <div
-                            aria-hidden="true"
-                            className="absolute inset-0 pointer-events-none"
-                            style={{
-                              opacity: slideBgOpacity ?? 1,
-                              background: isNoBg
-                                ? 'linear-gradient(95deg, rgba(255,255,255,0.35) 0%, rgba(255,255,255,0.08) 75%)'
-                                : `linear-gradient(95deg, color-mix(in srgb, ${colors.from} 35%, rgba(15,23,42,0.38)) 0%, color-mix(in srgb, ${colors.to} 16%, transparent) 80%)`,
-                            }}
-                          />
-                        )}
                       </>
                     ) : (
                       !isNoBg && (
@@ -2000,7 +2637,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                       )
                     )}
 
-                    {/* Contenido tipográfico */}
+                    {/* Contenido tipográfico (tarjeta superpuesta controlable) */}
                     <div
                       className={`relative z-10 pointer-events-none w-full max-w-7xl mx-auto ${
                         isMobilePreview
@@ -2023,37 +2660,22 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                       }`}
                     >
                       <div
-                        style={
-                          isBentoGlass && !isNoBg
-                            ? {
-                                background: toColorWithOpacity(
-                                  colors.from,
-                                  0.56 * (slideBgOpacity ?? 1)
-                                ),
-                              }
-                            : undefined
-                        }
-                        className={`${
-                          isBottomVignette
-                            ? isMobilePreview
-                              ? 'max-w-[96%]'
-                              : isDesktopPreview
-                                ? 'max-w-[68%]'
-                                : 'max-w-[96%] sm:max-w-[74%] lg:max-w-[68%]'
-                            : isMobilePreview
-                              ? 'max-w-[94%]'
-                              : isDesktopPreview
-                                ? 'max-w-[56%]'
-                                : 'max-w-[94%] sm:max-w-[64%] lg:max-w-[56%]'
-                        } ${isCategorySized ? 'space-y-1 sm:space-y-1.5' : 'space-y-2 sm:space-y-2.5'} ${
-                          isBentoGlass
-                            ? `backdrop-blur-xl rounded-2xl ${isCategorySized ? 'p-3 sm:p-4' : 'p-4 sm:p-5'} border shadow-[0_18px_42px_-12px_rgba(15,23,42,0.48),inset_0_1px_0_rgba(255,255,255,0.32)] ${
-                                isNoBg
-                                  ? 'bg-white/78 dark:bg-slate-950/78 border-white/80 dark:border-white/15'
-                                  : 'border-white/30'
-                              }`
-                            : ''
-                        }`}
+                        style={fullBleedBox.style}
+                        className={`${cardHorizMarginClass} ${
+                          overlayWidthPct
+                            ? ''
+                            : isBottomVignette
+                              ? isMobilePreview
+                                ? 'max-w-[96%]'
+                                : isDesktopPreview
+                                  ? 'max-w-[68%]'
+                                  : 'max-w-[96%] sm:max-w-[74%] lg:max-w-[68%]'
+                              : isMobilePreview
+                                ? 'max-w-[94%]'
+                                : isDesktopPreview
+                                  ? 'max-w-[56%]'
+                                  : 'max-w-[94%] sm:max-w-[64%] lg:max-w-[56%]'
+                        } ${fullBleedBox.className}`}
                       >
                         {renderTextColumnContent()}
                       </div>
@@ -2099,7 +2721,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                   aria-label="Selector de diapositivas"
                   className={`absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full ${
                     isActiveNoBg
-                      ? 'bg-white/78 dark:bg-slate-900/78 backdrop-blur-md border border-white/85 dark:border-white/15 shadow-sm'
+                      ? 'bg-white/78 dark:bg-slate-900/78 backdrop-blur-md border border-white/85 dark:border-white/15'
                       : 'glass-carousel-dots'
                   }`}
                 >
@@ -2119,7 +2741,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                           isActive
                             ? isActiveNoBg
                               ? 'w-7 bg-slate-300/90 dark:bg-slate-700'
-                              : 'w-7 bg-white/35 shadow-xs'
+                              : 'w-7 bg-white/35'
                             : isActiveNoBg
                               ? 'w-1.5 bg-slate-400/75 hover:bg-slate-600'
                               : 'w-1.5 bg-white/55 hover:bg-white/85'
@@ -2154,7 +2776,88 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
             )}
           </div>
         </div>
+        )}
+        </div>
+
+        {hasDesktopSecondaryStack && isBentoSplitLayout && (
+          <SecondaryBannersStack
+            banners={activeSecondaryBanners}
+            products={products}
+            onSelectProduct={onSelectProduct}
+            onSelectCategory={onSelectCategory}
+            onNavigateLink={onNavigateLink}
+            isPreviewMode={isPreviewMode}
+            layout="bento"
+            bentoDefaultColSpan={Math.max(3, 12 - heroSpanCols)}
+            defaultRowHeightPx={resolvedStyle.desktopSecondaryHeightPx}
+            gapPx={desktopGridGapPx}
+            previewViewport={previewViewport}
+            noShadow={gridNoShadow}
+          />
+        )}
+
+        {hasDesktopSecondaryStack && isStackedRowLayout && (
+          <div
+            className={
+              previewViewport === 'desktop'
+                ? desktopGridLayout === 'hero-bottom'
+                  ? 'order-1'
+                  : 'order-2'
+                : desktopGridLayout === 'hero-bottom'
+                  ? 'hidden lg:block lg:order-1'
+                  : 'hidden lg:block lg:order-2'
+            }
+          >
+            <SecondaryBannersStack
+              banners={activeSecondaryBanners}
+              products={products}
+              onSelectProduct={onSelectProduct}
+              onSelectCategory={onSelectCategory}
+              onNavigateLink={onNavigateLink}
+              isPreviewMode={isPreviewMode}
+              layout="row"
+              columns={
+                resolvedStyle.desktopSecondaryColumns ||
+                Math.min(Math.max(1, activeSecondaryBanners.length), 4)
+              }
+              gapPx={desktopGridGapPx}
+              defaultRowHeightPx={resolvedStyle.desktopSecondaryHeightPx}
+              previewViewport={previewViewport}
+              noShadow={gridNoShadow}
+            />
+          </div>
+        )}
+
+        {hasDesktopSecondaryStack && isSideBySideLayout && (
+          <div
+            style={heroDimensionStyle}
+            className={`${secondaryStackClass} ${
+              desktopGridLayout === 'hero-right'
+                ? previewViewport === 'desktop'
+                  ? 'order-1'
+                  : 'lg:order-1'
+                : previewViewport === 'desktop'
+                  ? 'order-2'
+                  : 'lg:order-2'
+            }`}
+          >
+            <SecondaryBannersStack
+              banners={activeSecondaryBanners}
+              products={products}
+              onSelectProduct={onSelectProduct}
+              onSelectCategory={onSelectCategory}
+              onNavigateLink={onNavigateLink}
+              isPreviewMode={isPreviewMode}
+              layout="stack"
+              gapPx={Math.min(desktopGridGapPx, 24)}
+              previewViewport={previewViewport}
+              noShadow={gridNoShadow}
+            />
+          </div>
+        )}
       </div>
+        );
+      })()}
     </section>
   );
 });

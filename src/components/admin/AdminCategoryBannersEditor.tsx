@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeftRight,
   ArrowUp,
   Check,
   Copy,
@@ -17,7 +18,9 @@ import {
   Palette,
   Play,
   Plus,
+  Radio,
   RotateCcw,
+  Sliders,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
@@ -32,12 +35,17 @@ import {
   CATEGORY_BORDER_STYLES,
   CATEGORY_FONT_FAMILIES,
   CATEGORY_HERO_DESIGN_STYLES,
+  CATEGORY_ROW_BUTTON_RADIUS_OPTIONS,
+  CATEGORY_ROW_LAYOUT_OPTIONS,
+  CATEGORY_ROW_RADIUS_OPTIONS,
   CATEGORY_STYLE_PRESETS,
   CATEGORY_SUB_SHAPES,
   CATEGORY_VISUAL_CARD_THEMES,
+  CATEGORY_WIDTH_OPTIONS,
   CategoryBannerConfig,
   CategoryBannerStyleConfig,
   CategoryBannerTitleScale,
+  CategoryBannerWidthMode,
   CategoryBannersMap,
   CategoryCarouselBgDirection,
   CategoryCarouselBgMode,
@@ -48,13 +56,28 @@ import {
   DEFAULT_CATEGORY_STYLE_CONFIG,
   DEFAULT_QUICK_FILTERS,
   PRECATEGORY_ROW_BG_PRESETS,
+  applyHeroSettingsToCategoryConfig,
+  categoryConfigToHeroSettings,
   getDefaultCategoryBannerConfig,
   getDefaultVisualCardConfig,
   normalizeCategoryCarouselTexture,
   resolveCategoryBannerConfig,
+  resolveCategorySecondaryBanners,
   resolveCategoryVisualCard,
   saveCategoryBannersMap,
 } from '../../config/categoryBannerConfig';
+import {
+  DEFAULT_HERO_BANNER_SETTINGS,
+  DEFAULT_HERO_COUNTDOWN,
+  DEFAULT_HERO_SECONDARY_BANNERS,
+  HeroBannerSettings,
+  HeroBannerStyleConfig,
+  HeroPromoCountdownConfig,
+  HeroSecondaryBannerConfig,
+  HeroSlideConfig,
+  normalizeHeroStyleConfig,
+  saveHeroBannerSettings,
+} from '../../config/heroBannerConfig';
 import {
   PRECATEGORY_ALL_TEXTURES,
   PRECATEGORY_PIRATE_TEXTURES,
@@ -71,16 +94,24 @@ import {
   productMatchesSubcategory,
 } from '../../utils/categoryCatalog';
 import { compressCategoryImageFileDetailed } from '../../utils/categoryBannerImages';
-import { formatFileBytes } from '../../utils/imageValidation';
+import { compressImageToWebp, formatFileBytes } from '../../utils/imageValidation';
 import { isLikelyBannerVideoUrl, isSupportedVideoFile } from '../../utils/video';
 import { uploadVideoWithSmartFallback } from '../../services/mediaStorage';
 import {
+  DEFAULT_PROMO_BANNER_CONFIG,
+  PromoBannerGridConfig,
   VisualCategoriesSectionStyle,
+  clampBenefitStripCount,
   extractYouTubeId,
   parseVideoSource,
+  resolvePromoGridBlocks,
+  sanitizePirataPlusConfig,
   sanitizeVisualCategoriesSectionStyle,
+  savePromoBannerConfig,
+  syncConfigWithBlocks,
 } from '../PromoBannerGrid';
 import { ResponsiveBannerVideo } from '../ResponsiveBannerVideo';
+import { PirataPlusBanner } from '../PirataPlusBanner';
 import {
   CategoryDetailHeader,
   renderSubcategoryIcon,
@@ -90,8 +121,13 @@ import {
   CategoryVisualBannersView,
 } from '../CategoryVisualBannersView';
 import { BannerStorefrontPreviewModal } from './BannerStorefrontPreviewModal';
+import {
+  BannerTransferControls,
+  BannerTransferDestination,
+} from './BannerTransferControls';
 import { BadgeColorControl } from './BadgeColorControl';
 import { ColorAlphaPicker } from './ColorAlphaPicker';
+import { CloudinaryVideoControls } from './CloudinaryVideoControls';
 import {
   FREE_SHIPPING_COLOR_PRESETS,
   OFFER_BADGE_COLOR_PRESETS,
@@ -100,18 +136,66 @@ import {
 } from '../../utils/badgeColors';
 import {
   buildProductDetailHref,
+  extractCategoryIdFromLink,
   extractProductIdFromLink,
+  inferBannerRedirectType,
 } from '../../utils/bannerLinks';
+import {
+  TransferableBannerData,
+  fromCategoryFloatingSlide,
+  reorderArrayItem,
+  toCategoryFloatingSlide,
+  toCategoryHeroSlide,
+  toCategorySecondary,
+  toHeroSecondary,
+  toHeroSlide,
+  toPromoItem,
+} from '../../utils/bannerTransfer';
+import {
+  HERO_GRADIENT_PRESETS,
+  HeroDraftUpdater,
+} from './banners/BannerStudioShared';
+import { HeroMainSectionPanel } from './banners/HeroMainSectionPanel';
+import { HeroGridAndSecondariesPanel } from './banners/HeroGridAndSecondariesPanel';
+import { BannerRedirectSelector } from './banners/BannerRedirectSelector';
+import {
+  BannerDeviceViewport,
+  BannerEditScope,
+  applyCategoryResolvedChange,
+  commitCategoryChangesBySaveScope,
+  copyCategoryDeviceConfig,
+  hasCategoryDeviceDifferences,
+  hasCategoryDevicePendingChanges,
+  resolveCategoryBannerForDevice,
+  syncCategoryDeviceBoth,
+  updateCategoryHeroSlideByScope,
+} from '../../config/responsiveBannerConfig';
+import { DeviceScopeSelector } from './banners/DeviceScopeSelector';
+import { SaveScopeControls } from './banners/SaveScopeControls';
 
 interface AdminCategoryBannersEditorProps {
   bannersMap: CategoryBannersMap;
+  heroSettings?: HeroBannerSettings;
+  promoConfig?: PromoBannerGridConfig;
   categories: CategoryItem[];
   products: Product[];
   uploadedImages: UploadedImage[];
   initialCategoryId?: string | null;
   visualSectionStyle?: VisualCategoriesSectionStyle;
   onSaveVisualSectionStyle?: (next: VisualCategoriesSectionStyle) => void;
-  onSaveMap: (next: CategoryBannersMap, silent?: boolean) => void;
+  onSaveMap: (
+    next: CategoryBannersMap,
+    silent?: boolean,
+    skipCloud?: boolean
+  ) => void;
+  onSaveHeroSettings?: (
+    next: HeroBannerSettings,
+    options?: { silent?: boolean; skipCloud?: boolean }
+  ) => void;
+  onSavePromoConfig?: (
+    next: PromoBannerGridConfig,
+    options?: { silent?: boolean; skipCloud?: boolean }
+  ) => void;
   showToast: (msg: string) => void;
   embedded?: boolean;
 }
@@ -234,6 +318,8 @@ export const AdminCategoryBannersEditor: React.FC<
   AdminCategoryBannersEditorProps
 > = ({
   bannersMap,
+  heroSettings,
+  promoConfig,
   categories,
   products,
   uploadedImages,
@@ -241,6 +327,8 @@ export const AdminCategoryBannersEditor: React.FC<
   visualSectionStyle,
   onSaveVisualSectionStyle,
   onSaveMap,
+  onSaveHeroSettings,
+  onSavePromoConfig,
   showToast,
   embedded = false,
 }) => {
@@ -248,6 +336,13 @@ export const AdminCategoryBannersEditor: React.FC<
     () => categories.filter((c) => c.id !== 'all'),
     [categories]
   );
+  const promoBlocksList = useMemo(
+    () => resolvePromoGridBlocks(promoConfig || DEFAULT_PROMO_BANNER_CONFIG),
+    [promoConfig]
+  );
+  const [liveSyncEnabled, setLiveSyncEnabled] = useState(false);
+  const lastEmittedMapJsonRef = useRef<string>('');
+  const isFirstMapSyncRef = useRef(true);
 
   const [draftMap, setDraftMap] = useState<CategoryBannersMap>(bannersMap);
   const [visualSectionDraft, setVisualSectionDraft] =
@@ -263,15 +358,45 @@ export const AdminCategoryBannersEditor: React.FC<
   });
 
   const [activeTab, setActiveTab] = useState<CategoryEditorTab>('visual-grid');
-  const [previewViewport, setPreviewViewport] = useState<'mobile' | 'desktop'>(
-    'mobile'
+  const [previewViewport, setPreviewViewport] = useState<BannerDeviceViewport>(
+    'desktop'
   );
+  const [isSimultaneousEdit, setIsSimultaneousEdit] = useState(false);
+  const editScope: BannerEditScope = isSimultaneousEdit
+    ? 'both'
+    : previewViewport;
+  const [saveScope, setSaveScope] = useState<BannerEditScope>('desktop');
   const [previewFilters, setPreviewFilters] = useState<FilterState>(
     PREVIEW_INITIAL_FILTERS
   );
   const [previewHeroIdx, setPreviewHeroIdx] = useState(0);
   const [previewFloatingIdx, setPreviewFloatingIdx] = useState(0);
+  const [selectedCatSecondaryIdx, setSelectedCatSecondaryIdx] = useState(0);
+  const [heroManualHours, setHeroManualHours] = useState<string>('24');
+  const heroInlineViewport = previewViewport;
+  const [inspectedPcSlot, setInspectedPcSlot] = useState<'hero' | number>(
+    'hero'
+  );
+
+  const catHeroImageInputRef = useRef<HTMLInputElement>(null);
+  const catHeroMobileImageInputRef = useRef<HTMLInputElement>(null);
+  const catHeroVideoInputRef = useRef<HTMLInputElement>(null);
+  const catHeroMobileVideoInputRef = useRef<HTMLInputElement>(null);
+  const catSecondaryImageInputRef = useRef<HTMLInputElement>(null);
+  const catSecondaryVideoInputRef = useRef<HTMLInputElement>(null);
+  const pendingCatSecondaryUploadIdxRef = useRef<number | null>(null);
+  const pendingCatSecondaryVideoUploadIdxRef = useRef<number | null>(null);
+  const catFloatingSlideVideoInputRef = useRef<HTMLInputElement>(null);
+  const pendingCatFloatingVideoSlideIdxRef = useRef<number | null>(null);
+  const [heroVideoUploadProgress, setHeroVideoUploadProgress] = useState<
+    number | null
+  >(null);
+  const [heroMobileVideoUploadProgress, setHeroMobileVideoUploadProgress] =
+    useState<number | null>(null);
+  const [catSecondaryVideoUploadProgress, setCatSecondaryVideoUploadProgress] =
+    useState<number | null>(null);
   const [expandedSubId, setExpandedSubId] = useState<string | null>(null);
+  const [keywordsDraftBySubId, setKeywordsDraftBySubId] = useState<Record<string, string>>({});
   const [textureGroupFilter, setTextureGroupFilter] = useState<
     'all' | Exclude<PrecategoryTextureGroup, 'none'>
   >('all');
@@ -284,13 +409,6 @@ export const AdminCategoryBannersEditor: React.FC<
   const [visualUrlInput, setVisualUrlInput] = useState('');
   const [isUploadingVisualImg, setIsUploadingVisualImg] = useState(false);
 
-  // Inputs para agregar slides por URL en Carrusel 1
-  const [heroUrlInput, setHeroUrlInput] = useState('');
-  const [heroUrlTitle, setHeroUrlTitle] = useState('');
-  const [heroUrlKicker, setHeroUrlKicker] = useState('');
-  const [isUploadingHero, setIsUploadingHero] = useState(false);
-  const [heroUploadProgress, setHeroUploadProgress] = useState<number | null>(null);
-
   // Inputs para agregar slides por URL en Carrusel 2
   const [floatingUrlInput, setFloatingUrlInput] = useState('');
   const [floatingUrlTitle, setFloatingUrlTitle] = useState('');
@@ -299,11 +417,56 @@ export const AdminCategoryBannersEditor: React.FC<
   const [floatingUploadProgress, setFloatingUploadProgress] = useState<number | null>(null);
 
   useEffect(() => {
+    try {
+      if (JSON.stringify(bannersMap) === lastEmittedMapJsonRef.current) return;
+    } catch {}
     if (!hasUnsavedChanges) {
       setDraftMap(bannersMap);
       setVisualSectionDraft(visualSectionStyle || {});
     }
   }, [bannersMap, visualSectionStyle, hasUnsavedChanges]);
+
+  // Real-time live reflection to storefront + debounced cloud sync (respeta saveScope)
+  useEffect(() => {
+    if (isFirstMapSyncRef.current) {
+      isFirstMapSyncRef.current = false;
+      return;
+    }
+    if (!liveSyncEnabled) return;
+    const scopedMap: CategoryBannersMap = { ...bannersMap };
+    for (const cat of selectableCategories) {
+      const catProds = products.filter(
+        (p) => p.isActive !== false && p.category === cat.id
+      );
+      const pub = resolveCategoryBannerConfig(bannersMap, cat, catProds);
+      const dr = resolveCategoryBannerConfig(draftMap, cat, catProds);
+      if (!pub || !dr) continue;
+      if (saveScope === 'both') {
+        if (draftMap[cat.id]) scopedMap[cat.id] = draftMap[cat.id];
+        else delete scopedMap[cat.id];
+      } else if (draftMap[cat.id] || bannersMap[cat.id]) {
+        scopedMap[cat.id] = commitCategoryChangesBySaveScope(pub, dr, saveScope);
+      }
+    }
+    let json = '';
+    try {
+      json = JSON.stringify(scopedMap);
+    } catch {
+      return;
+    }
+    if (json === lastEmittedMapJsonRef.current) return;
+    lastEmittedMapJsonRef.current = json;
+    saveCategoryBannersMap(scopedMap);
+    onSaveMap(scopedMap, true, true);
+
+    const timer = window.setTimeout(() => {
+      onSaveMap(scopedMap, true, false);
+      if (saveScope === 'both') {
+        setHasUnsavedChanges(false);
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [draftMap, liveSyncEnabled, saveScope]);
 
   useEffect(() => {
     if (
@@ -326,8 +489,10 @@ export const AdminCategoryBannersEditor: React.FC<
   useEffect(() => {
     setPreviewFilters({ ...PREVIEW_INITIAL_FILTERS, category: selectedCategoryId });
     setExpandedSubId(null);
+    setKeywordsDraftBySubId({});
     setPreviewHeroIdx(0);
     setPreviewFloatingIdx(0);
+    setSelectedCatSecondaryIdx(0);
     setVisualUrlInput('');
   }, [selectedCategoryId]);
 
@@ -345,7 +510,7 @@ export const AdminCategoryBannersEditor: React.FC<
     );
   }, [products, activeCategory]);
 
-  const currentConfig: CategoryBannerConfig | null = useMemo(() => {
+  const rawCurrentConfig: CategoryBannerConfig | null = useMemo(() => {
     if (!activeCategory) return null;
     return resolveCategoryBannerConfig(
       draftMap,
@@ -354,12 +519,30 @@ export const AdminCategoryBannersEditor: React.FC<
     );
   }, [draftMap, activeCategory, categoryProducts]);
 
+  const currentConfig: CategoryBannerConfig | null = useMemo(() => {
+    if (!rawCurrentConfig) return null;
+    return resolveCategoryBannerForDevice(rawCurrentConfig, previewViewport);
+  }, [rawCurrentConfig, previewViewport]);
+
+  const handleSelectDevice = (device: BannerDeviceViewport) => {
+    setPreviewViewport(device);
+    if (!isSimultaneousEdit && saveScope !== 'both') {
+      setSaveScope(device);
+    }
+  };
+
+  const handleSelectEditScope = (nextScope: BannerEditScope) => {
+    const simultaneous = nextScope === 'both';
+    setIsSimultaneousEdit(simultaneous);
+    setSaveScope(simultaneous ? 'both' : previewViewport);
+  };
+
   const previewBrands = useMemo(
     () => getCategoryBrands(categoryProducts),
     [categoryProducts]
   );
 
-  const heroSlides: CategoryHeroSlide[] = useMemo(() => {
+  const heroSlides = useMemo(() => {
     if (!currentConfig) return [];
     if (currentConfig.heroSlides && currentConfig.heroSlides.length > 0) {
       return currentConfig.heroSlides;
@@ -400,22 +583,41 @@ export const AdminCategoryBannersEditor: React.FC<
     [uploadedImages, categoryProducts]
   );
 
-  const updateActiveConfig = (
+  const updateRawActiveConfig = (
     updater: (prev: CategoryBannerConfig) => CategoryBannerConfig
   ) => {
     if (!activeCategory) return;
-    const base = resolveCategoryBannerConfig(
-      draftMap,
-      activeCategory,
-      categoryProducts
-    );
-    if (!base) return;
-    const next = updater(base);
-    setDraftMap((prev) => ({
-      ...prev,
-      [activeCategory.id]: next,
-    }));
+    setDraftMap((prev) => {
+      const base = resolveCategoryBannerConfig(
+        prev,
+        activeCategory,
+        categoryProducts
+      );
+      if (!base) return prev;
+      return {
+        ...prev,
+        [activeCategory.id]: updater(base),
+      };
+    });
     setHasUnsavedChanges(true);
+  };
+
+  const updateActiveConfig = (
+    updater: (prev: CategoryBannerConfig) => CategoryBannerConfig
+  ) => {
+    updateRawActiveConfig((actual) => {
+      const prevResolved = resolveCategoryBannerForDevice(
+        actual,
+        previewViewport
+      );
+      const nextResolved = updater(prevResolved);
+      return applyCategoryResolvedChange(
+        actual,
+        previewViewport,
+        editScope,
+        nextResolved
+      );
+    });
   };
 
   const updateVisualSectionStyle = (
@@ -425,31 +627,191 @@ export const AdminCategoryBannersEditor: React.FC<
     setHasUnsavedChanges(true);
   };
 
-  const handleSaveAll = () => {
-    const ok = saveCategoryBannersMap(draftMap);
-    onSaveMap(draftMap, false);
+  const hasCategoryDifferences = useMemo(
+    () =>
+      rawCurrentConfig ? hasCategoryDeviceDifferences(rawCurrentConfig) : false,
+    [rawCurrentConfig]
+  );
+
+  const { hasPendingDesktop, hasPendingMobile } = useMemo(() => {
+    let desktopPending = false;
+    let mobilePending = false;
+    for (const cat of selectableCategories) {
+      const catProds = products.filter(
+        (p) => p.isActive !== false && p.category === cat.id
+      );
+      const publishedCfg = resolveCategoryBannerConfig(bannersMap, cat, catProds);
+      const draftCfg = resolveCategoryBannerConfig(draftMap, cat, catProds);
+      if (!publishedCfg || !draftCfg) continue;
+      if (
+        !desktopPending &&
+        hasCategoryDevicePendingChanges(publishedCfg, draftCfg, 'desktop')
+      ) {
+        desktopPending = true;
+      }
+      if (
+        !mobilePending &&
+        hasCategoryDevicePendingChanges(publishedCfg, draftCfg, 'mobile')
+      ) {
+        mobilePending = true;
+      }
+      if (desktopPending && mobilePending) break;
+    }
+    const visualDirty =
+      JSON.stringify(sanitizeVisualCategoriesSectionStyle(visualSectionDraft) || {}) !==
+      JSON.stringify(sanitizeVisualCategoriesSectionStyle(visualSectionStyle) || {});
+    if (visualDirty) {
+      desktopPending = true;
+      mobilePending = true;
+    }
+    return { hasPendingDesktop: desktopPending, hasPendingMobile: mobilePending };
+  }, [
+    selectableCategories,
+    products,
+    bannersMap,
+    draftMap,
+    visualSectionDraft,
+    visualSectionStyle,
+  ]);
+
+  const handleCopyDesktopToMobile = () => {
+    if (!activeCategory) return;
+    updateRawActiveConfig((actual) =>
+      copyCategoryDeviceConfig(actual, 'desktop', 'mobile')
+    );
+    showToast(
+      `Configuración de Escritorio copiada a Móvil en ${activeCategory.label}`
+    );
+  };
+
+  const handleCopyMobileToDesktop = () => {
+    if (!activeCategory) return;
+    updateRawActiveConfig((actual) =>
+      copyCategoryDeviceConfig(actual, 'mobile', 'desktop')
+    );
+    showToast(
+      `Configuración de Móvil copiada a Escritorio en ${activeCategory.label}`
+    );
+  };
+
+  const handleSyncBothCategory = () => {
+    if (!activeCategory) return;
+    const sourceLabel =
+      previewViewport === 'desktop' ? 'Escritorio' : 'Móvil';
+    updateRawActiveConfig((actual) =>
+      syncCategoryDeviceBoth(actual, previewViewport)
+    );
+    showToast(
+      `${activeCategory.label} igualado en ambos formatos desde ${sourceLabel}`
+    );
+  };
+
+  const handleSaveByScope = (targetScope: BannerEditScope = saveScope) => {
+    const nextPublishedMap: CategoryBannersMap = { ...bannersMap };
+    const nextDraftMap: CategoryBannersMap = { ...draftMap };
+
+    for (const cat of selectableCategories) {
+      const catProds = products.filter(
+        (p) => p.isActive !== false && p.category === cat.id
+      );
+      const publishedCfg = resolveCategoryBannerConfig(bannersMap, cat, catProds);
+      const draftCfg = resolveCategoryBannerConfig(draftMap, cat, catProds);
+      if (!publishedCfg || !draftCfg) continue;
+
+      if (targetScope === 'both') {
+        if (draftMap[cat.id]) {
+          nextPublishedMap[cat.id] = draftMap[cat.id];
+        } else {
+          delete nextPublishedMap[cat.id];
+        }
+      } else {
+        const committed = commitCategoryChangesBySaveScope(
+          publishedCfg,
+          draftCfg,
+          targetScope
+        );
+        const hadCustomDraft = Boolean(draftMap[cat.id]);
+        const hadCustomPub = Boolean(bannersMap[cat.id]);
+        if (hadCustomDraft || hadCustomPub) {
+          nextPublishedMap[cat.id] = committed;
+          nextDraftMap[cat.id] = commitCategoryChangesBySaveScope(
+            draftCfg,
+            committed,
+            targetScope
+          );
+        }
+      }
+    }
+
+    if (targetScope === 'both') {
+      Object.keys(draftMap).forEach((key) => {
+        if (!selectableCategories.some((c) => c.id === key)) {
+          nextPublishedMap[key] = draftMap[key];
+        }
+      });
+    }
+
+    const ok = saveCategoryBannersMap(nextPublishedMap);
+    try {
+      lastEmittedMapJsonRef.current = JSON.stringify(nextPublishedMap);
+    } catch {}
+    onSaveMap(nextPublishedMap, false, false);
     if (onSaveVisualSectionStyle) {
       onSaveVisualSectionStyle(
         sanitizeVisualCategoriesSectionStyle(visualSectionDraft) || {}
       );
     }
-    setHasUnsavedChanges(false);
+
+    if (targetScope !== 'both') {
+      setDraftMap(nextDraftMap);
+      const otherViewport: BannerDeviceViewport =
+        targetScope === 'desktop' ? 'mobile' : 'desktop';
+      const stillHasOtherPending = selectableCategories.some((cat) => {
+        const catProds = products.filter(
+          (p) => p.isActive !== false && p.category === cat.id
+        );
+        const pub = resolveCategoryBannerConfig(nextPublishedMap, cat, catProds);
+        const dr = resolveCategoryBannerConfig(nextDraftMap, cat, catProds);
+        return Boolean(
+          pub &&
+            dr &&
+            hasCategoryDevicePendingChanges(pub, dr, otherViewport)
+        );
+      });
+      setHasUnsavedChanges(stillHasOtherPending);
+    } else {
+      setHasUnsavedChanges(false);
+    }
+
     if (!ok) {
       showToast(
         'Aplicado en esta sesión. Algún archivo supera el límite local del navegador.'
       );
+    } else if (targetScope === 'desktop') {
+      showToast('Banners de categorías guardados solo en Escritorio');
+    } else if (targetScope === 'mobile') {
+      showToast('Banners de categorías guardados solo en Móvil');
     } else {
-      showToast('Banners y precategorías guardados y publicados en la tienda');
+      showToast(
+        'Banners de categorías guardados en Escritorio y Móvil en simultáneo'
+      );
     }
   };
 
+  const handleSaveAll = () => handleSaveByScope(saveScope);
+
   const handleResetCategory = () => {
     if (!activeCategory) return;
-    const nextMap = { ...draftMap };
-    delete nextMap[activeCategory.id];
-    setDraftMap(nextMap);
+    setDraftMap((prev) => {
+      const nextMap = { ...prev };
+      delete nextMap[activeCategory.id];
+      return nextMap;
+    });
     setPreviewHeroIdx(0);
     setPreviewFloatingIdx(0);
+    setSelectedCatSecondaryIdx(0);
+    setExpandedSubId(null);
+    setKeywordsDraftBySubId({});
     setHasUnsavedChanges(true);
     showToast(
       `Configuración por defecto restaurada para ${activeCategory.label} (falta Guardar)`
@@ -458,58 +820,91 @@ export const AdminCategoryBannersEditor: React.FC<
 
   const handleApplyCarouselsToAll = () => {
     if (!currentConfig) return;
-    const nextMap: CategoryBannersMap = { ...draftMap };
-    for (const cat of selectableCategories) {
-      const catProds = products.filter(
-        (p) => p.isActive !== false && p.category === cat.id
-      );
-      const existing = resolveCategoryBannerConfig(nextMap, cat, catProds);
-      if (!existing) continue;
-      nextMap[cat.id] = {
-        ...existing,
-        showHeroBanner: currentConfig.showHeroBanner,
-        heroSlides: heroSlides.map((s) => ({ ...s })),
-        showFloatingCarousel: currentConfig.showFloatingCarousel,
-        floatingSlides: floatingSlides.map((s) => ({ ...s })),
-      };
-    }
-    setDraftMap(nextMap);
+    const snapshotHeroSlides = heroSlides.map((s) => ({ ...s }));
+    const snapshotFloatingSlides = floatingSlides.map((s) => ({ ...s }));
+    const snapshotShowHero = currentConfig.showHeroBanner;
+    const snapshotShowFloating = currentConfig.showFloatingCarousel;
+    setDraftMap((prev) => {
+      const nextMap: CategoryBannersMap = { ...prev };
+      for (const cat of selectableCategories) {
+        const catProds = products.filter(
+          (p) => p.isActive !== false && p.category === cat.id
+        );
+        const existing = resolveCategoryBannerConfig(nextMap, cat, catProds);
+        if (!existing) continue;
+        const existingResolved = resolveCategoryBannerForDevice(
+          existing,
+          previewViewport
+        );
+        nextMap[cat.id] = applyCategoryResolvedChange(
+          existing,
+          previewViewport,
+          editScope,
+          {
+            ...existingResolved,
+            showHeroBanner: snapshotShowHero,
+            heroSlides: snapshotHeroSlides.map((s) => ({ ...s })),
+            showFloatingCarousel: snapshotShowFloating,
+            floatingSlides: snapshotFloatingSlides.map((s) => ({ ...s })),
+          }
+        );
+      }
+      return nextMap;
+    });
     setHasUnsavedChanges(true);
     showToast('Carruseles replicados en todas las categorías (falta Guardar)');
   };
 
   const handleApplyLayoutToAllCategories = () => {
     if (!currentConfig) return;
-    const nextMap: CategoryBannersMap = { ...draftMap };
-
-    for (const cat of selectableCategories) {
-      const catProds = products.filter(
-        (p) => p.isActive !== false && p.category === cat.id
-      );
-      const existing = resolveCategoryBannerConfig(nextMap, cat, catProds);
-      if (!existing) continue;
-      nextMap[cat.id] = {
-        ...existing,
-        enabled: currentConfig.enabled,
-        showHeroBanner: currentConfig.showHeroBanner,
-        showFloatingCarousel: currentConfig.showFloatingCarousel,
-        styleConfig: { ...currentConfig.styleConfig },
-        showBrandFilter: currentConfig.showBrandFilter,
-        showFiltersButton: currentConfig.showFiltersButton,
-        showQuickFilters: currentConfig.showQuickFilters,
-        quickFilters: currentConfig.quickFilters.map((q) => ({ ...q })),
-        showSubcategories: currentConfig.showSubcategories,
-        subcategoriesTitle: currentConfig.subcategoriesTitle,
-        subcategoriesSubtitle: `en ${cat.label}`,
-        showCategorySubtitle: currentConfig.showCategorySubtitle,
-        surfaceTheme: currentConfig.surfaceTheme,
-      };
-    }
-
-    setDraftMap(nextMap);
+    const src = currentConfig;
+    setDraftMap((prev) => {
+      const nextMap: CategoryBannersMap = { ...prev };
+      for (const cat of selectableCategories) {
+        const catProds = products.filter(
+          (p) => p.isActive !== false && p.category === cat.id
+        );
+        const existing = resolveCategoryBannerConfig(nextMap, cat, catProds);
+        if (!existing) continue;
+        const existingResolved = resolveCategoryBannerForDevice(
+          existing,
+          previewViewport
+        );
+        nextMap[cat.id] = applyCategoryResolvedChange(
+          existing,
+          previewViewport,
+          editScope,
+          {
+            ...existingResolved,
+            enabled: src.enabled,
+            showHeroBanner: src.showHeroBanner,
+            showFloatingCarousel: src.showFloatingCarousel,
+            heroAutoplaySeconds: src.heroAutoplaySeconds,
+            heroCountdown: src.heroCountdown
+              ? { ...src.heroCountdown }
+              : existingResolved.heroCountdown,
+            heroInactiveMode: src.heroInactiveMode,
+            styleConfig: {
+              ...src.styleConfig,
+              secondaryBanners: existingResolved.styleConfig?.secondaryBanners,
+            },
+            showBrandFilter: src.showBrandFilter,
+            showFiltersButton: src.showFiltersButton,
+            showQuickFilters: src.showQuickFilters,
+            quickFilters: src.quickFilters.map((q) => ({ ...q })),
+            showSubcategories: src.showSubcategories,
+            subcategoriesTitle: src.subcategoriesTitle,
+            subcategoriesSubtitle: `en ${cat.label}`,
+            showCategorySubtitle: src.showCategorySubtitle,
+            surfaceTheme: src.surfaceTheme,
+          }
+        );
+      }
+      return nextMap;
+    });
     setHasUnsavedChanges(true);
     showToast(
-      'Diseño, tipografía, bordes y filtros aplicados a todas las categorías (falta Guardar)'
+      'Diseño, dimensiones Hero, tipografía, bordes y filtros aplicados a todas las categorías (falta Guardar)'
     );
   };
 
@@ -521,6 +916,782 @@ export const AdminCategoryBannersEditor: React.FC<
         ...patch,
       },
     }));
+  };
+
+  // ==================== HERO STUDIO DE CATEGORÍA (PARIDAD 100% CON PORTADA) ====================
+  const categoryHeroDraft: HeroBannerSettings = useMemo(() => {
+    if (!currentConfig || !activeCategory) {
+      return DEFAULT_HERO_BANNER_SETTINGS;
+    }
+    return categoryConfigToHeroSettings(
+      currentConfig,
+      activeCategory,
+      categoryProducts
+    );
+  }, [currentConfig, activeCategory, categoryProducts]);
+
+  const setCategoryHeroDraft: HeroDraftUpdater = (updater) => {
+    if (!activeCategory) return;
+    updateActiveConfig((prev) => {
+      const currentHero = categoryConfigToHeroSettings(
+        prev,
+        activeCategory,
+        categoryProducts
+      );
+      const nextHero =
+        typeof updater === 'function' ? updater(currentHero) : updater;
+      return applyHeroSettingsToCategoryConfig(prev, nextHero);
+    });
+  };
+
+  const currentHeroCountdown: HeroPromoCountdownConfig =
+    categoryHeroDraft.countdown || DEFAULT_HERO_COUNTDOWN;
+  const currentHeroStyle: HeroBannerStyleConfig = normalizeHeroStyleConfig(
+    categoryHeroDraft.style
+  );
+  const heroSecondaryList: HeroSecondaryBannerConfig[] = Array.isArray(
+    categoryHeroDraft.secondaryBanners
+  )
+    ? categoryHeroDraft.secondaryBanners
+    : DEFAULT_HERO_SECONDARY_BANNERS;
+  const activeHeroSlide =
+    categoryHeroDraft.slides[previewHeroIdx] || categoryHeroDraft.slides[0];
+  const activeCategorySecondary =
+    heroSecondaryList[selectedCatSecondaryIdx] || heroSecondaryList[0];
+
+  useEffect(() => {
+    if (activeHeroSlide) {
+      setHeroManualHours(String(activeHeroSlide.timerHours || 24));
+    }
+  }, [activeHeroSlide?.id, activeHeroSlide?.timerHours]);
+
+  const heroUpdateSlide = (index: number, patch: Partial<HeroSlideConfig>) => {
+    if (
+      'mobileIndependent' in patch ||
+      'mobileImage' in patch ||
+      'mobileVideoUrl' in patch
+    ) {
+      updateRawActiveConfig((actual) => {
+        const list: CategoryHeroSlide[] =
+          actual.heroSlides && actual.heroSlides.length > 0
+            ? actual.heroSlides
+            : heroSlides.map((s) => ({
+                id: s.id,
+                kicker: s.kicker || '',
+                title: s.title,
+                description: s.description || '',
+                backgroundImage: s.backgroundImage || '',
+                isActive: s.isActive !== false,
+              }));
+        return {
+          ...actual,
+          heroSlides: list.map((s, idx) => {
+            if (idx !== index) return s;
+            const hasExplicitMobileMedia =
+              Boolean(patch.mobileImage?.trim()) ||
+              Boolean(patch.mobileVideoUrl?.trim());
+            const isMobileIndependent =
+              patch.mobileIndependent !== undefined
+                ? patch.mobileIndependent
+                : hasExplicitMobileMedia
+                  ? true
+                  : Boolean(s.mobileIndependent);
+            if (!isMobileIndependent) {
+              const cleanMobileOv = s.mobileOverride
+                ? { ...s.mobileOverride }
+                : undefined;
+              if (cleanMobileOv) {
+                delete cleanMobileOv.image;
+                delete cleanMobileOv.videoUrl;
+              }
+              return {
+                ...s,
+                mobileIndependent: false,
+                mobileImage: undefined,
+                mobileVideoUrl: undefined,
+                mobileOverride:
+                  cleanMobileOv && Object.keys(cleanMobileOv).length > 0
+                    ? cleanMobileOv
+                    : undefined,
+              };
+            }
+            return updateCategoryHeroSlideByScope(s, 'mobile', {
+              ...(patch.mobileImage !== undefined
+                ? { backgroundImage: patch.mobileImage }
+                : {}),
+              ...(patch.mobileVideoUrl !== undefined
+                ? { videoUrl: patch.mobileVideoUrl }
+                : {}),
+              mobileIndependent: true,
+              mobileImage: patch.mobileImage ?? s.mobileImage,
+              mobileVideoUrl: patch.mobileVideoUrl ?? s.mobileVideoUrl,
+            });
+          }),
+        };
+      });
+      return;
+    }
+
+    setCategoryHeroDraft((prev) => ({
+      ...prev,
+      slides: prev.slides.map((s, idx) =>
+        idx === index ? { ...s, ...patch } : s
+      ),
+    }));
+  };
+
+  const heroUpdateStyle = (patch: Partial<HeroBannerStyleConfig>) => {
+    setCategoryHeroDraft((prev) => ({
+      ...prev,
+      style: {
+        ...normalizeHeroStyleConfig(prev.style),
+        ...patch,
+      },
+    }));
+  };
+
+  const heroUpdateCountdown = (patch: Partial<HeroPromoCountdownConfig>) => {
+    setCategoryHeroDraft((prev) => ({
+      ...prev,
+      countdown: {
+        ...(prev.countdown || DEFAULT_HERO_COUNTDOWN),
+        ...patch,
+      },
+    }));
+  };
+
+  const applyCatHeroSlideTimerHours = (
+    index: number,
+    slide: HeroSlideConfig,
+    hours: number
+  ) => {
+    const safeHours = Math.max(1, Math.min(999, Math.round(hours)));
+    const expiresAt = new Date(Date.now() + safeHours * 3600_000).toISOString();
+    setHeroManualHours(String(safeHours));
+    heroUpdateSlide(index, {
+      showTimer: true,
+      timerHours: safeHours,
+      timerExpiresAt: expiresAt,
+      timerLabel: slide.timerLabel?.trim() || 'Termina en',
+    });
+  };
+
+  const handleCatHeroVideoUpload = async (
+    index: number,
+    files: FileList | null
+  ) => {
+    const file = files?.[0];
+    if (!file) return;
+    setHeroVideoUploadProgress(1);
+    try {
+      const res = await uploadVideoWithSmartFallback(file, {
+        folder: 'category-banners',
+        onProgress: (pct) => setHeroVideoUploadProgress(pct),
+      });
+      if (!res.ok || !res.url) {
+        showToast(res.message);
+        return;
+      }
+      heroUpdateSlide(index, {
+        videoUrl: res.url,
+        mediaMode: 'video',
+      });
+      showToast(res.message);
+    } finally {
+      setHeroVideoUploadProgress(null);
+    }
+  };
+
+  const handleCatHeroMobileVideoUpload = async (
+    index: number,
+    files: FileList | null
+  ) => {
+    const file = files?.[0];
+    if (!file) return;
+    setHeroMobileVideoUploadProgress(1);
+    try {
+      const res = await uploadVideoWithSmartFallback(file, {
+        folder: 'category-banners',
+        onProgress: (pct) => setHeroMobileVideoUploadProgress(pct),
+      });
+      if (!res.ok || !res.url) {
+        showToast(res.message);
+        return;
+      }
+      heroUpdateSlide(index, {
+        mobileVideoUrl: res.url,
+        mediaMode: 'video',
+      });
+      handleSelectDevice('mobile');
+      showToast(res.message);
+    } finally {
+      setHeroMobileVideoUploadProgress(null);
+    }
+  };
+
+  const handleCatHeroImageUpload = async (
+    index: number,
+    files: FileList | null
+  ) => {
+    const file = files?.[0];
+    if (!file) return;
+    try {
+      const res = await compressCategoryImageFileDetailed(file, 1400);
+      if (res.dataUrl) {
+        heroUpdateSlide(index, { image: res.dataUrl });
+        showToast(
+          res.format === 'svg'
+            ? 'SVG vectorial cargado para Escritorio'
+            : `Escritorio WebP (${formatFileBytes(res.originalBytes)} → ${formatFileBytes(res.compressedBytes)}${
+                res.savingsPct > 0 ? ` · -${res.savingsPct}%` : ''
+              })`
+        );
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo procesar la imagen de escritorio'
+      );
+    }
+  };
+
+  const handleCatHeroMobileImageUpload = async (
+    index: number,
+    files: FileList | null
+  ) => {
+    const file = files?.[0];
+    if (!file) return;
+    try {
+      const res = await compressImageToWebp(file, {
+        maxDimension: 720,
+        initialQuality: 0.82,
+        minQuality: 0.62,
+        targetMaxBytes: 110 * 1024,
+      });
+      if (res.dataUrl) {
+        heroUpdateSlide(index, { mobileImage: res.dataUrl });
+        handleSelectDevice('mobile');
+        showToast(
+          res.format === 'svg'
+            ? 'SVG móvil cargado en la placa'
+            : `Móvil WebP optimizado (${formatFileBytes(res.originalBytes)} → ${formatFileBytes(res.compressedBytes)}${
+                res.savingsPct > 0 ? ` · -${res.savingsPct}%` : ''
+              })`
+        );
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo procesar la imagen móvil'
+      );
+    }
+  };
+
+  const handleAddCatHeroSlide = () => {
+    if (!activeCategory) return;
+    const prod = categoryProducts[0] || products[0];
+    const newSlide: HeroSlideConfig = {
+      id: `${activeCategory.id}-slide-${Date.now()}`,
+      badge: 'OFERTA DESTACADA',
+      title: `MÁS EN ${activeCategory.label.toUpperCase()}`,
+      subtitle:
+        'Configurá título, video, temporizador o colores desde este panel.',
+      extra: 'Envíos rápidos a todo el país',
+      image:
+        uploadedImages[0]?.dataUrl ||
+        prod?.image ||
+        currentConfig?.heroBackgroundImage ||
+        '/src/assets/images/smartphone_flagship_1794503214082.jpg',
+      isBrandArt: false,
+      ctaText: 'Ver Productos',
+      targetCategory: activeCategory.id,
+      secondaryCta: 'Ver Ofertas',
+      secondaryCategory: 'all',
+      productId: prod?.id,
+      linkUrl: prod ? buildProductDetailHref(prod.id) : undefined,
+      bgGradient: HERO_GRADIENT_PRESETS[0].value,
+      customColorsEnabled: true,
+      showTimer: false,
+      timerHours: 24,
+    };
+    const nextSlideIdx = categoryHeroDraft.slides.length;
+    setCategoryHeroDraft((prev) => ({
+      ...prev,
+      isActive: true,
+      slides: [...prev.slides, newSlide],
+    }));
+    setPreviewHeroIdx(nextSlideIdx);
+  };
+
+  const handleMoveCatHeroSlide = (index: number, dir: -1 | 1) => {
+    const target = index + dir;
+    setCategoryHeroDraft((prev) => {
+      if (target < 0 || target >= prev.slides.length) return prev;
+      return {
+        ...prev,
+        slides: reorderArrayItem(prev.slides, index, target),
+      };
+    });
+    if (target >= 0 && target < categoryHeroDraft.slides.length) {
+      setPreviewHeroIdx(target);
+    }
+  };
+
+  const handleJumpCatHeroSlide = (index: number, targetIndex: number) => {
+    if (index === targetIndex || targetIndex < 0) return;
+    let moved = false;
+    setCategoryHeroDraft((prev) => {
+      if (targetIndex >= prev.slides.length) return prev;
+      moved = true;
+      return {
+        ...prev,
+        slides: reorderArrayItem(prev.slides, index, targetIndex),
+      };
+    });
+    if (moved || targetIndex < categoryHeroDraft.slides.length) {
+      setPreviewHeroIdx(targetIndex);
+      showToast(`Placa movida a la posición #${targetIndex + 1}`);
+    }
+  };
+
+  const handleRemoveCatHeroSlide = (index: number) => {
+    if (categoryHeroDraft.slides.length <= 1) {
+      showToast('El banner superior requiere al menos 1 placa');
+      return;
+    }
+    setCategoryHeroDraft((prev) => {
+      if (prev.slides.length <= 1) return prev;
+      return {
+        ...prev,
+        slides: prev.slides.filter((_, idx) => idx !== index),
+      };
+    });
+    setPreviewHeroIdx((prev) => (prev >= index ? Math.max(0, prev - 1) : prev));
+    showToast('Placa eliminada del banner superior');
+  };
+
+  // ---- Secondary Banners (PC 4-Block Composition) Helpers ----
+  const updateHeroSecondary = (
+    index: number,
+    patch: Partial<HeroSecondaryBannerConfig>
+  ) => {
+    setCategoryHeroDraft((prev) => {
+      const list = Array.isArray(prev.secondaryBanners)
+        ? prev.secondaryBanners
+        : DEFAULT_HERO_SECONDARY_BANNERS;
+      return {
+        ...prev,
+        secondaryBanners: list.map((b, i) =>
+          i === index ? { ...b, ...patch } : b
+        ),
+      };
+    });
+  };
+
+  const handleAddCategorySecondary = () => {
+    if (!activeCategory) return;
+    const prod =
+      categoryProducts.find((p) => p.isActive !== false) ||
+      products.find((p) => p.isActive !== false);
+    const nextItem: HeroSecondaryBannerConfig = {
+      id: `cat-sec-${activeCategory.id}-${Date.now()}`,
+      isActive: true,
+      title: prod?.title?.slice(0, 26) || `Destacado ${activeCategory.label}`,
+      eyebrow: 'HASTA',
+      promoText: '40% OFF',
+      subtitle: `Lo mejor en ${activeCategory.label}`,
+      ctaText: 'Ver',
+      image:
+        uploadedImages[0]?.dataUrl ||
+        prod?.image ||
+        currentConfig?.heroBackgroundImage ||
+        '',
+      categoryId: prod?.category || activeCategory.id,
+      productId: prod?.id,
+      linkUrl: prod ? buildProductDetailHref(prod.id) : undefined,
+      bgColor: '#FFF3A8',
+      bgColorEnd: '#FFE047',
+      titleColor: '#0F172A',
+      accentColor: '#111827',
+    };
+    const nextSecIdx = heroSecondaryList.length;
+    setCategoryHeroDraft((prev) => {
+      const list = Array.isArray(prev.secondaryBanners)
+        ? prev.secondaryBanners
+        : DEFAULT_HERO_SECONDARY_BANNERS;
+      return {
+        ...prev,
+        showSecondaryBanners: true,
+        secondaryBanners: [...list, nextItem],
+      };
+    });
+    setSelectedCatSecondaryIdx(nextSecIdx);
+    showToast('Banner secundario de categoría agregado');
+  };
+
+  const handleMoveCategorySecondary = (index: number, dir: -1 | 1) => {
+    const target = index + dir;
+    if (target < 0) return;
+    setCategoryHeroDraft((prev) => {
+      const base = Array.isArray(prev.secondaryBanners)
+        ? [...prev.secondaryBanners]
+        : [...DEFAULT_HERO_SECONDARY_BANNERS];
+      if (target >= base.length) return prev;
+      return {
+        ...prev,
+        secondaryBanners: reorderArrayItem(base, index, target),
+      };
+    });
+    if (target < heroSecondaryList.length) {
+      setSelectedCatSecondaryIdx(target);
+    }
+  };
+
+  const handleJumpCategorySecondary = (index: number, targetIndex: number) => {
+    if (targetIndex < 0 || index === targetIndex) {
+      return;
+    }
+    setCategoryHeroDraft((prev) => {
+      const base = Array.isArray(prev.secondaryBanners)
+        ? [...prev.secondaryBanners]
+        : [...DEFAULT_HERO_SECONDARY_BANNERS];
+      if (targetIndex >= base.length) return prev;
+      return {
+        ...prev,
+        secondaryBanners: reorderArrayItem(base, index, targetIndex),
+      };
+    });
+    if (targetIndex < heroSecondaryList.length) {
+      setSelectedCatSecondaryIdx(targetIndex);
+      showToast(`Secundario movido a posición #${targetIndex + 1}`);
+    }
+  };
+
+  const handleRemoveCategorySecondary = (index: number) => {
+    const nextLen = Math.max(0, heroSecondaryList.length - 1);
+    setCategoryHeroDraft((prev) => {
+      const base = Array.isArray(prev.secondaryBanners)
+        ? prev.secondaryBanners
+        : DEFAULT_HERO_SECONDARY_BANNERS;
+      const next = base.filter((_, idx) => idx !== index);
+      return { ...prev, secondaryBanners: next };
+    });
+    setSelectedCatSecondaryIdx((cur) =>
+      nextLen === 0 ? 0 : Math.min(nextLen - 1, cur >= index ? Math.max(0, cur - 1) : cur)
+    );
+    showToast('Banner secundario de categoría eliminado');
+  };
+
+  const handleCategorySecondaryImageUpload = async (
+    index: number,
+    files: FileList | null
+  ) => {
+    const file = files?.[0];
+    if (!file) return;
+    try {
+      const res = await compressCategoryImageFileDetailed(file, 720);
+      if (res.dataUrl) {
+        updateHeroSecondary(index, { image: res.dataUrl });
+        showToast(
+          res.format === 'svg'
+            ? 'SVG cargado en banner secundario'
+            : `Imagen WebP cargada (${formatFileBytes(res.originalBytes)} → ${formatFileBytes(res.compressedBytes)})`
+        );
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo procesar la imagen del banner secundario'
+      );
+    }
+  };
+
+  const handleCategorySecondaryVideoUpload = async (
+    index: number,
+    files: FileList | null
+  ) => {
+    const file = files?.[0];
+    if (!file) return;
+    setCatSecondaryVideoUploadProgress(1);
+    try {
+      const res = await uploadVideoWithSmartFallback(file, {
+        folder: 'category-banners',
+        onProgress: (pct) => setCatSecondaryVideoUploadProgress(pct),
+      });
+      if (!res.ok || !res.url) {
+        showToast(res.message);
+        return;
+      }
+      updateHeroSecondary(index, {
+        videoUrl: res.url,
+        mediaMode: 'video',
+      });
+      showToast(res.message);
+    } finally {
+      setCatSecondaryVideoUploadProgress(null);
+    }
+  };
+
+  const handleSwapCategoryHeroAndSecondary = (secIdx: number) => {
+    const sec = heroSecondaryList[secIdx];
+    const pri = categoryHeroDraft.slides[safeHeroIdx];
+    if (!sec || !pri) return;
+
+    setCategoryHeroDraft((prev) => {
+      const prevSecs = Array.isArray(prev.secondaryBanners)
+        ? prev.secondaryBanners
+        : DEFAULT_HERO_SECONDARY_BANNERS;
+      const currentPri = prev.slides[safeHeroIdx];
+      const currentSec = prevSecs[secIdx];
+      if (!currentPri || !currentSec) return prev;
+
+      const secUsesVideo = Boolean(
+        currentSec.mediaMode === 'video' && currentSec.videoUrl?.trim()
+      );
+      const priUsesVideo = Boolean(
+        currentPri.mediaMode === 'video' && currentPri.videoUrl?.trim()
+      );
+
+      const updatedPri: HeroSlideConfig = {
+        ...currentPri,
+        title: currentSec.title ?? '',
+        subtitle:
+          currentSec.subtitle ||
+          (currentSec.promoText
+            ? `${currentSec.eyebrow ? `${currentSec.eyebrow} ` : ''}${currentSec.promoText}`
+            : ''),
+        badge: currentSec.promoText?.trim() || '',
+        image: currentSec.image || '',
+        mobileIndependent: false,
+        mobileImage: undefined,
+        mobileVideoUrl: undefined,
+        ctaText: currentSec.ctaText || '',
+        targetCategory: currentSec.categoryId || currentPri.targetCategory,
+        productId: currentSec.productId,
+        linkUrl: currentSec.linkUrl,
+        mediaMode: secUsesVideo ? 'video' : 'image',
+        videoUrl: currentSec.videoUrl,
+        videoLayout:
+          currentSec.videoLayout ?? (secUsesVideo ? 'background' : 'thumbnail'),
+        videoCloudinary: currentSec.videoCloudinary,
+      };
+
+      const updatedSec: HeroSecondaryBannerConfig = {
+        ...currentSec,
+        title: currentPri.title ?? '',
+        subtitle: currentPri.subtitle ?? '',
+        promoText: currentPri.badge?.trim() || '',
+        image: currentPri.image || '',
+        ctaText: currentPri.ctaText ?? '',
+        categoryId: currentPri.targetCategory || currentSec.categoryId,
+        productId: currentPri.productId,
+        linkUrl: currentPri.linkUrl,
+        mediaMode: priUsesVideo ? 'video' : 'image',
+        videoUrl: currentPri.videoUrl,
+        videoLayout:
+          currentPri.videoLayout ?? (priUsesVideo ? 'background' : 'thumbnail'),
+        videoCloudinary: currentPri.videoCloudinary,
+      };
+
+      return {
+        ...prev,
+        slides: prev.slides.map((s, idx) =>
+          idx === safeHeroIdx ? updatedPri : s
+        ),
+        secondaryBanners: prevSecs.map((b, idx) =>
+          idx === secIdx ? updatedSec : b
+        ),
+      };
+    });
+    showToast(
+      `Intercambiado: Secundario #${secIdx + 1} pasó al Banner Grande #${safeHeroIdx + 1}`
+    );
+  };
+
+  const handleSyncMainHeroDesignToCategory = () => {
+    const mainHero = heroSettings || DEFAULT_HERO_BANNER_SETTINGS;
+    setCategoryHeroDraft((prev) => ({
+      ...prev,
+      autoplaySeconds: mainHero.autoplaySeconds,
+      showSecondaryBanners: mainHero.showSecondaryBanners !== false,
+      countdown: {
+        ...DEFAULT_HERO_COUNTDOWN,
+        ...(prev.countdown || {}),
+        enabled: false,
+      },
+      slides: prev.slides.map((s) => ({ ...s, showTimer: false })),
+      style: normalizeHeroStyleConfig(mainHero.style),
+    }));
+    showToast(
+      `Diseño, dimensiones y funciones del Banner Principal replicados en ${activeCategory?.label || 'la categoría'}`
+    );
+  };
+
+  const transferCategoryBanner = (
+    sourceData: TransferableBannerData,
+    destination: BannerTransferDestination,
+    mode: 'move' | 'copy',
+    removeFromCurrentCategory?: (cfg: CategoryBannerConfig) => CategoryBannerConfig
+  ) => {
+    if (destination.kind === 'hero-main') {
+      const baseHero = heroSettings || DEFAULT_HERO_BANNER_SETTINGS;
+      const nextHero: HeroBannerSettings = {
+        ...baseHero,
+        slides: [...baseHero.slides, toHeroSlide(sourceData)],
+      };
+      saveHeroBannerSettings(nextHero);
+      onSaveHeroSettings?.(nextHero, { silent: true, skipCloud: false });
+      if (mode === 'move' && removeFromCurrentCategory) {
+        updateActiveConfig(removeFromCurrentCategory);
+      }
+      showToast(
+        mode === 'move'
+          ? 'Banner movido a Portada · Banner Principal'
+          : 'Banner copiado a Portada · Banner Principal'
+      );
+      return;
+    }
+
+    if (destination.kind === 'hero-secondary') {
+      const baseHero = heroSettings || DEFAULT_HERO_BANNER_SETTINGS;
+      const baseSecs = Array.isArray(baseHero.secondaryBanners)
+        ? baseHero.secondaryBanners
+        : DEFAULT_HERO_SECONDARY_BANNERS;
+      const nextHero: HeroBannerSettings = {
+        ...baseHero,
+        showSecondaryBanners: true,
+        secondaryBanners: [...baseSecs, toHeroSecondary(sourceData)],
+      };
+      saveHeroBannerSettings(nextHero);
+      onSaveHeroSettings?.(nextHero, { silent: true, skipCloud: false });
+      if (mode === 'move' && removeFromCurrentCategory) {
+        updateActiveConfig(removeFromCurrentCategory);
+      }
+      showToast(
+        mode === 'move'
+          ? 'Banner movido a Portada · Secundario PC'
+          : 'Banner copiado a Portada · Secundario PC'
+      );
+      return;
+    }
+
+    if (destination.kind === 'promo-block') {
+      const basePromo = promoConfig || DEFAULT_PROMO_BANNER_CONFIG;
+      const blocks = resolvePromoGridBlocks(basePromo);
+      const nextBlocks = blocks.map((b) =>
+        b.id === destination.blockId
+          ? { ...b, items: [...b.items, toPromoItem(sourceData)] }
+          : b
+      );
+      const nextPromo = syncConfigWithBlocks(
+        nextBlocks,
+        basePromo.visualCategoriesSectionStyle,
+        {
+          modularInitialized: true,
+          showVisualCategoriesOnHome: basePromo.showVisualCategoriesOnHome,
+          pirataPlusBanner: basePromo.pirataPlusBanner,
+          homeSectionsOrder: basePromo.homeSectionsOrder,
+        }
+      );
+      savePromoBannerConfig(nextPromo);
+      onSavePromoConfig?.(nextPromo, { silent: true, skipCloud: false });
+      if (mode === 'move' && removeFromCurrentCategory) {
+        updateActiveConfig(removeFromCurrentCategory);
+      }
+      const targetBlk = blocks.find((b) => b.id === destination.blockId);
+      showToast(
+        mode === 'move'
+          ? `Banner movido a Promo · "${targetBlk?.title || 'Bloque'}"`
+          : `Banner copiado a Promo · "${targetBlk?.title || 'Bloque'}"`
+      );
+      return;
+    }
+
+    // Destination is a category slot (same or another category)
+    const destCat = selectableCategories.find((c) => c.id === destination.categoryId);
+    if (!destCat) return;
+    const destCatProducts = products.filter(
+      (p) => p.isActive !== false && p.category === destCat.id
+    );
+
+    setDraftMap((prev) => {
+      const nextMap = { ...prev };
+      if (mode === 'move' && removeFromCurrentCategory && activeCategory) {
+        const srcBase = resolveCategoryBannerConfig(
+          nextMap,
+          activeCategory,
+          categoryProducts
+        );
+        if (srcBase) {
+          nextMap[activeCategory.id] = removeFromCurrentCategory(srcBase);
+        }
+      }
+
+      const destBase = resolveCategoryBannerConfig(
+        nextMap,
+        destCat,
+        destCatProducts
+      );
+      if (destBase) {
+        if (destination.kind === 'category-hero') {
+          const prevSlides = destBase.heroSlides || [];
+          nextMap[destCat.id] = {
+            ...destBase,
+            showHeroBanner: true,
+            heroSlides: [...prevSlides, toCategoryHeroSlide(sourceData)],
+          };
+        } else if (destination.kind === 'category-secondary') {
+          const prevSecs = resolveCategorySecondaryBanners(
+            destBase,
+            destCat,
+            destCatProducts
+          );
+          nextMap[destCat.id] = {
+            ...destBase,
+            styleConfig: {
+              ...(destBase.styleConfig || DEFAULT_CATEGORY_STYLE_CONFIG),
+              showSecondaryBanners: true,
+              secondaryBanners: [...prevSecs, toCategorySecondary(sourceData)],
+            },
+          };
+        } else {
+          const prevFloats = destBase.floatingSlides || [];
+          nextMap[destCat.id] = {
+            ...destBase,
+            showFloatingCarousel: true,
+            floatingSlides: [...prevFloats, toCategoryFloatingSlide(sourceData)],
+          };
+        }
+      }
+      return nextMap;
+    });
+    setHasUnsavedChanges(true);
+    const slotLabel =
+      destination.kind === 'category-hero'
+        ? 'Banner Superior'
+        : destination.kind === 'category-secondary'
+          ? 'Secundario PC'
+          : 'Carrusel Flotante';
+    showToast(
+      mode === 'move'
+        ? `Banner movido a ${destCat.label} · ${slotLabel}`
+        : `Banner copiado a ${destCat.label} · ${slotLabel}`
+    );
+  };
+
+  const transferHeroBannerToDestination = (
+    sourceData: TransferableBannerData,
+    destination: BannerTransferDestination,
+    mode: 'move' | 'copy',
+    onRemoveSource?: () => void
+  ) => {
+    transferCategoryBanner(sourceData, destination, mode);
+    if (mode === 'move') {
+      onRemoveSource?.();
+    }
   };
 
   // ==================== TARJETAS VISUALES DE CATEGORÍA ====================
@@ -535,10 +1706,13 @@ export const AdminCategoryBannersEditor: React.FC<
         const catProds = products.filter(
           (p) => p.isActive !== false && p.category === cat.id
         );
-        const resolvedCfg = resolveCategoryBannerConfig(draftMap, cat, catProds);
+        const rawCfg = resolveCategoryBannerConfig(draftMap, cat, catProds);
+        const resolvedCfg = rawCfg
+          ? resolveCategoryBannerForDevice(rawCfg, previewViewport)
+          : null;
         return resolveCategoryVisualCard(resolvedCfg, cat, catProds);
       }),
-    [selectableCategories, products, draftMap]
+    [selectableCategories, products, draftMap, previewViewport]
   );
 
   const updateVisualCard = (patch: Partial<CategoryVisualCardConfig>) => {
@@ -643,41 +1817,44 @@ export const AdminCategoryBannersEditor: React.FC<
 
   const handleApplyVisualThemeToAll = () => {
     if (!currentVisualCard) return;
-    const nextMap: CategoryBannersMap = { ...draftMap };
-    for (const cat of selectableCategories) {
-      const catProds = products.filter(
-        (p) => p.isActive !== false && p.category === cat.id
-      );
-      const existing = resolveCategoryBannerConfig(nextMap, cat, catProds);
-      if (!existing) continue;
-      const existingVisual = resolveCategoryVisualCard(existing, cat, catProds);
-      nextMap[cat.id] = {
-        ...existing,
-        styleConfig: {
-          ...existing.styleConfig,
-          visualCard: {
-            enabled: existingVisual.enabled,
-            title: existingVisual.title,
-            eyebrow: existingVisual.eyebrow,
-            promoText: existingVisual.promoText,
-            subtitle: existingVisual.subtitle,
-            image: existing.styleConfig?.visualCard?.image || '',
-            imageCleared: Boolean(existingVisual.imageCleared),
-            theme: currentVisualCard.theme,
-            promoColor: existingVisual.promoColor,
-            subtitleColor: existingVisual.subtitleColor,
-            bgColor: existingVisual.bgColor,
-            bgColorEnd: existingVisual.bgColorEnd,
-            borderColor: existingVisual.borderColor,
-            titleColor: existingVisual.titleColor,
-            eyebrowColor: existingVisual.eyebrowColor,
-            stripColor: existingVisual.stripColor,
-            metaColor: existingVisual.metaColor,
+    const targetTheme = currentVisualCard.theme;
+    setDraftMap((prev) => {
+      const nextMap: CategoryBannersMap = { ...prev };
+      for (const cat of selectableCategories) {
+        const catProds = products.filter(
+          (p) => p.isActive !== false && p.category === cat.id
+        );
+        const existing = resolveCategoryBannerConfig(nextMap, cat, catProds);
+        if (!existing) continue;
+        const existingVisual = resolveCategoryVisualCard(existing, cat, catProds);
+        nextMap[cat.id] = {
+          ...existing,
+          styleConfig: {
+            ...existing.styleConfig,
+            visualCard: {
+              enabled: existingVisual.enabled,
+              title: existingVisual.title,
+              eyebrow: existingVisual.eyebrow,
+              promoText: existingVisual.promoText,
+              subtitle: existingVisual.subtitle,
+              image: existing.styleConfig?.visualCard?.image || '',
+              imageCleared: Boolean(existingVisual.imageCleared),
+              theme: targetTheme,
+              promoColor: existingVisual.promoColor,
+              subtitleColor: existingVisual.subtitleColor,
+              bgColor: existingVisual.bgColor,
+              bgColorEnd: existingVisual.bgColorEnd,
+              borderColor: existingVisual.borderColor,
+              titleColor: existingVisual.titleColor,
+              eyebrowColor: existingVisual.eyebrowColor,
+              stripColor: existingVisual.stripColor,
+              metaColor: existingVisual.metaColor,
+            },
           },
-        },
-      };
-    }
-    setDraftMap(nextMap);
+        };
+      }
+      return nextMap;
+    });
     setHasUnsavedChanges(true);
     showToast('Estilo de tarjeta visual aplicado a todas las categorías (falta Guardar)');
   };
@@ -687,43 +1864,45 @@ export const AdminCategoryBannersEditor: React.FC<
     rawColor?: string
   ) => {
     const cleanColor = sanitizeHexColor(rawColor) || '';
-    const nextMap: CategoryBannersMap = { ...draftMap };
-    for (const cat of selectableCategories) {
-      const catProds = products.filter(
-        (p) => p.isActive !== false && p.category === cat.id
-      );
-      const existing = resolveCategoryBannerConfig(nextMap, cat, catProds);
-      if (!existing) continue;
-      const existingVisual = resolveCategoryVisualCard(existing, cat, catProds);
-      nextMap[cat.id] = {
-        ...existing,
-        styleConfig: {
-          ...existing.styleConfig,
-          visualCard: {
-            enabled: existingVisual.enabled,
-            title: existingVisual.title,
-            eyebrow: existingVisual.eyebrow,
-            promoText: existingVisual.promoText,
-            subtitle: existingVisual.subtitle,
-            image: existing.styleConfig?.visualCard?.image || '',
-            imageCleared: Boolean(existingVisual.imageCleared),
-            theme: existingVisual.theme,
-            promoColor:
-              field === 'promoColor' ? cleanColor : existingVisual.promoColor,
-            subtitleColor:
-              field === 'subtitleColor' ? cleanColor : existingVisual.subtitleColor,
-            bgColor: existingVisual.bgColor,
-            bgColorEnd: existingVisual.bgColorEnd,
-            borderColor: existingVisual.borderColor,
-            titleColor: existingVisual.titleColor,
-            eyebrowColor: existingVisual.eyebrowColor,
-            stripColor: existingVisual.stripColor,
-            metaColor: existingVisual.metaColor,
+    setDraftMap((prev) => {
+      const nextMap: CategoryBannersMap = { ...prev };
+      for (const cat of selectableCategories) {
+        const catProds = products.filter(
+          (p) => p.isActive !== false && p.category === cat.id
+        );
+        const existing = resolveCategoryBannerConfig(nextMap, cat, catProds);
+        if (!existing) continue;
+        const existingVisual = resolveCategoryVisualCard(existing, cat, catProds);
+        nextMap[cat.id] = {
+          ...existing,
+          styleConfig: {
+            ...existing.styleConfig,
+            visualCard: {
+              enabled: existingVisual.enabled,
+              title: existingVisual.title,
+              eyebrow: existingVisual.eyebrow,
+              promoText: existingVisual.promoText,
+              subtitle: existingVisual.subtitle,
+              image: existing.styleConfig?.visualCard?.image || '',
+              imageCleared: Boolean(existingVisual.imageCleared),
+              theme: existingVisual.theme,
+              promoColor:
+                field === 'promoColor' ? cleanColor : existingVisual.promoColor,
+              subtitleColor:
+                field === 'subtitleColor' ? cleanColor : existingVisual.subtitleColor,
+              bgColor: existingVisual.bgColor,
+              bgColorEnd: existingVisual.bgColorEnd,
+              borderColor: existingVisual.borderColor,
+              titleColor: existingVisual.titleColor,
+              eyebrowColor: existingVisual.eyebrowColor,
+              stripColor: existingVisual.stripColor,
+              metaColor: existingVisual.metaColor,
+            },
           },
-        },
-      };
-    }
-    setDraftMap(nextMap);
+        };
+      }
+      return nextMap;
+    });
     setHasUnsavedChanges(true);
     showToast(
       field === 'promoColor'
@@ -734,7 +1913,6 @@ export const AdminCategoryBannersEditor: React.FC<
 
   const handleApplyVisualSurfaceToAll = () => {
     if (!currentVisualCard) return;
-    const nextMap: CategoryBannersMap = { ...draftMap };
     const bgColor = sanitizeHexColor(currentVisualCard.bgColor);
     const bgColorEnd = sanitizeHexColor(currentVisualCard.bgColorEnd);
     const borderColor = sanitizeHexColor(currentVisualCard.borderColor);
@@ -743,290 +1921,72 @@ export const AdminCategoryBannersEditor: React.FC<
     const stripColor = sanitizeHexColor(currentVisualCard.stripColor);
     const metaColor = sanitizeHexColor(currentVisualCard.metaColor);
 
-    for (const cat of selectableCategories) {
-      const catProds = products.filter(
-        (p) => p.isActive !== false && p.category === cat.id
-      );
-      const existing = resolveCategoryBannerConfig(nextMap, cat, catProds);
-      if (!existing) continue;
-      const existingVisual = resolveCategoryVisualCard(existing, cat, catProds);
-      nextMap[cat.id] = {
-        ...existing,
-        styleConfig: {
-          ...existing.styleConfig,
-          visualCard: {
-            enabled: existingVisual.enabled,
-            title: existingVisual.title,
-            eyebrow: existingVisual.eyebrow,
-            promoText: existingVisual.promoText,
-            subtitle: existingVisual.subtitle,
-            image: existing.styleConfig?.visualCard?.image || '',
-            imageCleared: Boolean(existingVisual.imageCleared),
-            theme: existingVisual.theme,
-            promoColor: existingVisual.promoColor,
-            subtitleColor: existingVisual.subtitleColor,
-            bgColor,
-            bgColorEnd,
-            borderColor,
-            titleColor,
-            eyebrowColor,
-            stripColor,
-            metaColor,
+    setDraftMap((prev) => {
+      const nextMap: CategoryBannersMap = { ...prev };
+      for (const cat of selectableCategories) {
+        const catProds = products.filter(
+          (p) => p.isActive !== false && p.category === cat.id
+        );
+        const existing = resolveCategoryBannerConfig(nextMap, cat, catProds);
+        if (!existing) continue;
+        const existingVisual = resolveCategoryVisualCard(existing, cat, catProds);
+        nextMap[cat.id] = {
+          ...existing,
+          styleConfig: {
+            ...existing.styleConfig,
+            visualCard: {
+              enabled: existingVisual.enabled,
+              title: existingVisual.title,
+              eyebrow: existingVisual.eyebrow,
+              promoText: existingVisual.promoText,
+              subtitle: existingVisual.subtitle,
+              image: existing.styleConfig?.visualCard?.image || '',
+              imageCleared: Boolean(existingVisual.imageCleared),
+              theme: existingVisual.theme,
+              promoColor: existingVisual.promoColor,
+              subtitleColor: existingVisual.subtitleColor,
+              bgColor,
+              bgColorEnd,
+              borderColor,
+              titleColor,
+              eyebrowColor,
+              stripColor,
+              metaColor,
+            },
           },
-        },
-      };
-    }
-    setDraftMap(nextMap);
+        };
+      }
+      return nextMap;
+    });
     setHasUnsavedChanges(true);
     showToast(
       'Colores de fondo y borde aplicados a todas las tarjetas de categoría (falta Guardar)'
     );
   };
 
-  // ==================== CARRUSEL 1 (SUPERIOR) ====================
-  const syncHeroSlides = (
-    nextSlides: CategoryHeroSlide[],
-    toastMessage?: string
-  ) => {
-    const first = nextSlides[0];
-    updateActiveConfig((prev) => ({
-      ...prev,
-      showHeroBanner: true,
-      heroSlides: nextSlides,
-      heroKicker: first ? first.kicker : prev.heroKicker,
-      heroTitle: first ? first.title : prev.heroTitle,
-      heroDescription: first ? first.description : prev.heroDescription,
-      heroBackgroundImage: first
-        ? first.backgroundImage
-        : prev.heroBackgroundImage,
-    }));
-    if (toastMessage) showToast(toastMessage);
-  };
-
-  const handleHeroMultiUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const files: File[] = e.target.files ? Array.from(e.target.files) : [];
-    e.target.value = '';
-    if (files.length === 0) return;
-
-    setIsUploadingHero(true);
-    try {
-      const created: CategoryHeroSlide[] = [];
-      const now = Date.now();
-      for (let i = 0; i < files.length; i += 1) {
-        const file = files[i];
-        const cleanName = file.name.replace(/\.[^.]+$/, '');
-        if (isSupportedVideoFile(file)) {
-          setHeroUploadProgress(1);
-          const vidRes = await uploadVideoWithSmartFallback(file, {
-            folder: 'category-banners',
-            onProgress: (pct) => setHeroUploadProgress(pct),
-          });
-          setHeroUploadProgress(null);
-          if (!vidRes.ok || !vidRes.url) {
-            showToast(vidRes.message);
-            continue;
-          }
-          created.push({
-            id: `hero-video-${now}-${i}`,
-            kicker: '',
-            title: cleanName ? cleanName.toUpperCase() : '',
-            description: '',
-            backgroundImage: '',
-            videoUrl: vidRes.url,
-            mediaMode: 'video',
-            isActive: true,
-          });
-          continue;
-        }
-        if (!file.type.startsWith('image/')) continue;
-        const compressed = await compressCategoryImageFileDetailed(file, 1280);
-        created.push({
-          id: `hero-slide-${now}-${i}`,
-          kicker: '',
-          title: cleanName ? cleanName.toUpperCase() : '',
-          description: '',
-          backgroundImage: compressed.dataUrl,
-          mediaMode: 'image',
-          isActive: true,
-        });
-      }
-      if (created.length === 0) {
-        showToast('Seleccioná archivos de imagen o video válidos');
-        return;
-      }
-      const next = [...heroSlides, ...created];
-      syncHeroSlides(
-        next,
-        created.length === 1
-          ? created[0].mediaMode === 'video'
-            ? 'Video agregado al Carrusel Superior'
-            : 'Foto WebP optimizada agregada al Carrusel Superior'
-          : `${created.length} archivos optimizados agregados al Carrusel Superior`
-      );
-      setPreviewHeroIdx(Math.max(0, next.length - created.length));
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'No se pudieron procesar los archivos'
-      );
-    } finally {
-      setIsUploadingHero(false);
-      setHeroUploadProgress(null);
-    }
-  };
-
-  const handleHeroVideoUpload = async (
-    slideIdx: number | null,
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setIsUploadingHero(true);
-    setHeroUploadProgress(1);
-    try {
-      const res = await uploadVideoWithSmartFallback(file, {
-        folder: 'category-banners',
-        onProgress: (pct) => setHeroUploadProgress(pct),
-      });
-      if (!res.ok || !res.url) {
-        showToast(res.message);
-        return;
-      }
-      if (slideIdx === null) {
-        const cleanName = file.name.replace(/\.[^.]+$/, '');
-        const newSlide: CategoryHeroSlide = {
-          id: `hero-video-${Date.now()}`,
-          kicker: '',
-          title: cleanName ? cleanName.toUpperCase() : '',
-          description: '',
-          backgroundImage: '',
-          videoUrl: res.url,
-          mediaMode: 'video',
-          isActive: true,
-        };
-        const next = [...heroSlides, newSlide];
-        syncHeroSlides(next, res.message);
-        setPreviewHeroIdx(Math.max(0, next.length - 1));
-      } else {
-        const next = heroSlides.map((s, idx) =>
-          idx === slideIdx
-            ? { ...s, videoUrl: res.url, mediaMode: 'video' as const }
-            : s
-        );
-        syncHeroSlides(next, res.message);
-        setPreviewHeroIdx(slideIdx);
-      }
-    } finally {
-      setIsUploadingHero(false);
-      setHeroUploadProgress(null);
-    }
-  };
-
-  const handleAddHeroByUrl = (e: React.FormEvent) => {
-    e.preventDefault();
-    const url = heroUrlInput.trim();
-    if (!url && !heroUrlTitle.trim()) {
-      showToast('Ingresá una URL de imagen/video o un título para el slide');
-      return;
-    }
-    const isVideoUrl = isLikelyVideoUrl(url);
-    const newSlide: CategoryHeroSlide = {
-      id: `hero-url-${Date.now()}`,
-      kicker: heroUrlKicker.trim(),
-      title: heroUrlTitle.trim(),
-      description: '',
-      backgroundImage: isVideoUrl ? '' : url,
-      videoUrl: isVideoUrl ? url : '',
-      mediaMode: isVideoUrl ? 'video' : 'image',
-      isActive: true,
-    };
-    const next = [...heroSlides, newSlide];
-    syncHeroSlides(
-      next,
-      isVideoUrl
-        ? 'Video agregado al Carrusel Superior'
-        : 'Slide agregado al Carrusel Superior'
-    );
-    setHeroUrlInput('');
-    setHeroUrlTitle('');
-    setHeroUrlKicker('');
-    setPreviewHeroIdx(Math.max(0, next.length - 1));
-  };
-
-  const handleAddBlankHeroSlide = () => {
-    const newSlide: CategoryHeroSlide = {
-      id: `${activeCategory?.id || 'cat'}-slide-${Date.now()}`,
-      kicker: 'NUEVO DESTACADO',
-      title: activeCategory
-        ? `MÁS EN ${activeCategory.label.toUpperCase()}`
-        : 'NUEVO BANNER',
-      description:
-        'Aprovechá envíos rápidos desde Córdoba y cuotas sin interés en productos seleccionados.',
-      backgroundImage: heroSlides[0]?.backgroundImage || '',
-      isActive: true,
-    };
-    const next = [...heroSlides, newSlide];
-    syncHeroSlides(next, 'Nuevo banner agregado al Carrusel Superior');
-    setPreviewHeroIdx(next.length - 1);
-  };
-
-  const handleReplaceHeroSlideImage = async (
-    slideIdx: number,
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const res = await compressCategoryImageFileDetailed(file, 1280);
-      const next = heroSlides.map((s, idx) =>
-        idx === slideIdx
-          ? { ...s, backgroundImage: res.dataUrl, mediaMode: 'image' as const }
-          : s
-      );
-      syncHeroSlides(
-        next,
-        res.format === 'svg'
-          ? 'Imagen SVG del slide actualizada'
-          : `Slide WebP (${formatFileBytes(res.originalBytes)} → ${formatFileBytes(res.compressedBytes)}${
-              res.savingsPct > 0 ? ` · -${res.savingsPct}%` : ''
-            })`
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Error al subir imagen');
-    }
-  };
-
-  const handleMoveHeroSlide = (index: number, direction: -1 | 1) => {
-    const target = index + direction;
-    if (target < 0 || target >= heroSlides.length) return;
-    const next = [...heroSlides];
-    const [moved] = next.splice(index, 1);
-    next.splice(target, 0, moved);
-    syncHeroSlides(next, 'Orden del Carrusel Superior actualizado');
-    setPreviewHeroIdx(target);
-  };
-
-  const handleRemoveHeroSlide = (index: number) => {
-    if (heroSlides.length <= 1) return;
-    const next = heroSlides.filter((_, idx) => idx !== index);
-    syncHeroSlides(next, 'Slide eliminado del Carrusel Superior');
-    setPreviewHeroIdx((curr) => Math.max(0, curr >= index ? curr - 1 : curr));
-  };
-
   // ==================== CARRUSEL 2 (FLOTANTE INFERIOR) ====================
-  const syncFloatingSlides = (
-    nextSlides: CategoryFloatingSlide[],
-    toastMessage?: string
+  const updateFloatingSlides = (
+    updater: (prevSlides: CategoryFloatingSlide[]) => CategoryFloatingSlide[],
+    options?: { toastMessage?: string; forceShow?: boolean }
   ) => {
     updateActiveConfig((prev) => ({
       ...prev,
-      showFloatingCarousel: true,
-      floatingSlides: nextSlides,
+      ...(options?.forceShow ? { showFloatingCarousel: true } : {}),
+      floatingSlides: updater(prev.floatingSlides || []),
     }));
-    if (toastMessage) showToast(toastMessage);
+    if (options?.toastMessage) showToast(options.toastMessage);
+  };
+
+  const patchFloatingSlideAt = (
+    slideIdx: number,
+    patch: Partial<CategoryFloatingSlide>,
+    toastMessage?: string
+  ) => {
+    updateFloatingSlides(
+      (prevSlides) =>
+        prevSlides.map((s, i) => (i === slideIdx ? { ...s, ...patch } : s)),
+      toastMessage ? { toastMessage } : undefined
+    );
   };
 
   const handleFloatingMultiUpload = async (
@@ -1082,16 +2042,20 @@ export const AdminCategoryBannersEditor: React.FC<
         showToast('Seleccioná archivos de imagen o video válidos');
         return;
       }
-      const next = [...floatingSlides, ...created];
-      syncFloatingSlides(
-        next,
-        created.length === 1
-          ? created[0].mediaMode === 'video'
-            ? 'Video agregado al Carrusel Flotante'
-            : 'Foto WebP optimizada agregada al Carrusel Flotante'
-          : `${created.length} archivos optimizados agregados al Carrusel Flotante`
+      const prevLen = floatingSlides.length;
+      updateFloatingSlides(
+        (prevSlides) => [...prevSlides, ...created],
+        {
+          forceShow: true,
+          toastMessage:
+            created.length === 1
+              ? created[0].mediaMode === 'video'
+                ? 'Video agregado al Carrusel Flotante'
+                : 'Foto WebP optimizada agregada al Carrusel Flotante'
+              : `${created.length} archivos optimizados agregados al Carrusel Flotante`,
+        }
       );
-      setPreviewFloatingIdx(Math.max(0, next.length - created.length));
+      setPreviewFloatingIdx(Math.max(0, prevLen));
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'No se pudieron procesar los archivos'
@@ -1132,21 +2096,22 @@ export const AdminCategoryBannersEditor: React.FC<
           isCustomUpload: true,
           isActive: true,
         };
-        const next = [...floatingSlides, newSlide];
-        syncFloatingSlides(next, res.message);
-        setPreviewFloatingIdx(Math.max(0, next.length - 1));
-      } else {
-        const next = floatingSlides.map((s, idx) =>
-          idx === slideIdx
-            ? {
-                ...s,
-                videoUrl: res.url,
-                mediaMode: 'video' as const,
-                isCustomUpload: true,
-              }
-            : s
+        const prevLen = floatingSlides.length;
+        updateFloatingSlides(
+          (prevSlides) => [...prevSlides, newSlide],
+          { forceShow: true, toastMessage: res.message }
         );
-        syncFloatingSlides(next, res.message);
+        setPreviewFloatingIdx(Math.max(0, prevLen));
+      } else {
+        patchFloatingSlideAt(
+          slideIdx,
+          {
+            videoUrl: res.url,
+            mediaMode: 'video',
+            isCustomUpload: true,
+          },
+          res.message
+        );
         setPreviewFloatingIdx(slideIdx);
       }
     } finally {
@@ -1173,17 +2138,20 @@ export const AdminCategoryBannersEditor: React.FC<
       isCustomUpload: true,
       isActive: true,
     };
-    const next = [...floatingSlides, newSlide];
-    syncFloatingSlides(
-      next,
-      isVideoUrl
-        ? 'Video agregado al Carrusel Flotante'
-        : 'Imagen agregada al Carrusel Flotante'
+    const nextIdx = floatingSlides.length;
+    updateFloatingSlides(
+      (prevSlides) => [...prevSlides, newSlide],
+      {
+        forceShow: true,
+        toastMessage: isVideoUrl
+          ? 'Video agregado al Carrusel Flotante'
+          : 'Imagen agregada al Carrusel Flotante',
+      }
     );
     setFloatingUrlInput('');
     setFloatingUrlTitle('');
     setFloatingUrlCaption('');
-    setPreviewFloatingIdx(Math.max(0, next.length - 1));
+    setPreviewFloatingIdx(Math.max(0, nextIdx));
   };
 
   const handleReplaceFloatingImage = async (
@@ -1195,18 +2163,13 @@ export const AdminCategoryBannersEditor: React.FC<
     if (!file) return;
     try {
       const res = await compressCategoryImageFileDetailed(file, 1080);
-      const next = floatingSlides.map((s, idx) =>
-        idx === slideIdx
-          ? {
-              ...s,
-              image: res.dataUrl,
-              mediaMode: 'image' as const,
-              isCustomUpload: true,
-            }
-          : s
-      );
-      syncFloatingSlides(
-        next,
+      patchFloatingSlideAt(
+        slideIdx,
+        {
+          image: res.dataUrl,
+          mediaMode: 'image',
+          isCustomUpload: true,
+        },
         res.format === 'svg'
           ? 'Imagen SVG del Carrusel Flotante actualizada'
           : `Flotante WebP (${formatFileBytes(res.originalBytes)} → ${formatFileBytes(res.compressedBytes)}${
@@ -1220,17 +2183,40 @@ export const AdminCategoryBannersEditor: React.FC<
 
   const handleMoveFloatingSlide = (index: number, direction: -1 | 1) => {
     const target = index + direction;
-    if (target < 0 || target >= floatingSlides.length) return;
-    const next = [...floatingSlides];
-    const [moved] = next.splice(index, 1);
-    next.splice(target, 0, moved);
-    syncFloatingSlides(next, 'Orden del Carrusel Flotante actualizado');
-    setPreviewFloatingIdx(target);
+    if (target < 0) return;
+    updateFloatingSlides(
+      (prevSlides) => {
+        if (target >= prevSlides.length) return prevSlides;
+        return reorderArrayItem(prevSlides, index, target);
+      },
+      { toastMessage: 'Orden del Carrusel Flotante actualizado' }
+    );
+    if (target < floatingSlides.length) {
+      setPreviewFloatingIdx(target);
+    }
+  };
+
+  const handleJumpFloatingSlide = (index: number, targetIndex: number) => {
+    if (targetIndex < 0 || index === targetIndex) {
+      return;
+    }
+    updateFloatingSlides(
+      (prevSlides) => {
+        if (targetIndex >= prevSlides.length) return prevSlides;
+        return reorderArrayItem(prevSlides, index, targetIndex);
+      },
+      { toastMessage: `Slide flotante movido a posición #${targetIndex + 1}` }
+    );
+    if (targetIndex < floatingSlides.length) {
+      setPreviewFloatingIdx(targetIndex);
+    }
   };
 
   const handleRemoveFloatingSlide = (index: number) => {
-    const next = floatingSlides.filter((_, idx) => idx !== index);
-    syncFloatingSlides(next, 'Slide eliminado del Carrusel Flotante');
+    updateFloatingSlides(
+      (prevSlides) => prevSlides.filter((_, idx) => idx !== index),
+      { toastMessage: 'Slide eliminado del Carrusel Flotante' }
+    );
     setPreviewFloatingIdx((curr) =>
       Math.max(0, curr >= index ? curr - 1 : curr)
     );
@@ -1301,6 +2287,12 @@ export const AdminCategoryBannersEditor: React.FC<
       ...prev,
       subcategories: prev.subcategories.filter((s) => s.id !== subId),
     }));
+    setKeywordsDraftBySubId((prev) => {
+      if (!(subId in prev)) return prev;
+      const next = { ...prev };
+      delete next[subId];
+      return next;
+    });
     if (expandedSubId === subId) setExpandedSubId(null);
     showToast('Precategoría eliminada de la fila');
   };
@@ -1361,24 +2353,26 @@ export const AdminCategoryBannersEditor: React.FC<
           )
         : 26;
 
-    const nextMap: CategoryBannersMap = { ...draftMap };
-    for (const cat of selectableCategories) {
-      const catProds = products.filter(
-        (p) => p.isActive !== false && p.category === cat.id
-      );
-      const existing = resolveCategoryBannerConfig(nextMap, cat, catProds);
-      if (!existing) continue;
-      nextMap[cat.id] = {
-        ...existing,
-        styleConfig: {
-          ...existing.styleConfig,
-          carouselTexture: texture,
-          carouselTextureColor: textureColor,
-          carouselTextureOpacity: textureOpacity,
-        },
-      };
-    }
-    setDraftMap(nextMap);
+    setDraftMap((prev) => {
+      const nextMap: CategoryBannersMap = { ...prev };
+      for (const cat of selectableCategories) {
+        const catProds = products.filter(
+          (p) => p.isActive !== false && p.category === cat.id
+        );
+        const existing = resolveCategoryBannerConfig(nextMap, cat, catProds);
+        if (!existing) continue;
+        nextMap[cat.id] = {
+          ...existing,
+          styleConfig: {
+            ...existing.styleConfig,
+            carouselTexture: texture,
+            carouselTextureColor: textureColor,
+            carouselTextureOpacity: textureOpacity,
+          },
+        };
+      }
+      return nextMap;
+    });
     setHasUnsavedChanges(true);
     showToast(
       texture === 'none'
@@ -1386,30 +2380,6 @@ export const AdminCategoryBannersEditor: React.FC<
         : 'Textura pirata aplicada a todas las categorías (falta Guardar)'
     );
   };
-
-  if (!activeCategory || !currentConfig) {
-    return (
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-        No hay categorías creadas todavía. Creá una categoría desde Catálogo para configurar su apariencia.
-      </div>
-    );
-  }
-
-  const activeQuickCount = currentConfig.quickFilters.filter(
-    (q) => q.enabled
-  ).length;
-  const activeSubCount = currentConfig.subcategories.filter(
-    (s) => s.isActive !== false
-  ).length;
-  const activeVisualCardsCount = allVisualCardsPreview.filter(
-    (c) => c.enabled
-  ).length;
-  const activeHeroCount = heroSlides.filter((s) => s.isActive !== false).length;
-  const activeFloatingCount = floatingSlides.filter(
-    (s) =>
-      s.isActive !== false &&
-      (Boolean(s.image?.trim()) || Boolean(s.videoUrl?.trim()))
-  ).length;
 
   const safeHeroIdx =
     previewHeroIdx >= 0 && previewHeroIdx < heroSlides.length
@@ -1449,8 +2419,101 @@ export const AdminCategoryBannersEditor: React.FC<
     return found >= 0 ? found : 0;
   }, [floatingSlides, safeFloatingIdx, visibleFloatingSlidesForPreview]);
 
+  if (!activeCategory || !currentConfig) {
+    return (
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+        No hay categorías creadas todavía. Creá una categoría desde Catálogo para configurar su apariencia.
+      </div>
+    );
+  }
+
+  const activeQuickCount = currentConfig.quickFilters.filter(
+    (q) => q.enabled
+  ).length;
+  const activeSubCount = currentConfig.subcategories.filter(
+    (s) => s.isActive !== false
+  ).length;
+  const activeVisualCardsCount = allVisualCardsPreview.filter(
+    (c) => c.enabled
+  ).length;
+  const activeHeroCount = heroSlides.filter((s) => s.isActive !== false).length;
+  const activeFloatingCount = floatingSlides.filter(
+    (s) =>
+      s.isActive !== false &&
+      (Boolean(s.image?.trim()) || Boolean(s.videoUrl?.trim()))
+  ).length;
+
   return (
     <div className={embedded ? 'space-y-3 min-w-0 max-w-full' : 'space-y-5 min-w-0 max-w-full'}>
+      {/* Persistent hidden file inputs shared across Hero & Secondary category panels */}
+      <input
+        ref={catHeroVideoInputRef}
+        type="file"
+        accept="video/mp4,video/webm,video/quicktime,video/*"
+        onChange={(e) => {
+          void handleCatHeroVideoUpload(safeHeroIdx, e.target.files);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+      <input
+        ref={catHeroImageInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => {
+          void handleCatHeroImageUpload(safeHeroIdx, e.target.files);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+      <input
+        ref={catHeroMobileImageInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => {
+          void handleCatHeroMobileImageUpload(safeHeroIdx, e.target.files);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+      <input
+        ref={catHeroMobileVideoInputRef}
+        type="file"
+        accept="video/mp4,video/webm,video/quicktime,video/*"
+        onChange={(e) => {
+          void handleCatHeroMobileVideoUpload(safeHeroIdx, e.target.files);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+      <input
+        ref={catSecondaryImageInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => {
+          const targetIdx =
+            pendingCatSecondaryUploadIdxRef.current ?? selectedCatSecondaryIdx;
+          pendingCatSecondaryUploadIdxRef.current = null;
+          void handleCategorySecondaryImageUpload(targetIdx, e.target.files);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+      <input
+        ref={catSecondaryVideoInputRef}
+        type="file"
+        accept="video/mp4,video/webm,video/quicktime,video/*"
+        onChange={(e) => {
+          const targetIdx =
+            pendingCatSecondaryVideoUploadIdxRef.current ??
+            selectedCatSecondaryIdx;
+          pendingCatSecondaryVideoUploadIdxRef.current = null;
+          void handleCategorySecondaryVideoUpload(targetIdx, e.target.files);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
       {embedded ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 space-y-2.5">
           {/* Compact Category Toolbar */}
@@ -1479,6 +2542,20 @@ export const AdminCategoryBannersEditor: React.FC<
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+              <button
+                type="button"
+                onClick={() => setLiveSyncEnabled((v) => !v)}
+                title="Refleja los cambios al instante en la vista previa y en la tienda pública"
+                className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  liveSyncEnabled
+                    ? 'border-emerald-300 dark:border-emerald-800/80 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <Radio className={`w-3.5 h-3.5 ${liveSyncEnabled ? 'animate-pulse' : ''}`} />
+                <span>{liveSyncEnabled ? 'En vivo' : 'Manual'}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() =>
@@ -1521,14 +2598,14 @@ export const AdminCategoryBannersEditor: React.FC<
                 <span>Restaurar</span>
               </button>
 
-              <button
-                type="button"
-                onClick={handleSaveAll}
-                className="min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#EA580C] hover:bg-[#C2410C] text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>Guardar y publicar</span>
-              </button>
+              <SaveScopeControls
+                compact
+                saveScope={saveScope}
+                onSelectSaveScope={setSaveScope}
+                onSave={handleSaveByScope}
+                hasPendingDesktop={hasPendingDesktop}
+                hasPendingMobile={hasPendingMobile}
+              />
             </div>
           </div>
 
@@ -1560,7 +2637,7 @@ export const AdminCategoryBannersEditor: React.FC<
                   onClick={() => setSelectedCategoryId(cat.id)}
                   className={`min-h-[34px] px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                     isSelected
-                      ? 'bg-[#0EA5E9] border-[#0EA5E9] text-white shadow-2xs'
+                      ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-2xs'
                       : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-sky-300 dark:hover:border-sky-600'
                   }`}
                 >
@@ -1616,6 +2693,20 @@ export const AdminCategoryBannersEditor: React.FC<
             <div className="flex flex-wrap items-center gap-2 max-w-full">
               <button
                 type="button"
+                onClick={() => setLiveSyncEnabled((v) => !v)}
+                title="Refleja los cambios al instante en la vista previa y en la tienda pública"
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  liveSyncEnabled
+                    ? 'border-emerald-300 dark:border-emerald-800/80 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <Radio className={`w-4 h-4 ${liveSyncEnabled ? 'animate-pulse' : ''}`} />
+                <span>{liveSyncEnabled ? 'En vivo' : 'Manual'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() =>
                   setStorefrontModalScope(
                     activeTab === 'visual-grid' ? 'visual-home' : 'category-header'
@@ -1656,14 +2747,13 @@ export const AdminCategoryBannersEditor: React.FC<
                 <span>Restaurar categoría</span>
               </button>
 
-              <button
-                type="button"
-                onClick={handleSaveAll}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-[#EA580C] hover:bg-[#C2410C] text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Check className="w-4 h-4" />
-                <span>Guardar y publicar</span>
-              </button>
+              <SaveScopeControls
+                saveScope={saveScope}
+                onSelectSaveScope={setSaveScope}
+                onSave={handleSaveByScope}
+                hasPendingDesktop={hasPendingDesktop}
+                hasPendingMobile={hasPendingMobile}
+              />
             </div>
           </div>
 
@@ -1702,7 +2792,7 @@ export const AdminCategoryBannersEditor: React.FC<
                     onClick={() => setSelectedCategoryId(cat.id)}
                     className={`text-left p-3 rounded-lg border transition-all cursor-pointer flex items-start justify-between gap-2 ${
                       isSelected
-                        ? 'bg-sky-50 dark:bg-sky-950/60 border-[#0EA5E9] ring-2 ring-[#0EA5E9]/20'
+                        ? 'bg-sky-50 dark:bg-sky-950/60 border-[#4BA2B6] ring-2 ring-[#0EA5E9]/20'
                         : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/80 hover:border-sky-300 dark:hover:border-sky-600'
                     }`}
                   >
@@ -1756,15 +2846,15 @@ export const AdminCategoryBannersEditor: React.FC<
               <Eye className="w-4 h-4 text-[#0EA5E9]" />
               <span>
                 {activeTab === 'visual-grid'
-                  ? 'Vista Previa · Grilla de Categorías Visuales'
-                  : `Vista Previa en Vivo · ${activeCategory.label}`}
+                  ? 'Vista Previa · Grilla de Categorías'
+                  : `Vista Previa · ${activeCategory.label}`}
               </span>
             </span>
             {!embedded && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {activeTab === 'visual-grid'
                   ? 'Tocá cualquier tarjeta de categoría en la vista previa para cargar, editar o eliminar su imagen.'
-                  : 'Refleja ambos carruseles, la fila de precategorías y los estilos aplicados igual que en la tienda real.'}
+                  : 'Refleja ambos carruseles, la fila de precategorías y los estilos de la categoría seleccionada.'}
               </p>
             )}
           </div>
@@ -1782,33 +2872,6 @@ export const AdminCategoryBannersEditor: React.FC<
               <Eye className="w-3.5 h-3.5" />
               <span>Abrir Vista Previa</span>
             </button>
-
-            <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setPreviewViewport('mobile')}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                  previewViewport === 'mobile'
-                    ? 'bg-white dark:bg-slate-700 text-[#0284C7] dark:text-sky-300 shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span>Móvil</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreviewViewport('desktop')}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                  previewViewport === 'desktop'
-                    ? 'bg-white dark:bg-slate-700 text-[#0284C7] dark:text-sky-300 shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                <Monitor className="w-3.5 h-3.5" />
-                <span>Escritorio</span>
-              </button>
-            </div>
           </div>
         </div>
 
@@ -1850,6 +2913,10 @@ export const AdminCategoryBannersEditor: React.FC<
               El encabezado visual está desactivado para{' '}
               <strong className="text-slate-700 dark:text-slate-200">
                 {activeCategory.label}
+              </strong>{' '}
+              en formato{' '}
+              <strong className="text-slate-700 dark:text-slate-200">
+                {previewViewport === 'desktop' ? 'PC' : 'Celular'}
               </strong>
               . Activalo desde la pestaña &ldquo;Diseño y Filtros&rdquo;.
             </div>
@@ -1866,7 +2933,7 @@ export const AdminCategoryBannersEditor: React.FC<
                 filters={previewFilters}
                 activeFiltersCount={0}
                 isFilterPanelOpen={false}
-                bannerConfig={currentConfig}
+                bannerConfig={rawCurrentConfig}
                 products={products}
                 activeSlideIndex={previewActiveHeroIdx}
                 activeFloatingSlideIndex={previewActiveFloatingIdx}
@@ -1882,11 +2949,42 @@ export const AdminCategoryBannersEditor: React.FC<
                   showToast('En la tienda abre el panel completo de filtros')
                 }
                 onUpdateFilters={setPreviewFilters}
+                betweenHeroAndSubcategoriesSlot={
+                  promoConfig?.pirataPlusBanner ? (
+                    <PirataPlusBanner
+                      placement="category"
+                      hasHeroAbove={false}
+                      previewViewport={previewViewport}
+                      config={promoConfig.pirataPlusBanner}
+                      onFilterFreeShipping={() => {}}
+                      onFilterInstallments={() => {}}
+                      onFilterStockCba={() => {}}
+                      onShowAllOffers={() => {}}
+                      onOpenPriceAlerts={() => {}}
+                    />
+                  ) : undefined
+                }
               />
             </div>
           )}
         </div>
       </div>
+
+      {/* Separación clara entre vistas de Escritorio y Móvil */}
+      <DeviceScopeSelector
+        compact={embedded}
+        activeDevice={previewViewport}
+        onSelectDevice={handleSelectDevice}
+        editScope={editScope}
+        onSelectScope={handleSelectEditScope}
+        hasDifferences={hasCategoryDifferences}
+        hasPendingDesktop={hasPendingDesktop}
+        hasPendingMobile={hasPendingMobile}
+        onCopyDesktopToMobile={handleCopyDesktopToMobile}
+        onCopyMobileToDesktop={handleCopyMobileToDesktop}
+        onSyncBoth={handleSyncBothCategory}
+        contextLabel={activeCategory.label}
+      />
 
       {/* 4 Internal Segmented Tabs */}
       <div
@@ -1905,7 +3003,7 @@ export const AdminCategoryBannersEditor: React.FC<
             embedded ? 'min-h-[36px] px-3 py-1.5' : 'min-h-[42px] px-4 py-2'
           } rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'visual-grid'
-              ? 'bg-[#0EA5E9] text-white shadow-2xs'
+              ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-2xs'
               : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
@@ -1925,7 +3023,7 @@ export const AdminCategoryBannersEditor: React.FC<
             embedded ? 'min-h-[36px] px-3 py-1.5' : 'min-h-[42px] px-4 py-2'
           } rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'carousels'
-              ? 'bg-[#0EA5E9] text-white shadow-2xs'
+              ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-2xs'
               : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
@@ -1945,7 +3043,7 @@ export const AdminCategoryBannersEditor: React.FC<
             embedded ? 'min-h-[36px] px-3 py-1.5' : 'min-h-[42px] px-4 py-2'
           } rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'precategories'
-              ? 'bg-[#0EA5E9] text-white shadow-2xs'
+              ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-2xs'
               : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
@@ -1965,7 +3063,7 @@ export const AdminCategoryBannersEditor: React.FC<
             embedded ? 'min-h-[36px] px-3 py-1.5' : 'min-h-[42px] px-4 py-2'
           } rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'design'
-              ? 'bg-[#0EA5E9] text-white shadow-2xs'
+              ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-2xs'
               : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
@@ -2139,8 +3237,8 @@ export const AdminCategoryBannersEditor: React.FC<
                         title={`Usar "${item.label}"`}
                         className={`w-12 h-12 rounded-lg border overflow-hidden bg-white dark:bg-slate-900 shrink-0 cursor-pointer transition-all ${
                           isPicked
-                            ? 'border-[#0EA5E9] ring-2 ring-[#0EA5E9]/30'
-                            : 'border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9]'
+                            ? 'border-[#4BA2B6] ring-2 ring-[#0EA5E9]/30'
+                            : 'border-slate-200 dark:border-slate-700 hover:border-[#3E8DA0]'
                         }`}
                       >
                         <img
@@ -2169,26 +3267,144 @@ export const AdminCategoryBannersEditor: React.FC<
                   </p>
                 </div>
 
-                {(visualSectionDraft.bgColor ||
-                  visualSectionDraft.bgColorEnd ||
-                  visualSectionDraft.borderColor ||
-                  visualSectionDraft.titleColor ||
-                  visualSectionDraft.iconColor ||
-                  visualSectionDraft.actionColor) && (
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
-                      setVisualSectionDraft({});
-                      setHasUnsavedChanges(true);
-                      showToast('Colores del contenedor restaurados (falta Guardar)');
+                      updateVisualSectionStyle({
+                        bgOpacity: 0,
+                        bgColor: undefined,
+                        bgColorEnd: undefined,
+                        borderColor: undefined,
+                        bgNoShadow: true,
+                      });
+                      showToast('Fondo transparente y sombras de categorías quitadas (falta Guardar)');
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                      visualSectionDraft.bgOpacity === 0 &&
+                      Boolean(visualSectionDraft.bgNoShadow) &&
+                      !visualSectionDraft.bgColor &&
+                      !visualSectionDraft.bgColorEnd &&
+                      !visualSectionDraft.borderColor
+                        ? 'border-[#4BA2B6] bg-sky-50 dark:bg-sky-950/70 text-[#0284C7] dark:text-sky-300'
+                        : 'border-sky-200 dark:border-sky-800 bg-white dark:bg-slate-900 text-[#0284C7] dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40'
+                    }`}
                   >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Restaurar bloque</span>
+                    <EyeOff className="w-3 h-3" />
+                    <span>Transparente (sin sombras)</span>
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextNoShadow = !visualSectionDraft.bgNoShadow;
+                      updateVisualSectionStyle({
+                        bgNoShadow: nextNoShadow ? true : undefined,
+                      });
+                      showToast(
+                        nextNoShadow
+                          ? 'Sombras de cuadrícula quitadas (falta Guardar)'
+                          : 'Sombras de cuadrícula restauradas (falta Guardar)'
+                      );
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                      visualSectionDraft.bgNoShadow
+                        ? 'border-[#4BA2B6] bg-orange-50 dark:bg-orange-950/50 text-[#C2410C] dark:text-orange-300'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-slate-300'
+                    }`}
+                  >
+                    <span>
+                      {visualSectionDraft.bgNoShadow ? 'Sin sombras ✓' : 'Quitar sombras'}
+                    </span>
+                  </button>
+                  {(typeof visualSectionDraft.bgOpacity === 'number' ||
+                    visualSectionDraft.bgNoShadow ||
+                    visualSectionDraft.bgColor ||
+                    visualSectionDraft.bgColorEnd ||
+                    visualSectionDraft.borderColor ||
+                    visualSectionDraft.titleColor ||
+                    visualSectionDraft.iconColor ||
+                    visualSectionDraft.actionColor) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisualSectionDraft({});
+                        setHasUnsavedChanges(true);
+                        showToast('Colores del contenedor restaurados (falta Guardar)');
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Restaurar bloque</span>
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {(() => {
+                const catGridOpacityPct =
+                  typeof visualSectionDraft.bgOpacity === 'number'
+                    ? Math.round(visualSectionDraft.bgOpacity * 100)
+                    : visualSectionDraft.bgColor || visualSectionDraft.bgColorEnd
+                      ? 100
+                      : 80;
+                return (
+                  <div className="p-2.5 rounded-lg border border-slate-200/80 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-bold text-slate-700 dark:text-slate-200">
+                        Transparencia del fondo de cuadrícula:
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {[
+                          { pct: 0, label: '0% Transparente' },
+                          { pct: 50, label: '50% Cristal' },
+                          { pct: 80, label: '80% Base' },
+                          { pct: 100, label: '100% Sólido' },
+                        ].map((preset) => {
+                          const active = catGridOpacityPct === preset.pct;
+                          return (
+                            <button
+                              key={preset.pct}
+                              type="button"
+                              onClick={() =>
+                                updateVisualSectionStyle({
+                                  bgOpacity: preset.pct / 100,
+                                  ...(preset.pct === 0 ? { bgNoShadow: true } : {}),
+                                })
+                              }
+                              className={`px-2 py-0.5 rounded-md border text-[9.5px] font-bold tabular-nums cursor-pointer transition-colors ${
+                                active
+                                  ? 'border-[#4BA2B6] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-slate-300'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={catGridOpacityPct}
+                        onChange={(e) =>
+                          updateVisualSectionStyle({
+                            bgOpacity: Number(e.target.value) / 100,
+                          })
+                        }
+                        aria-label="Transparencia del fondo de cuadrícula de categorías"
+                        className="flex-1 h-1.5 accent-[#0EA5E9] cursor-pointer"
+                      />
+                      <span className="text-[11px] font-extrabold text-[#0EA5E9] tabular-nums w-10 text-right">
+                        {catGridOpacityPct}%
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                 <ColorAlphaPicker
@@ -2402,7 +3618,7 @@ export const AdminCategoryBannersEditor: React.FC<
                       onClick={() => updateVisualCard({ theme: themeOpt.id })}
                       className={`p-2 rounded-lg border text-left transition-all cursor-pointer flex items-center gap-2 ${
                         isActive
-                          ? 'border-[#0EA5E9] bg-sky-50/70 dark:bg-sky-950/60 ring-1 ring-[#0EA5E9]'
+                          ? 'border-[#4BA2B6] bg-sky-50/70 dark:bg-sky-950/60 ring-1 ring-[#0EA5E9]'
                           : 'border-slate-200 dark:border-slate-700 hover:border-sky-300'
                       }`}
                     >
@@ -2554,796 +3770,234 @@ export const AdminCategoryBannersEditor: React.FC<
           TAB 1: CARRUSELES (SUPERIOR E INFERIOR)
          ================================================================ */}
       {activeTab === 'carousels' && (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
-          {/* BLOQUE A: CARRUSEL 1 (SUPERIOR) */}
-          <section className="min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                  Carrusel Banner Superior (Carrusel 1)
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                  {activeHeroCount}{' '}
-                  {activeHeroCount === 1 ? 'slide activo' : 'slides activos'} ·{' '}
-                  {heroSlides.length} en total · Auto 5s
+        <div className="space-y-5 min-w-0">
+          {/* BARRA RÁPIDA DE REPLICACIÓN DEL BANNER PRINCIPAL */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-4 h-4 text-[#0EA5E9] shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900 dark:text-white">
+                  Banner Principal de {activeCategory.label} — Paridad completa con Portada
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Mismas dimensiones, composición PC de 4 bloques, estilos, temporizadores, botones y sincronización automática PC → Móvil.
                 </p>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2.5 max-w-full">
-                <button
-                  type="button"
-                  onClick={() => setStorefrontModalScope('category-header')}
-                  className="min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300 text-[11px] font-bold hover:bg-sky-100 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Vista Previa</span>
-                </button>
-
-                <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold">
-                  <span className="text-slate-600 dark:text-slate-300">
-                    {currentConfig.showHeroBanner ? 'Visible' : 'Oculto'}
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={currentConfig.showHeroBanner}
-                    onChange={(e) =>
-                      updateActiveConfig((prev) => ({
-                        ...prev,
-                        showHeroBanner: e.target.checked,
-                      }))
-                    }
-                    className="w-4 h-4 accent-[#0EA5E9]"
-                  />
-                </label>
-              </div>
             </div>
-
-            {/* Carga múltiple + Video + URL */}
-            <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                  Agregar slides al Carrusel 1
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <label className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-bold cursor-pointer transition-colors whitespace-nowrap">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>
-                      {isUploadingHero ? 'Cargando...' : 'Subir fotos'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*,video/mp4,video/webm,video/quicktime,video/*"
-                      multiple
-                      onChange={handleHeroMultiUpload}
-                      className="hidden"
-                    />
-                  </label>
-
-                  <label className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 text-xs font-bold cursor-pointer transition-opacity whitespace-nowrap">
-                    <Film className="w-3.5 h-3.5" />
-                    <span>
-                      {heroUploadProgress !== null
-                        ? `Subiendo ${heroUploadProgress}%`
-                        : 'Subir video'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="video/mp4,video/webm,video/quicktime,video/*"
-                      onChange={(e) => handleHeroVideoUpload(null, e)}
-                      className="hidden"
-                    />
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={handleAddBlankHeroSlide}
-                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-sky-200 dark:border-sky-800 bg-white dark:bg-slate-900 text-[#0284C7] dark:text-sky-300 text-xs font-bold cursor-pointer whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Slide texto</span>
-                  </button>
-                </div>
-              </div>
-
-              {heroUploadProgress !== null && (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-[#0284C7] dark:text-sky-300">
-                    <span>Subiendo video a Firebase Storage (máx. 50 MB)...</span>
-                    <span className="tabular-nums">{heroUploadProgress}%</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                    <div
-                      className="h-full bg-[#0EA5E9] transition-all duration-200"
-                      style={{ width: `${heroUploadProgress}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <form onSubmit={handleAddHeroByUrl} className="space-y-2 pt-1">
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <div className="relative flex-1">
-                    <LinkIcon className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={heroUrlInput}
-                      onChange={(e) => setHeroUrlInput(e.target.value)}
-                      placeholder="Pegar URL de imagen o video (Cloudinary, MP4, YouTube, Vimeo)..."
-                      className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Agregar URL</span>
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={heroUrlKicker}
-                    onChange={(e) => setHeroUrlKicker(e.target.value)}
-                    placeholder="Antetítulo / Kicker opcional"
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
-                  />
-                  <input
-                    type="text"
-                    value={heroUrlTitle}
-                    onChange={(e) => setHeroUrlTitle(e.target.value)}
-                    placeholder="Título superpuesto opcional"
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
-                  />
-                </div>
-              </form>
-
-              {quickGalleryPool.length > 0 && (
-                <div className="pt-1 space-y-1.5">
-                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
-                    O agregá rápido desde tus productos/galería:
-                  </span>
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                    {quickGalleryPool.map((item, qIdx) => (
-                      <button
-                        key={`hero-pick-${item.label}-${qIdx}`}
-                        type="button"
-                        onClick={() => {
-                          const newSlide: CategoryHeroSlide = {
-                            id: `hero-pick-${Date.now()}-${qIdx}`,
-                            kicker: '',
-                            title: item.label.toUpperCase(),
-                            description: '',
-                            backgroundImage: item.src,
-                            productId: item.productId,
-                            linkUrl: item.productId
-                              ? buildProductDetailHref(item.productId)
-                              : undefined,
-                            ctaText: item.productId ? 'Ver producto' : undefined,
-                            isActive: true,
-                          };
-                          const next = [...heroSlides, newSlide];
-                          syncHeroSlides(
-                            next,
-                            'Slide agregado al Carrusel Banner Superior'
-                          );
-                          setPreviewHeroIdx(next.length - 1);
-                        }}
-                        title={`Agregar "${item.label}" al Carrusel Superior`}
-                        className="w-11 h-8 rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden bg-white shrink-0 hover:border-[#0EA5E9] cursor-pointer"
-                      >
-                        <img
-                          src={item.src}
-                          alt={item.label}
-                          className="w-full h-full object-cover"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSyncMainHeroDesignToCategory}
+                className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/70 text-[#0284C7] dark:text-sky-300 text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copiar estilo y medidas del Hero Principal</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyLayoutToAllCategories}
+                className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold whitespace-nowrap cursor-pointer"
+              >
+                <Palette className="w-3.5 h-3.5 text-[#0EA5E9]" />
+                <span>Aplicar a todas las categorías</span>
+              </button>
             </div>
+          </div>
 
-            {/* Lista de slides del Carrusel 1 */}
-            <div className="space-y-3">
-              {heroSlides.map((slide, idx) => {
-                const isActive = slide.isActive !== false;
-                const parsedThumbVideo = parseVideoSource(slide.videoUrl);
-                const isVideoSlide =
-                  Boolean(parsedThumbVideo) &&
-                  (slide.mediaMode === 'video' ||
-                    (slide.mediaMode !== 'image' &&
-                      Boolean(slide.videoUrl?.trim())));
+          <HeroMainSectionPanel
+            embedded={embedded}
+            heroDraft={categoryHeroDraft}
+            setHeroDraft={setCategoryHeroDraft}
+            selectedHeroIdx={safeHeroIdx}
+            setSelectedHeroIdx={setPreviewHeroIdx}
+            activeSlide={activeHeroSlide}
+            currentCountdown={currentHeroCountdown}
+            currentHeroStyle={currentHeroStyle}
+            heroSecondaryList={heroSecondaryList}
+            heroManualHours={heroManualHours}
+            setHeroManualHours={setHeroManualHours}
+            heroInlineViewport={heroInlineViewport}
+            setHeroInlineViewport={handleSelectDevice}
+            heroVideoUploadProgress={heroVideoUploadProgress}
+            heroMobileVideoUploadProgress={heroMobileVideoUploadProgress}
+            categories={categories}
+            products={products}
+            promoBlocks={promoBlocksList}
+            updateSlide={heroUpdateSlide}
+            updateHeroStyle={heroUpdateStyle}
+            updateCountdown={heroUpdateCountdown}
+            applyHeroSlideTimerHours={applyCatHeroSlideTimerHours}
+            handleAddHeroSlide={handleAddCatHeroSlide}
+            handleMoveHeroSlide={handleMoveCatHeroSlide}
+            handleJumpHeroSlide={handleJumpCatHeroSlide}
+            handleRemoveHeroSlide={handleRemoveCatHeroSlide}
+            onTriggerHeroVideoUpload={() => catHeroVideoInputRef.current?.click()}
+            onTriggerHeroMobileVideoUpload={() =>
+              catHeroMobileVideoInputRef.current?.click()
+            }
+            onTriggerHeroImageUpload={() => catHeroImageInputRef.current?.click()}
+            onTriggerHeroMobileImageUpload={() =>
+              catHeroMobileImageInputRef.current?.click()
+            }
+            onOpenHeroPreviewModal={() => setStorefrontModalScope('category-header')}
+            transferBannerToDestination={transferHeroBannerToDestination}
+            showToast={showToast}
+            sectionTitle={`Banner Hero de ${activeCategory.label} — Placas, Estilo y Multimedia`}
+            sectionDescription="Replicá exactamente el diseño, dimensiones, overlay, videos y botones del Banner Principal de Portada."
+            transferSectionKey={`category-hero:${activeCategory.id}`}
+            moveDisabledReason="La categoría necesita al menos 1 placa principal activa"
+            hideTimers
+          />
 
-                return (
-                  <div
-                    key={slide.id || idx}
-                    className={`rounded-xl border p-3 space-y-3 transition-colors ${
-                      idx === safeHeroIdx
-                        ? 'border-[#0EA5E9] bg-sky-50/30 dark:bg-sky-950/20'
-                        : isActive
-                        ? 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
-                        : 'border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 opacity-65'
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewHeroIdx(idx)}
-                        title="Ver este slide en la vista previa"
-                        className="relative w-24 h-16 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900 shrink-0 cursor-pointer"
-                      >
-                        {isVideoSlide ? (
-                          <CategorySlideVideoThumb
-                            videoUrl={slide.videoUrl}
-                            posterUrl={slide.backgroundImage}
-                            alt={slide.title || `Slide ${idx + 1}`}
-                          />
-                        ) : slide.backgroundImage ? (
-                          <img
-                            src={slide.backgroundImage}
-                            alt={slide.title || `Slide ${idx + 1}`}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-slate-400">
-                            <ImageIcon className="w-5 h-5" />
-                          </div>
-                        )}
-                        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-bold tabular-nums">
-                          #{idx + 1}
-                        </span>
-                      </button>
-
-                      <div className="flex-1 min-w-0 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewHeroIdx(idx)}
-                            className="text-xs font-bold text-slate-900 dark:text-white truncate text-left cursor-pointer hover:text-[#0EA5E9]"
-                          >
-                            {slide.title?.trim() || `Slide sin título #${idx + 1}`}
-                          </button>
-
-                          <div className="flex flex-wrap items-center gap-1 max-w-full">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => handleMoveHeroSlide(idx, -1)}
-                              aria-label="Mover slide arriba"
-                              title="Subir orden"
-                              className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
-                            >
-                              <ArrowUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === heroSlides.length - 1}
-                              onClick={() => handleMoveHeroSlide(idx, 1)}
-                              aria-label="Mover slide abajo"
-                              title="Bajar orden"
-                              className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
-                            >
-                              <ArrowDown className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = heroSlides.map((s, i) =>
-                                  i === idx ? { ...s, isActive: !isActive } : s
-                                );
-                                syncHeroSlides(
-                                  next,
-                                  !isActive
-                                    ? 'Slide activado en Carrusel Superior'
-                                    : 'Slide ocultado en Carrusel Superior'
-                                );
-                              }}
-                              aria-label={
-                                isActive ? 'Ocultar slide' : 'Activar slide'
-                              }
-                              title={isActive ? 'Ocultar slide' : 'Mostrar slide'}
-                              className={`p-1.5 rounded-md border cursor-pointer ${
-                                isActive
-                                  ? 'border-sky-200 dark:border-sky-800 text-[#0284C7] dark:text-sky-400 bg-sky-50/70 dark:bg-sky-950/40'
-                                  : 'border-slate-200 dark:border-slate-700 text-slate-400'
-                              }`}
-                            >
-                              {isActive ? (
-                                <Eye className="w-3.5 h-3.5" />
-                              ) : (
-                                <EyeOff className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                            {heroSlides.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveHeroSlide(idx)}
-                                aria-label="Eliminar slide"
-                                title="Eliminar slide"
-                                className="p-1.5 rounded-md border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Modo Imagen / Video */}
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px]">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = heroSlides.map((s, i) =>
-                                  i === idx
-                                    ? { ...s, mediaMode: 'image' as const }
-                                    : s
-                                );
-                                syncHeroSlides(next);
-                              }}
-                              className={`px-2 py-1 rounded-md font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                                slide.mediaMode !== 'video'
-                                  ? 'bg-white dark:bg-slate-700 text-[#0284C7] dark:text-sky-300 shadow-2xs'
-                                  : 'text-slate-500 dark:text-slate-400'
-                              }`}
-                            >
-                              <ImageIcon className="w-3 h-3" />
-                              <span>Imagen</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = heroSlides.map((s, i) =>
-                                  i === idx
-                                    ? { ...s, mediaMode: 'video' as const }
-                                    : s
-                                );
-                                syncHeroSlides(next);
-                              }}
-                              className={`px-2 py-1 rounded-md font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                                slide.mediaMode === 'video'
-                                  ? 'bg-white dark:bg-slate-700 text-[#0284C7] dark:text-sky-300 shadow-2xs'
-                                  : 'text-slate-500 dark:text-slate-400'
-                              }`}
-                            >
-                              <Film className="w-3 h-3" />
-                              <span>Video</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <input
-                            type="text"
-                            value={slide.backgroundImage}
-                            onChange={(e) => {
-                              const next = heroSlides.map((s, i) =>
-                                i === idx
-                                  ? { ...s, backgroundImage: e.target.value }
-                                  : s
-                              );
-                              syncHeroSlides(next);
-                            }}
-                            placeholder="URL de imagen / portada..."
-                            className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
-                          />
-                          <label className="px-2.5 py-1.5 rounded-md border border-sky-200 dark:border-slate-700 bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300 text-[11px] font-semibold cursor-pointer hover:bg-sky-100 whitespace-nowrap">
-                            Cambiar foto
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={(e) => handleReplaceHeroSlideImage(idx, e)}
-                              className="hidden"
-                            />
-                          </label>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <input
-                            type="text"
-                            value={
-                              slide.videoUrl?.startsWith('data:video/') ||
-                              slide.videoUrl?.startsWith('blob:')
-                                ? ''
-                                : slide.videoUrl || ''
-                            }
-                            onChange={(e) => {
-                              const nextUrl = e.target.value;
-                              const next = heroSlides.map((s, i) =>
-                                i === idx
-                                  ? {
-                                      ...s,
-                                      videoUrl: nextUrl,
-                                      mediaMode: nextUrl.trim()
-                                        ? ('video' as const)
-                                        : ('image' as const),
-                                    }
-                                  : s
-                              );
-                              syncHeroSlides(next);
-                              if (nextUrl.trim()) setPreviewHeroIdx(idx);
-                            }}
-                            placeholder={
-                              slide.videoUrl?.startsWith('data:video/') ||
-                              slide.videoUrl?.startsWith('blob:')
-                                ? 'Video local listo (pegá otra URL para reemplazar)'
-                                : 'URL de video (MP4, WebM, YouTube, Vimeo)...'
-                            }
-                            className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
-                          />
-                          {(slide.videoUrl?.startsWith('data:video/') ||
-                            slide.videoUrl?.startsWith('blob:')) && (
-                            <span className="px-2 py-1 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-[10px] font-semibold text-[#0284C7] dark:text-sky-300 whitespace-nowrap">
-                              Video local listo
-                            </span>
-                          )}
-                          <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer hover:border-sky-300 whitespace-nowrap">
-                            <Film className="w-3 h-3 text-[#0EA5E9]" />
-                            <span>
-                              {slide.videoUrl ? 'Cambiar video' : 'Subir video'}
-                            </span>
-                            <input
-                              type="file"
-                              accept="video/mp4,video/webm,video/quicktime,video/*"
-                              onChange={(e) => handleHeroVideoUpload(idx, e)}
-                              className="hidden"
-                            />
-                          </label>
-                          {slide.videoUrl && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = heroSlides.map((s, i) =>
-                                  i === idx
-                                    ? {
-                                        ...s,
-                                        videoUrl: '',
-                                        mediaMode: 'image' as const,
-                                      }
-                                    : s
-                                );
-                                syncHeroSlides(next, 'Video quitado del slide');
-                              }}
-                              title="Quitar video y usar imagen"
-                              className="p-1.5 rounded-md border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                      <input
-                        type="text"
-                        value={slide.kicker}
-                        onChange={(e) => {
-                          const next = heroSlides.map((s, i) =>
-                            i === idx ? { ...s, kicker: e.target.value } : s
-                          );
-                          syncHeroSlides(next);
-                        }}
-                        placeholder="Etiqueta superior / Kicker (opcional)"
-                        className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
-                      />
-                      <input
-                        type="text"
-                        value={slide.title}
-                        onChange={(e) => {
-                          const next = heroSlides.map((s, i) =>
-                            i === idx ? { ...s, title: e.target.value } : s
-                          );
-                          syncHeroSlides(next);
-                        }}
-                        placeholder="Título principal superpuesto (opcional)"
-                        className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
-                      />
-                      <input
-                        type="text"
-                        value={slide.description}
-                        onChange={(e) => {
-                          const next = heroSlides.map((s, i) =>
-                            i === idx
-                              ? { ...s, description: e.target.value }
-                              : s
-                          );
-                          syncHeroSlides(next);
-                        }}
-                        placeholder="Subtítulo / Descripción superpuesta (opcional)"
-                        className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
-                      />
-                      <input
-                        type="text"
-                        value={slide.extra || ''}
-                        onChange={(e) => {
-                          const next = heroSlides.map((s, i) =>
-                            i === idx ? { ...s, extra: e.target.value } : s
-                          );
-                          syncHeroSlides(next);
-                        }}
-                        placeholder="Texto extra / Envío gratis (opcional)"
-                        className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
-                      />
-                    </div>
-
-                    {/* Destino al hacer clic en este slide del Carrusel 1 */}
-                    <div className="p-2.5 rounded-lg border border-sky-200/80 dark:border-sky-900/50 bg-sky-50/45 dark:bg-sky-950/20 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                          Producto al hacer clic
-                        </label>
-                        <select
-                          value={slide.productId || ''}
-                          onChange={(e) => {
-                            const nextProdId = e.target.value || undefined;
-                            const isAutoOrEmpty =
-                              !slide.linkUrl?.trim() ||
-                              Boolean(extractProductIdFromLink(slide.linkUrl));
-                            const next = heroSlides.map((s, i) =>
-                              i === idx
-                                ? {
-                                    ...s,
-                                    productId: nextProdId,
-                                    linkUrl: isAutoOrEmpty
-                                      ? nextProdId
-                                        ? buildProductDetailHref(nextProdId)
-                                        : undefined
-                                      : s.linkUrl,
-                                    ctaText:
-                                      nextProdId && !s.ctaText?.trim()
-                                        ? 'Ver producto'
-                                        : s.ctaText,
-                                  }
-                                : s
-                            );
-                            syncHeroSlides(next);
-                          }}
-                          className="w-full px-2 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white cursor-pointer"
-                        >
-                          <option value="">Detectar por foto / Enlace manual</option>
-                          {categoryProducts.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              ★ {p.title.slice(0, 38)}
-                            </option>
-                          ))}
-                          {products
-                            .filter((p) => !categoryProducts.some((cp) => cp.id === p.id))
-                            .map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.title.slice(0, 40)}
-                              </option>
-                            ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                          Enlace dinámico
-                        </label>
-                        <input
-                          type="text"
-                          value={slide.linkUrl || ''}
-                          onChange={(e) => {
-                            const next = heroSlides.map((s, i) =>
-                              i === idx ? { ...s, linkUrl: e.target.value } : s
-                            );
-                            syncHeroSlides(next);
-                          }}
-                          placeholder={
-                            slide.productId
-                              ? buildProductDetailHref(slide.productId)
-                              : '?productId=..., #ofertas o URL'
-                          }
-                          className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                          Texto botón CTA (opcional)
-                        </label>
-                        <input
-                          type="text"
-                          value={slide.ctaText || ''}
-                          onChange={(e) => {
-                            const next = heroSlides.map((s, i) =>
-                              i === idx ? { ...s, ctaText: e.target.value } : s
-                            );
-                            syncHeroSlides(next);
-                          }}
-                          placeholder="Ver producto"
-                          className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                          <Palette className="w-3 h-3 text-[#0EA5E9]" />
-                          <span>Colores de texto de este slide (con transparencia)</span>
-                        </span>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {heroSlides.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = heroSlides.map((s) => ({
-                                  ...s,
-                                  titleColor: slide.titleColor,
-                                  kickerColor: slide.kickerColor,
-                                  descriptionColor: slide.descriptionColor,
-                                  extraColor: slide.extraColor,
-                                }));
-                                syncHeroSlides(
-                                  next,
-                                  'Colores de texto aplicados a todo el Carrusel Superior'
-                                );
-                              }}
-                              className="text-[10px] font-bold text-[#0284C7] dark:text-sky-400 hover:underline cursor-pointer"
-                            >
-                              Aplicar al carrusel
-                            </button>
-                          )}
-                          {(slide.titleColor ||
-                            slide.kickerColor ||
-                            slide.descriptionColor ||
-                            slide.extraColor) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = heroSlides.map((s, i) =>
-                                  i === idx
-                                    ? {
-                                        ...s,
-                                        titleColor: undefined,
-                                        kickerColor: undefined,
-                                        descriptionColor: undefined,
-                                        extraColor: undefined,
-                                      }
-                                    : s
-                                );
-                                syncHeroSlides(next);
-                              }}
-                              className="text-[10px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
-                            >
-                              Limpiar
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                        <ColorAlphaPicker
-                          compact
-                          label="Título principal"
-                          value={slide.titleColor}
-                          defaultHex="#FFFFFF"
-                          onChange={(c) => {
-                            const next = heroSlides.map((s, i) =>
-                              i === idx ? { ...s, titleColor: c } : s
-                            );
-                            syncHeroSlides(next);
-                          }}
-                        />
-                        <ColorAlphaPicker
-                          compact
-                          label="Etiqueta superior"
-                          value={slide.kickerColor}
-                          defaultHex="#38BDF8"
-                          onChange={(c) => {
-                            const next = heroSlides.map((s, i) =>
-                              i === idx ? { ...s, kickerColor: c } : s
-                            );
-                            syncHeroSlides(next);
-                          }}
-                        />
-                        <ColorAlphaPicker
-                          compact
-                          label="Subtítulo"
-                          value={slide.descriptionColor}
-                          defaultHex="#E2E8F0"
-                          onChange={(c) => {
-                            const next = heroSlides.map((s, i) =>
-                              i === idx ? { ...s, descriptionColor: c } : s
-                            );
-                            syncHeroSlides(next);
-                          }}
-                        />
-                        <ColorAlphaPicker
-                          compact
-                          label="Extra / Envío gratis"
-                          value={slide.extraColor}
-                          defaultHex="#38BDF8"
-                          onChange={(c) => {
-                            const next = heroSlides.map((s, i) =>
-                              i === idx ? { ...s, extraColor: c } : s
-                            );
-                            syncHeroSlides(next);
-                          }}
-                        />
-                      </div>
-
-                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-700/70 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-bold text-slate-700 dark:text-slate-200 text-[11px]">
-                            Color de fondo de este slide (con transparencia)
-                          </span>
-                          <div className="flex flex-wrap items-center gap-2">
-                            {heroSlides.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const next = heroSlides.map((s) => ({
-                                    ...s,
-                                    bgColor: slide.bgColor,
-                                    bgColorEnd: slide.bgColorEnd,
-                                  }));
-                                  syncHeroSlides(
-                                    next,
-                                    'Fondo aplicado a todos los slides del Carrusel 1'
-                                  );
-                                }}
-                                className="text-[10px] font-semibold text-[#0284C7] hover:underline cursor-pointer"
-                              >
-                                Aplicar al carrusel
-                              </button>
-                            )}
-                            {(slide.bgColor || slide.bgColorEnd) && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const next = heroSlides.map((s, i) =>
-                                    i === idx
-                                      ? { ...s, bgColor: undefined, bgColorEnd: undefined }
-                                      : s
-                                  );
-                                  syncHeroSlides(next);
-                                }}
-                                className="text-[10px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
-                              >
-                                Limpiar fondo
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <ColorAlphaPicker
-                            compact
-                            label="Fondo principal"
-                            value={slide.bgColor}
-                            defaultHex="#0F172A"
-                            onChange={(c) => {
-                              const next = heroSlides.map((s, i) =>
-                                i === idx ? { ...s, bgColor: c } : s
-                              );
-                              syncHeroSlides(next);
-                            }}
-                          />
-                          <ColorAlphaPicker
-                            compact
-                            label="Fondo 2 (degradado)"
-                            value={slide.bgColorEnd}
-                            defaultHex="#1E293B"
-                            onChange={(c) => {
-                              const next = heroSlides.map((s, i) =>
-                                i === idx ? { ...s, bgColorEnd: c } : s
-                              );
-                              syncHeroSlides(next);
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          <HeroGridAndSecondariesPanel
+            embedded={embedded}
+            heroDraft={categoryHeroDraft}
+            setHeroDraft={setCategoryHeroDraft}
+            selectedHeroIdx={safeHeroIdx}
+            activeSlide={activeHeroSlide}
+            currentHeroStyle={currentHeroStyle}
+            heroSecondaryList={heroSecondaryList}
+            selectedSecondaryIdx={selectedCatSecondaryIdx}
+            setSelectedSecondaryIdx={setSelectedCatSecondaryIdx}
+            activeSecondaryBanner={activeCategorySecondary}
+            inspectedPcSlot={inspectedPcSlot}
+            setInspectedPcSlot={setInspectedPcSlot}
+            heroVideoUploadProgress={heroVideoUploadProgress}
+            heroMobileVideoUploadProgress={heroMobileVideoUploadProgress}
+            heroSecondaryVideoUploadProgress={catSecondaryVideoUploadProgress}
+            quickImagePool={quickGalleryPool}
+            categories={categories}
+            selectableCategories={selectableCategories}
+            products={products}
+            promoBlocks={promoBlocksList}
+            updateHeroStyle={heroUpdateStyle}
+            updateSlide={heroUpdateSlide}
+            updateHeroSecondary={updateHeroSecondary}
+            handleAddHeroSlide={handleAddCatHeroSlide}
+            handleAddHeroSecondary={handleAddCategorySecondary}
+            handleMoveHeroSecondary={handleMoveCategorySecondary}
+            handleJumpHeroSecondary={handleJumpCategorySecondary}
+            handleRemoveHeroSecondary={handleRemoveCategorySecondary}
+            handleSwapPrimaryAndSecondary={handleSwapCategoryHeroAndSecondary}
+            onTriggerHeroVideoUpload={() => catHeroVideoInputRef.current?.click()}
+            onTriggerHeroMobileVideoUpload={() =>
+              catHeroMobileVideoInputRef.current?.click()
+            }
+            onTriggerHeroImageUpload={() => catHeroImageInputRef.current?.click()}
+            onTriggerHeroMobileImageUpload={() =>
+              catHeroMobileImageInputRef.current?.click()
+            }
+            onTriggerSecondaryImageUpload={(idx) => {
+              pendingCatSecondaryUploadIdxRef.current = idx;
+              catSecondaryImageInputRef.current?.click();
+            }}
+            onTriggerSecondaryVideoUpload={(idx) => {
+              pendingCatSecondaryVideoUploadIdxRef.current = idx;
+              catSecondaryVideoInputRef.current?.click();
+            }}
+            onOpenHeroPreviewModal={() => setStorefrontModalScope('category-header')}
+            transferBannerToDestination={transferHeroBannerToDestination}
+            showToast={showToast}
+            secondarySectionTitle={`Composición PC (4 Bloques) · Banners Secundarios en ${activeCategory.label}`}
+            secondaryEmptyText={`No hay banners secundarios configurados en ${activeCategory.label}.`}
+            transferSectionKey={`category-secondary:${activeCategory.id}`}
+          />
 
           {/* BLOQUE B: CARRUSEL 2 (FLOTANTE INFERIOR) */}
           <section className="min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <Sliders className="w-3.5 h-3.5 text-[#0EA5E9]" />
+                  <span>Dimensiones del Carrusel Flotante (Inferior)</span>
+                </span>
+                {((currentConfig.styleConfig.floatingWidthMode &&
+                  currentConfig.styleConfig.floatingWidthMode !== 'contained') ||
+                  currentConfig.styleConfig.floatingHeightPx) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateStyleConfig({
+                        floatingWidthMode: 'contained',
+                        floatingHeightPx: undefined,
+                      })
+                    }
+                    className="text-[10px] font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    Restablecer medidas flotante
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-center">
+                <div className="flex flex-wrap gap-1.5">
+                  {CATEGORY_WIDTH_OPTIONS.filter((w) => w.id !== 'custom').map(
+                    (wOpt) => {
+                      const active =
+                        (currentConfig.styleConfig.floatingWidthMode ||
+                          'contained') === wOpt.id;
+                      return (
+                        <button
+                          key={wOpt.id}
+                          type="button"
+                          title={wOpt.hint}
+                          onClick={() =>
+                            updateStyleConfig({
+                              floatingWidthMode: wOpt.id as CategoryBannerWidthMode,
+                            })
+                          }
+                          className={`px-2.5 py-1 rounded-md border text-[11px] font-bold cursor-pointer transition-colors ${
+                            active
+                              ? 'border-[#4BA2B6] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {wOpt.label}
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-slate-700 dark:text-slate-200">
+                      Alto:{' '}
+                      <span className="text-[#0EA5E9] tabular-nums">
+                        {currentConfig.styleConfig.floatingHeightPx
+                          ? `${currentConfig.styleConfig.floatingHeightPx} px`
+                          : 'Auto'}
+                      </span>
+                    </span>
+                    {currentConfig.styleConfig.floatingHeightPx && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateStyleConfig({ floatingHeightPx: undefined })
+                        }
+                        className="text-[10px] font-semibold text-slate-500 hover:text-slate-200 cursor-pointer"
+                      >
+                        Auto
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="range"
+                    min={120}
+                    max={420}
+                    step={4}
+                    value={currentConfig.styleConfig.floatingHeightPx ?? 220}
+                    onChange={(e) =>
+                      updateStyleConfig({
+                        floatingHeightPx: Number(e.target.value),
+                      })
+                    }
+                    aria-label="Alto del carrusel flotante de categoría"
+                    className="w-full accent-[#0EA5E9] cursor-pointer"
+                  />
+                </div>
+              </div>
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
@@ -3500,15 +4154,18 @@ export const AdminCategoryBannersEditor: React.FC<
                             isCustomUpload: false,
                             isActive: true,
                           };
-                          const next = [...floatingSlides, newSlide];
-                          syncFloatingSlides(
-                            next,
-                            'Imagen agregada al Carrusel Flotante'
+                          const nextIdx = floatingSlides.length;
+                          updateFloatingSlides(
+                            (prevSlides) => [...prevSlides, newSlide],
+                            {
+                              forceShow: true,
+                              toastMessage: 'Imagen agregada al Carrusel Flotante',
+                            }
                           );
-                          setPreviewFloatingIdx(next.length - 1);
+                          setPreviewFloatingIdx(nextIdx);
                         }}
                         title={`Agregar "${item.label}" al Carrusel Flotante`}
-                        className="w-11 h-8 rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden bg-white shrink-0 hover:border-[#0EA5E9] cursor-pointer"
+                        className="w-11 h-8 rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden bg-white shrink-0 hover:border-[#3E8DA0] cursor-pointer"
                       >
                         <img
                           src={item.src}
@@ -3527,7 +4184,19 @@ export const AdminCategoryBannersEditor: React.FC<
                 No hay imágenes en el Carrusel Flotante. Subí fotos o agregá una URL arriba.
               </div>
             ) : (
-              <div className="space-y-3">
+              <>
+                <input
+                  ref={catFloatingSlideVideoInputRef}
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime,video/*"
+                  onChange={(e) => {
+                    const targetIdx = pendingCatFloatingVideoSlideIdxRef.current;
+                    pendingCatFloatingVideoSlideIdxRef.current = null;
+                    void handleFloatingVideoUpload(targetIdx, e);
+                  }}
+                  className="hidden"
+                />
+                <div className="space-y-3">
                 {floatingSlides.map((slide, idx) => {
                   const isActive = slide.isActive !== false;
                   const parsedThumbVideo = parseVideoSource(slide.videoUrl);
@@ -3580,16 +4249,63 @@ export const AdminCategoryBannersEditor: React.FC<
 
                         <div className="flex-1 min-w-0 space-y-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewFloatingIdx(idx)}
-                              className="text-xs font-bold text-slate-900 dark:text-white truncate text-left cursor-pointer hover:text-[#0EA5E9]"
-                            >
-                              {slide.title?.trim() ||
-                                `Slide flotante #${idx + 1}`}
-                            </button>
+                            <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewFloatingIdx(idx)}
+                                className="text-xs font-bold text-slate-900 dark:text-white truncate text-left cursor-pointer hover:text-[#0EA5E9] block"
+                              >
+                                {slide.title?.trim() ||
+                                  `Slide flotante #${idx + 1}`}
+                              </button>
+                              {(() => {
+                                const rType = inferBannerRedirectType({
+                                  redirectType: slide.redirectType,
+                                  productId: slide.productId,
+                                  categoryId: slide.categoryId,
+                                  linkUrl: slide.linkUrl,
+                                });
+                                const prodId =
+                                  (slide.productId || '').trim() ||
+                                  extractProductIdFromLink(slide.linkUrl);
+                                const prod = prodId
+                                  ? products.find((p) => p.id === prodId)
+                                  : undefined;
+                                const catId =
+                                  (slide.categoryId || '').trim() ||
+                                  extractCategoryIdFromLink(slide.linkUrl) ||
+                                  activeCategory.id;
+                                const cat = categories.find((c) => c.id === catId);
+                                return (
+                                  <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 truncate block">
+                                    {rType === 'product'
+                                      ? prod
+                                        ? `Destino: Producto · ${prod.title}`
+                                        : 'Destino: Producto sin asignar'
+                                      : `Destino: Categoría · ${cat?.label || activeCategory.label}`}
+                                  </span>
+                                );
+                              })()}
+                            </div>
 
                             <div className="flex flex-wrap items-center gap-1 max-w-full">
+                              {floatingSlides.length > 1 && (
+                                <select
+                                  value={idx}
+                                  aria-label="Mover slide flotante a posición"
+                                  title="Mover directamente a una posición"
+                                  onChange={(e) =>
+                                    handleJumpFloatingSlide(idx, Number(e.target.value))
+                                  }
+                                  className="px-1.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                                >
+                                  {floatingSlides.map((_, pIdx) => (
+                                    <option key={pIdx} value={pIdx}>
+                                      Pos #{pIdx + 1}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
                               <button
                                 type="button"
                                 disabled={idx === 0}
@@ -3613,13 +4329,9 @@ export const AdminCategoryBannersEditor: React.FC<
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const next = floatingSlides.map((s, i) =>
-                                    i === idx
-                                      ? { ...s, isActive: !isActive }
-                                      : s
-                                  );
-                                  syncFloatingSlides(
-                                    next,
+                                  patchFloatingSlideAt(
+                                    idx,
+                                    { isActive: !isActive },
                                     !isActive
                                       ? 'Slide activado en Carrusel Flotante'
                                       : 'Slide ocultado en Carrusel Flotante'
@@ -3655,158 +4367,97 @@ export const AdminCategoryBannersEditor: React.FC<
                             </div>
                           </div>
 
-                          {/* Modo Imagen / Video */}
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px]">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const next = floatingSlides.map((s, i) =>
-                                    i === idx
-                                      ? { ...s, mediaMode: 'image' as const }
-                                      : s
-                                  );
-                                  syncFloatingSlides(next);
-                                  setPreviewFloatingIdx(idx);
+                          {/* Multimedia (Imagen o Video + Cloudinary) */}
+                          <CloudinaryVideoControls
+                            compact
+                            label={`Multimedia — Flotante #${idx + 1}`}
+                            mediaMode={
+                              slide.mediaMode === 'video' ? 'video' : 'image'
+                            }
+                            onChangeMediaMode={(mode) => {
+                              patchFloatingSlideAt(idx, { mediaMode: mode });
+                              setPreviewFloatingIdx(idx);
+                            }}
+                            imageUrl={slide.image}
+                            videoUrl={
+                              slide.videoUrl?.startsWith('data:video/') ||
+                              slide.videoUrl?.startsWith('blob:')
+                                ? '[Video local listo]'
+                                : slide.videoUrl || ''
+                            }
+                            onChangeVideoUrl={(nextUrl) => {
+                              if (nextUrl === '[Video local listo]') return;
+                              patchFloatingSlideAt(idx, {
+                                videoUrl: nextUrl,
+                                mediaMode: nextUrl.trim() ? 'video' : 'image',
+                              });
+                              if (nextUrl.trim()) setPreviewFloatingIdx(idx);
+                            }}
+                            cloudinaryConfig={slide.videoCloudinary}
+                            onChangeCloudinaryConfig={(nextCfg) => {
+                              patchFloatingSlideAt(idx, { videoCloudinary: nextCfg });
+                            }}
+                            onRequestUploadVideo={() => {
+                              pendingCatFloatingVideoSlideIdxRef.current = idx;
+                              catFloatingSlideVideoInputRef.current?.click();
+                            }}
+                            uploadProgress={
+                              isUploadingFloating ? floatingUploadProgress : null
+                            }
+                            defaultDesktopAspect="16/9"
+                            defaultMobileAspect="16/9"
+                            imageSlot={
+                              <div className="flex flex-wrap items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={slide.image}
+                                  onChange={(e) => {
+                                    patchFloatingSlideAt(idx, { image: e.target.value });
+                                  }}
+                                  placeholder="URL de imagen / portada..."
+                                  className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-md border border-slate-700 bg-slate-950 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
+                                />
+                                <label className="px-2.5 py-1.5 rounded-md border border-sky-700/70 bg-sky-950/70 text-sky-200 text-[11px] font-semibold cursor-pointer hover:bg-sky-900/70 whitespace-nowrap">
+                                  Cambiar foto
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={(e) =>
+                                      handleReplaceFloatingImage(idx, e)
+                                    }
+                                    className="hidden"
+                                  />
+                                </label>
+                              </div>
+                            }
+                          />
+                          {slide.mediaMode === 'video' && (
+                            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-2">
+                              <span className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                Póster / respaldo:
+                              </span>
+                              <input
+                                type="text"
+                                value={slide.image}
+                                onChange={(e) => {
+                                  patchFloatingSlideAt(idx, { image: e.target.value });
                                 }}
-                                className={`px-2 py-1 rounded-md font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                                  slide.mediaMode !== 'video'
-                                    ? 'bg-white dark:bg-slate-700 text-[#0284C7] dark:text-sky-300 shadow-2xs'
-                                    : 'text-slate-500 dark:text-slate-400'
-                                }`}
-                              >
-                                <ImageIcon className="w-3 h-3" />
-                                <span>Imagen</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const next = floatingSlides.map((s, i) =>
-                                    i === idx
-                                      ? { ...s, mediaMode: 'video' as const }
-                                      : s
-                                  );
-                                  syncFloatingSlides(next);
-                                  setPreviewFloatingIdx(idx);
-                                }}
-                                className={`px-2 py-1 rounded-md font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                                  slide.mediaMode === 'video'
-                                    ? 'bg-white dark:bg-slate-700 text-[#0284C7] dark:text-sky-300 shadow-2xs'
-                                    : 'text-slate-500 dark:text-slate-400'
-                                }`}
-                              >
-                                <Film className="w-3 h-3" />
-                                <span>Video</span>
-                              </button>
+                                placeholder="URL de imagen póster..."
+                                className="flex-1 min-w-[140px] px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] text-slate-900 dark:text-slate-100"
+                              />
+                              <label className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-white text-[10.5px] font-bold cursor-pointer whitespace-nowrap">
+                                Subir póster
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={(e) =>
+                                    handleReplaceFloatingImage(idx, e)
+                                  }
+                                  className="hidden"
+                                />
+                              </label>
                             </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <input
-                              type="text"
-                              value={slide.image}
-                              onChange={(e) => {
-                                const next = floatingSlides.map((s, i) =>
-                                  i === idx
-                                    ? { ...s, image: e.target.value }
-                                    : s
-                                );
-                                syncFloatingSlides(next);
-                              }}
-                              placeholder="URL de imagen / portada..."
-                              className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
-                            />
-                            <label className="px-2.5 py-1.5 rounded-md border border-sky-200 dark:border-slate-700 bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300 text-[11px] font-semibold cursor-pointer hover:bg-sky-100 whitespace-nowrap">
-                              Cambiar foto
-                              <input
-                                type="file"
-                                accept="image/*"
-                                onChange={(e) =>
-                                  handleReplaceFloatingImage(idx, e)
-                                }
-                                className="hidden"
-                              />
-                            </label>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <input
-                              type="text"
-                              value={
-                                slide.videoUrl?.startsWith('data:video/') ||
-                                slide.videoUrl?.startsWith('blob:')
-                                  ? ''
-                                  : slide.videoUrl || ''
-                              }
-                              onChange={(e) => {
-                                const nextUrl = e.target.value;
-                                const next = floatingSlides.map((s, i) =>
-                                  i === idx
-                                    ? {
-                                        ...s,
-                                        videoUrl: nextUrl,
-                                        mediaMode: nextUrl.trim()
-                                          ? ('video' as const)
-                                          : ('image' as const),
-                                      }
-                                    : s
-                                );
-                                syncFloatingSlides(next);
-                                if (nextUrl.trim()) setPreviewFloatingIdx(idx);
-                              }}
-                              placeholder={
-                                slide.videoUrl?.startsWith('data:video/') ||
-                                slide.videoUrl?.startsWith('blob:')
-                                  ? 'Video local listo (pegá otra URL para reemplazar)'
-                                  : 'URL de video (MP4, WebM, YouTube, Vimeo)...'
-                              }
-                              className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
-                            />
-                            {(slide.videoUrl?.startsWith('data:video/') ||
-                              slide.videoUrl?.startsWith('blob:')) && (
-                              <span className="px-2 py-1 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-[10px] font-semibold text-[#0284C7] dark:text-sky-300 whitespace-nowrap">
-                                Video local listo
-                              </span>
-                            )}
-                            <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer hover:border-sky-300 whitespace-nowrap">
-                              <Film className="w-3 h-3 text-[#0EA5E9]" />
-                              <span>
-                                {slide.videoUrl ? 'Cambiar video' : 'Subir video'}
-                              </span>
-                              <input
-                                type="file"
-                                accept="video/mp4,video/webm,video/quicktime,video/*"
-                                onChange={(e) =>
-                                  handleFloatingVideoUpload(idx, e)
-                                }
-                                className="hidden"
-                              />
-                            </label>
-                            {slide.videoUrl && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const next = floatingSlides.map((s, i) =>
-                                    i === idx
-                                      ? {
-                                          ...s,
-                                          videoUrl: '',
-                                          mediaMode: 'image' as const,
-                                        }
-                                      : s
-                                  );
-                                  syncFloatingSlides(
-                                    next,
-                                    'Video quitado del Carrusel Flotante'
-                                  );
-                                }}
-                                title="Quitar video y volver a usar imagen"
-                                className="p-1.5 rounded-md border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
+                          )}
                         </div>
                       </div>
 
@@ -3815,10 +4466,7 @@ export const AdminCategoryBannersEditor: React.FC<
                           type="text"
                           value={slide.title || ''}
                           onChange={(e) => {
-                            const next = floatingSlides.map((s, i) =>
-                              i === idx ? { ...s, title: e.target.value } : s
-                            );
-                            syncFloatingSlides(next);
+                            patchFloatingSlideAt(idx, { title: e.target.value });
                           }}
                           placeholder="Título principal (opcional)"
                           className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
@@ -3827,10 +4475,7 @@ export const AdminCategoryBannersEditor: React.FC<
                           type="text"
                           value={slide.caption || ''}
                           onChange={(e) => {
-                            const next = floatingSlides.map((s, i) =>
-                              i === idx ? { ...s, caption: e.target.value } : s
-                            );
-                            syncFloatingSlides(next);
+                            patchFloatingSlideAt(idx, { caption: e.target.value });
                           }}
                           placeholder="Etiqueta / Subtítulo (opcional)"
                           className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
@@ -3839,10 +4484,7 @@ export const AdminCategoryBannersEditor: React.FC<
                           type="text"
                           value={slide.extra || ''}
                           onChange={(e) => {
-                            const next = floatingSlides.map((s, i) =>
-                              i === idx ? { ...s, extra: e.target.value } : s
-                            );
-                            syncFloatingSlides(next);
+                            patchFloatingSlideAt(idx, { extra: e.target.value });
                           }}
                           placeholder="Texto extra / Envío gratis (opcional)"
                           className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-[#0EA5E9]"
@@ -3850,72 +4492,27 @@ export const AdminCategoryBannersEditor: React.FC<
                       </div>
 
                       {/* Destino al hacer clic en este slide del Carrusel Flotante */}
-                      <div className="p-2.5 rounded-lg border border-sky-200/80 dark:border-sky-900/50 bg-sky-50/45 dark:bg-sky-950/20 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                            Producto al hacer clic
-                          </label>
-                          <select
-                            value={slide.productId || ''}
-                            onChange={(e) => {
-                              const nextProdId = e.target.value || undefined;
-                              const isAutoOrEmpty =
-                                !slide.linkUrl?.trim() ||
-                                Boolean(extractProductIdFromLink(slide.linkUrl));
-                              const next = floatingSlides.map((s, i) =>
-                                i === idx
-                                  ? {
-                                      ...s,
-                                      productId: nextProdId,
-                                      linkUrl: isAutoOrEmpty
-                                        ? nextProdId
-                                          ? buildProductDetailHref(nextProdId)
-                                          : undefined
-                                        : s.linkUrl,
-                                    }
-                                  : s
-                              );
-                              syncFloatingSlides(next);
-                            }}
-                            className="w-full px-2 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white cursor-pointer"
-                          >
-                            <option value="">Detectar por foto / Enlace manual</option>
-                            {categoryProducts.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                ★ {p.title.slice(0, 38)}
-                              </option>
-                            ))}
-                            {products
-                              .filter((p) => !categoryProducts.some((cp) => cp.id === p.id))
-                              .map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.title.slice(0, 40)}
-                                </option>
-                              ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                            Enlace dinámico
-                          </label>
-                          <input
-                            type="text"
-                            value={slide.linkUrl || ''}
-                            onChange={(e) => {
-                              const next = floatingSlides.map((s, i) =>
-                                i === idx ? { ...s, linkUrl: e.target.value } : s
-                              );
-                              syncFloatingSlides(next);
-                            }}
-                            placeholder={
-                              slide.productId
-                                ? buildProductDetailHref(slide.productId)
-                                : '?productId=..., #ofertas o URL'
-                            }
-                            className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
-                          />
-                        </div>
-                      </div>
+                      <BannerRedirectSelector
+                        compact
+                        label="Redirección al hacer clic"
+                        redirectType={slide.redirectType}
+                        productId={slide.productId}
+                        categoryId={slide.categoryId || activeCategory.id}
+                        linkUrl={slide.linkUrl}
+                        products={products}
+                        categories={categories}
+                        priorityProducts={categoryProducts}
+                        defaultCategoryId={activeCategory.id}
+                        showCustomLink
+                        onChange={(next) => {
+                          patchFloatingSlideAt(idx, {
+                            redirectType: next.redirectType,
+                            productId: next.productId,
+                            categoryId: next.categoryId,
+                            linkUrl: next.linkUrl,
+                          });
+                        }}
+                      />
 
                       <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3928,15 +4525,18 @@ export const AdminCategoryBannersEditor: React.FC<
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const next = floatingSlides.map((s) => ({
-                                    ...s,
-                                    titleColor: slide.titleColor,
-                                    captionColor: slide.captionColor,
-                                    extraColor: slide.extraColor,
-                                  }));
-                                  syncFloatingSlides(
-                                    next,
-                                    'Colores de texto aplicados a todo el Carrusel Flotante'
+                                  updateFloatingSlides(
+                                    (prevSlides) =>
+                                      prevSlides.map((s) => ({
+                                        ...s,
+                                        titleColor: slide.titleColor,
+                                        captionColor: slide.captionColor,
+                                        extraColor: slide.extraColor,
+                                      })),
+                                    {
+                                      toastMessage:
+                                        'Colores de texto aplicados a todo el Carrusel Flotante',
+                                    }
                                   );
                                 }}
                                 className="text-[10px] font-bold text-[#0284C7] dark:text-sky-400 hover:underline cursor-pointer"
@@ -3950,17 +4550,11 @@ export const AdminCategoryBannersEditor: React.FC<
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const next = floatingSlides.map((s, i) =>
-                                    i === idx
-                                      ? {
-                                          ...s,
-                                          titleColor: undefined,
-                                          captionColor: undefined,
-                                          extraColor: undefined,
-                                        }
-                                      : s
-                                  );
-                                  syncFloatingSlides(next);
+                                  patchFloatingSlideAt(idx, {
+                                    titleColor: undefined,
+                                    captionColor: undefined,
+                                    extraColor: undefined,
+                                  });
                                 }}
                                 className="text-[10px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
                               >
@@ -3977,10 +4571,7 @@ export const AdminCategoryBannersEditor: React.FC<
                             value={slide.titleColor}
                             defaultHex="#FFFFFF"
                             onChange={(c) => {
-                              const next = floatingSlides.map((s, i) =>
-                                i === idx ? { ...s, titleColor: c } : s
-                              );
-                              syncFloatingSlides(next);
+                              patchFloatingSlideAt(idx, { titleColor: c });
                             }}
                           />
                           <ColorAlphaPicker
@@ -3989,10 +4580,7 @@ export const AdminCategoryBannersEditor: React.FC<
                             value={slide.captionColor}
                             defaultHex="#7DD3FC"
                             onChange={(c) => {
-                              const next = floatingSlides.map((s, i) =>
-                                i === idx ? { ...s, captionColor: c } : s
-                              );
-                              syncFloatingSlides(next);
+                              patchFloatingSlideAt(idx, { captionColor: c });
                             }}
                           />
                           <ColorAlphaPicker
@@ -4001,10 +4589,7 @@ export const AdminCategoryBannersEditor: React.FC<
                             value={slide.extraColor}
                             defaultHex="#38BDF8"
                             onChange={(c) => {
-                              const next = floatingSlides.map((s, i) =>
-                                i === idx ? { ...s, extraColor: c } : s
-                              );
-                              syncFloatingSlides(next);
+                              patchFloatingSlideAt(idx, { extraColor: c });
                             }}
                           />
                         </div>
@@ -4019,14 +4604,17 @@ export const AdminCategoryBannersEditor: React.FC<
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    const next = floatingSlides.map((s) => ({
-                                      ...s,
-                                      bgColor: slide.bgColor,
-                                      bgColorEnd: slide.bgColorEnd,
-                                    }));
-                                    syncFloatingSlides(
-                                      next,
-                                      'Fondo aplicado a todos los slides del Carrusel 2'
+                                    updateFloatingSlides(
+                                      (prevSlides) =>
+                                        prevSlides.map((s) => ({
+                                          ...s,
+                                          bgColor: slide.bgColor,
+                                          bgColorEnd: slide.bgColorEnd,
+                                        })),
+                                      {
+                                        toastMessage:
+                                          'Fondo aplicado a todos los slides del Carrusel 2',
+                                      }
                                     );
                                   }}
                                   className="text-[10px] font-semibold text-[#0284C7] hover:underline cursor-pointer"
@@ -4038,16 +4626,10 @@ export const AdminCategoryBannersEditor: React.FC<
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    const next = floatingSlides.map((s, i) =>
-                                      i === idx
-                                        ? {
-                                            ...s,
-                                            bgColor: undefined,
-                                            bgColorEnd: undefined,
-                                          }
-                                        : s
-                                    );
-                                    syncFloatingSlides(next);
+                                    patchFloatingSlideAt(idx, {
+                                      bgColor: undefined,
+                                      bgColorEnd: undefined,
+                                    });
                                   }}
                                   className="text-[10px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
                                 >
@@ -4063,10 +4645,7 @@ export const AdminCategoryBannersEditor: React.FC<
                               value={slide.bgColor}
                               defaultHex="#0F172A"
                               onChange={(c) => {
-                                const next = floatingSlides.map((s, i) =>
-                                  i === idx ? { ...s, bgColor: c } : s
-                                );
-                                syncFloatingSlides(next);
+                                patchFloatingSlideAt(idx, { bgColor: c });
                               }}
                             />
                             <ColorAlphaPicker
@@ -4075,19 +4654,37 @@ export const AdminCategoryBannersEditor: React.FC<
                               value={slide.bgColorEnd}
                               defaultHex="#1E293B"
                               onChange={(c) => {
-                                const next = floatingSlides.map((s, i) =>
-                                  i === idx ? { ...s, bgColorEnd: c } : s
-                                );
-                                syncFloatingSlides(next);
+                                patchFloatingSlideAt(idx, { bgColorEnd: c });
                               }}
                             />
                           </div>
                         </div>
                       </div>
+
+                      <BannerTransferControls
+                        currentSectionKey={`category-floating:${activeCategory.id}`}
+                        categories={categories}
+                        promoBlocks={promoBlocksList}
+                        canMoveOut
+                        onTransfer={(dest, mode) =>
+                          transferCategoryBanner(
+                            fromCategoryFloatingSlide(slide, activeCategory.id),
+                            dest,
+                            mode,
+                            (cfg) => ({
+                              ...cfg,
+                              floatingSlides: (cfg.floatingSlides || []).filter(
+                                (_, i) => i !== idx
+                              ),
+                            })
+                          )
+                        }
+                      />
                     </div>
                   );
                 })}
               </div>
+              </>
             )}
           </section>
         </div>
@@ -4194,7 +4791,7 @@ export const AdminCategoryBannersEditor: React.FC<
                       }
                       className={`py-2 px-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors truncate ${
                         active
-                          ? 'border-[#0EA5E9] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
+                          ? 'border-[#4BA2B6] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
                           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-300'
                       }`}
                     >
@@ -4235,6 +4832,164 @@ export const AdminCategoryBannersEditor: React.FC<
               />
             </div>
 
+            {/* Estilo flotante y personalización de bordes de la fila */}
+            {(() => {
+              const rowLayout =
+                currentConfig.styleConfig.carouselRowLayout || 'floating';
+              const rowRadius =
+                currentConfig.styleConfig.carouselRowRadius || 'rounded';
+              const rowBorderWidth =
+                typeof currentConfig.styleConfig.carouselRowBorderWidth === 'number' &&
+                Number.isFinite(currentConfig.styleConfig.carouselRowBorderWidth)
+                  ? currentConfig.styleConfig.carouselRowBorderWidth
+                  : 1;
+              const buttonRadius =
+                currentConfig.styleConfig.carouselButtonRadius || 'pill';
+
+              return (
+                <div className="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Estilo flotante y borde de la fila
+                    </span>
+                    <span className="text-[10px] font-semibold text-[#4BA2B6]">
+                      Botones sólidos sin transparencia
+                    </span>
+                  </div>
+
+                  {/* Layout: Flotante vs Barra completa */}
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 block">
+                      Presentación de la fila
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {CATEGORY_ROW_LAYOUT_OPTIONS.map((opt) => {
+                        const isSelected = rowLayout === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() =>
+                              updateStyleConfig({ carouselRowLayout: opt.id })
+                            }
+                            className={`flex flex-col items-start gap-0.5 py-2 px-2.5 rounded-lg border text-left cursor-pointer transition-colors ${
+                              isSelected
+                                ? 'border-[#4BA2B6] bg-[#4BA2B6]/10 text-[#4BA2B6]'
+                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#4BA2B6]/60'
+                            }`}
+                          >
+                            <span className="text-[11px] font-bold leading-tight">
+                              {opt.label}
+                            </span>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
+                              {opt.hint}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Esquinas del contenedor */}
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 block">
+                      Borde y esquinas del contenedor
+                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      {CATEGORY_ROW_RADIUS_OPTIONS.map((opt) => {
+                        const isSelected = rowRadius === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() =>
+                              updateStyleConfig({ carouselRowRadius: opt.id })
+                            }
+                            className={`flex flex-col items-center gap-1 py-2 px-2 rounded-lg border text-[10.5px] font-semibold cursor-pointer transition-colors ${
+                              isSelected
+                                ? 'border-[#4BA2B6] bg-[#4BA2B6]/10 text-[#4BA2B6]'
+                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#4BA2B6]/60'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`w-8 h-3.5 border-2 ${opt.className} ${
+                                isSelected
+                                  ? 'border-[#4BA2B6] bg-[#4BA2B6]/20'
+                                  : 'border-slate-400 dark:border-slate-500 bg-slate-100 dark:bg-slate-800'
+                              }`}
+                            />
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Grosor de borde y forma de botones */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 block">
+                        Grosor del borde ({rowBorderWidth}px)
+                      </span>
+                      <div className="grid grid-cols-5 gap-1">
+                        {[0, 1, 2, 3, 4].map((w) => {
+                          const isSelected = rowBorderWidth === w;
+                          return (
+                            <button
+                              key={w}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() =>
+                                updateStyleConfig({ carouselRowBorderWidth: w })
+                              }
+                              className={`py-1.5 rounded-md border text-[10.5px] font-bold cursor-pointer transition-colors ${
+                                isSelected
+                                  ? 'border-[#4BA2B6] bg-[#4BA2B6] text-white'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#4BA2B6]/60'
+                              }`}
+                            >
+                              {w}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 block">
+                        Borde de botones sólidos
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {CATEGORY_ROW_BUTTON_RADIUS_OPTIONS.map((opt) => {
+                          const isSelected = buttonRadius === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() =>
+                                updateStyleConfig({ carouselButtonRadius: opt.id })
+                              }
+                              className={`py-1.5 px-1.5 ${opt.className} border text-[10.5px] font-bold cursor-pointer transition-colors ${
+                                isSelected
+                                  ? 'border-[#4BA2B6] bg-[#4BA2B6] text-white'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#4BA2B6]/60'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Colores y fondo de la fila de precategorías */}
             {(() => {
               const rowBgMode: CategoryCarouselBgMode =
@@ -4274,7 +5029,7 @@ export const AdminCategoryBannersEditor: React.FC<
                         aria-pressed={rowBgMode === m.id}
                         className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
                           rowBgMode === m.id
-                            ? 'border-[#0EA5E9] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
+                            ? 'border-[#4BA2B6] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
                             : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-300'
                         }`}
                       >
@@ -4317,7 +5072,7 @@ export const AdminCategoryBannersEditor: React.FC<
                             }
                             className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10.5px] font-semibold cursor-pointer transition-all ${
                               isSelectedPreset
-                                ? 'border-[#0EA5E9] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300 ring-1 ring-[#0EA5E9]'
+                                ? 'border-[#4BA2B6] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300 ring-1 ring-[#0EA5E9]'
                                 : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-sky-300'
                             }`}
                           >
@@ -4409,7 +5164,7 @@ export const AdminCategoryBannersEditor: React.FC<
                           }
                           className={`py-1 px-2 rounded-md border text-[10px] font-semibold cursor-pointer transition-colors ${
                             rowBgDir === dirOpt.id
-                              ? 'border-[#0EA5E9] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
+                              ? 'border-[#4BA2B6] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
                               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                           }`}
                         >
@@ -4519,7 +5274,7 @@ export const AdminCategoryBannersEditor: React.FC<
                                 onClick={() => setTextureGroupFilter(grp.id)}
                                 className={`px-2 py-1 rounded-md border text-[10px] font-semibold cursor-pointer transition-colors ${
                                   isGrpActive
-                                    ? 'border-[#0EA5E9] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
+                                    ? 'border-[#4BA2B6] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
                                     : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-300'
                                 }`}
                               >
@@ -4585,7 +5340,7 @@ export const AdminCategoryBannersEditor: React.FC<
                                 }}
                                 className={`group flex flex-col items-stretch rounded-lg border overflow-hidden text-left transition-all cursor-pointer ${
                                   isSelected
-                                    ? 'border-[#0EA5E9] ring-1 ring-[#0EA5E9] bg-sky-50/70 dark:bg-sky-950/60'
+                                    ? 'border-[#4BA2B6] ring-1 ring-[#0EA5E9] bg-sky-50/70 dark:bg-sky-950/60'
                                     : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-sky-300'
                                 }`}
                               >
@@ -4734,7 +5489,7 @@ export const AdminCategoryBannersEditor: React.FC<
                 <button
                   type="button"
                   onClick={handleAddSubcategory}
-                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#EA580C] hover:bg-[#C2410C] text-white shadow-2xs transition-colors cursor-pointer whitespace-nowrap"
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] shadow-2xs transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Agregar precategoría</span>
@@ -4750,7 +5505,7 @@ export const AdminCategoryBannersEditor: React.FC<
                 <button
                   type="button"
                   onClick={handleAddSubcategory}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-[#0EA5E9] text-white cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-transparent border border-[#4BA2B6] text-[#4BA2B6] cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Crear la primera precategoría</span>
@@ -4887,7 +5642,7 @@ export const AdminCategoryBannersEditor: React.FC<
                             onClick={() =>
                               setExpandedSubId(isExpanded ? null : sub.id)
                             }
-                            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-[#0EA5E9] cursor-pointer ml-1"
+                            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-[#3E8DA0] cursor-pointer ml-1"
                           >
                             {isExpanded ? 'Cerrar' : 'Editar'}
                           </button>
@@ -4951,15 +5706,31 @@ export const AdminCategoryBannersEditor: React.FC<
                               </label>
                               <input
                                 type="text"
-                                value={sub.keywords.join(', ')}
-                                onChange={(e) =>
+                                value={
+                                  keywordsDraftBySubId[sub.id] ??
+                                  sub.keywords.join(', ')
+                                }
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setKeywordsDraftBySubId((prev) => ({
+                                    ...prev,
+                                    [sub.id]: raw,
+                                  }));
                                   handleUpdateSubcategory(sub.id, {
-                                    keywords: e.target.value
+                                    keywords: raw
                                       .split(',')
                                       .map((k) => k.trim())
                                       .filter(Boolean),
-                                  })
-                                }
+                                  });
+                                }}
+                                onBlur={() => {
+                                  setKeywordsDraftBySubId((prev) => {
+                                    if (!(sub.id in prev)) return prev;
+                                    const next = { ...prev };
+                                    delete next[sub.id];
+                                    return next;
+                                  });
+                                }}
                                 placeholder="Ej: smartphone, celular, 5g, dual sim"
                                 className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#0EA5E9]"
                               />
@@ -4981,7 +5752,7 @@ export const AdminCategoryBannersEditor: React.FC<
                                   }
                                   className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
                                     !sub.preferIcon
-                                      ? 'bg-[#0EA5E9] text-white'
+                                      ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
                                       : 'text-slate-600 dark:text-slate-300'
                                   }`}
                                 >
@@ -4996,7 +5767,7 @@ export const AdminCategoryBannersEditor: React.FC<
                                   }
                                   className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
                                     sub.preferIcon
-                                      ? 'bg-[#0EA5E9] text-white'
+                                      ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
                                       : 'text-slate-600 dark:text-slate-300'
                                   }`}
                                 >
@@ -5071,8 +5842,8 @@ export const AdminCategoryBannersEditor: React.FC<
                                           title={prod.title}
                                           className={`w-10 h-10 rounded-full border shrink-0 overflow-hidden bg-white p-1 cursor-pointer transition-all ${
                                             sub.image === prod.image
-                                              ? 'border-[#0EA5E9] ring-2 ring-[#0EA5E9]/30'
-                                              : 'border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9]'
+                                              ? 'border-[#4BA2B6] ring-2 ring-[#0EA5E9]/30'
+                                              : 'border-slate-200 dark:border-slate-700 hover:border-[#3E8DA0]'
                                           }`}
                                         >
                                           <img
@@ -5095,8 +5866,8 @@ export const AdminCategoryBannersEditor: React.FC<
                                           title={img.name}
                                           className={`w-10 h-10 rounded-full border shrink-0 overflow-hidden bg-white p-1 cursor-pointer transition-all ${
                                             sub.image === img.dataUrl
-                                              ? 'border-[#0EA5E9] ring-2 ring-[#0EA5E9]/30'
-                                              : 'border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9]'
+                                              ? 'border-[#4BA2B6] ring-2 ring-[#0EA5E9]/30'
+                                              : 'border-slate-200 dark:border-slate-700 hover:border-[#3E8DA0]'
                                           }`}
                                         >
                                           <img
@@ -5132,7 +5903,7 @@ export const AdminCategoryBannersEditor: React.FC<
                                       title={iconOpt.label}
                                       className={`p-2 rounded-lg border flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
                                         selected
-                                          ? 'border-[#0EA5E9] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
+                                          ? 'border-[#4BA2B6] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
                                           : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-sky-300'
                                       }`}
                                     >
@@ -5219,13 +5990,33 @@ export const AdminCategoryBannersEditor: React.FC<
                     <button
                       key={designOpt.id}
                       type="button"
-                      onClick={() =>
-                        updateStyleConfig({ heroDesignStyle: designOpt.id })
-                      }
+                      onClick={() => {
+                        const heroDesignMap: Record<
+                          CategoryBannerStyleConfig['heroDesignStyle'],
+                          HeroBannerStyleConfig['designStyle']
+                        > = {
+                          'clean-image': 'clean-image',
+                          'curved-split': 'curved-split',
+                          'bento-glass': 'bento-glass',
+                          'angled-diagonal': 'angled-diagonal',
+                          'split-editorial': 'split-editorial',
+                          'bottom-vignette': 'bottom-vignette',
+                          'minimal-aurora': 'minimal-aurora',
+                          'linear-fade': 'split-editorial',
+                          'full-tint': 'minimal-aurora',
+                        };
+                        updateStyleConfig({
+                          heroDesignStyle: designOpt.id,
+                          heroStyle: {
+                            ...currentHeroStyle,
+                            designStyle: heroDesignMap[designOpt.id],
+                          },
+                        });
+                      }}
                       title={designOpt.description}
                       className={`p-2 rounded-lg border text-left space-y-1.5 transition-all cursor-pointer ${
                         isActiveDesign
-                          ? 'border-[#0EA5E9] bg-sky-50/70 dark:bg-sky-950/50 text-[#0284C7] dark:text-sky-300 ring-1 ring-[#0EA5E9]'
+                          ? 'border-[#4BA2B6] bg-sky-50/70 dark:bg-sky-950/50 text-[#0284C7] dark:text-sky-300 ring-1 ring-[#0EA5E9]'
                           : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-sky-300'
                       }`}
                     >
@@ -5359,7 +6150,7 @@ export const AdminCategoryBannersEditor: React.FC<
                       }
                       className={`p-2 rounded-lg border text-left flex items-center gap-2 text-[11px] transition-all cursor-pointer ${
                         isCurrent
-                          ? 'border-[#0EA5E9] bg-sky-50/70 dark:bg-sky-950/50 font-bold text-[#0284C7] dark:text-sky-300 ring-1 ring-[#0EA5E9]'
+                          ? 'border-[#4BA2B6] bg-sky-50/70 dark:bg-sky-950/50 font-bold text-[#0284C7] dark:text-sky-300 ring-1 ring-[#0EA5E9]'
                           : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-sky-300'
                       }`}
                     >
@@ -5433,7 +6224,7 @@ export const AdminCategoryBannersEditor: React.FC<
                             aria-pressed={activeMode === m.id}
                             className={`px-2 py-1 rounded-md border text-[10.5px] font-semibold transition-all cursor-pointer ${
                               activeMode === m.id
-                                ? 'bg-sky-50 dark:bg-sky-950/70 border-[#0EA5E9] text-[#0284C7] dark:text-sky-300 shadow-2xs'
+                                ? 'bg-sky-50 dark:bg-sky-950/70 border-[#4BA2B6] text-[#0284C7] dark:text-sky-300 shadow-2xs'
                                 : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-sky-300'
                             }`}
                           >
@@ -5617,7 +6408,7 @@ export const AdminCategoryBannersEditor: React.FC<
                         title={bOpt.description}
                         className={`p-2 rounded-lg border text-left transition-all cursor-pointer flex items-center gap-2 ${
                           isActiveBorder
-                            ? 'border-[#0EA5E9] bg-sky-50/80 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300 ring-1 ring-[#0EA5E9]'
+                            ? 'border-[#4BA2B6] bg-sky-50/80 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300 ring-1 ring-[#0EA5E9]'
                             : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-sky-300'
                         }`}
                       >
@@ -5673,7 +6464,7 @@ export const AdminCategoryBannersEditor: React.FC<
                         }
                         className={`px-2 py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer transition-colors ${
                           activeRad
-                            ? 'border-[#0EA5E9] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
+                            ? 'border-[#4BA2B6] bg-sky-50 dark:bg-sky-950/60 text-[#0284C7] dark:text-sky-300'
                             : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-sky-300'
                         }`}
                       >
@@ -5726,7 +6517,7 @@ export const AdminCategoryBannersEditor: React.FC<
                       }
                       className={`p-2 rounded-lg border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
                         isActiveFont
-                          ? 'border-[#0EA5E9] bg-sky-50/80 dark:bg-sky-950/60 ring-1 ring-[#0EA5E9]'
+                          ? 'border-[#4BA2B6] bg-sky-50/80 dark:bg-sky-950/60 ring-1 ring-[#0EA5E9]'
                           : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-sky-300'
                       }`}
                     >
@@ -5854,6 +6645,112 @@ export const AdminCategoryBannersEditor: React.FC<
               </div>
             </div>
 
+            {onSavePromoConfig && (() => {
+              const basePromo = promoConfig || DEFAULT_PROMO_BANNER_CONFIG;
+              const resolvedBenefits = sanitizePirataPlusConfig(
+                basePromo.pirataPlusBanner
+              );
+              const homeQty = clampBenefitStripCount(
+                resolvedBenefits.homeCount,
+                resolvedBenefits.enabled === false ? 0 : 1
+              );
+              const catQty = clampBenefitStripCount(
+                resolvedBenefits.categoryCount,
+                resolvedBenefits.enabled === false ? 0 : 1
+              );
+              const updateBenefitQty = (
+                target: 'home' | 'category',
+                qty: number
+              ) => {
+                const clamped = clampBenefitStripCount(qty, 1);
+                const nextHome = target === 'home' ? clamped : homeQty;
+                const nextCat = target === 'category' ? clamped : catQty;
+                const nextPromo = syncConfigWithBlocks(
+                  resolvePromoGridBlocks(basePromo),
+                  basePromo.visualCategoriesSectionStyle,
+                  {
+                    modularInitialized: basePromo.modularInitialized ?? true,
+                    showVisualCategoriesOnHome:
+                      basePromo.showVisualCategoriesOnHome,
+                    pirataPlusBanner: {
+                      ...resolvedBenefits,
+                      homeCount: nextHome,
+                      categoryCount: nextCat,
+                      enabled: nextHome > 0 || nextCat > 0,
+                    },
+                    homeSectionsOrder: basePromo.homeSectionsOrder,
+                  }
+                );
+                savePromoBannerConfig(nextPromo);
+                onSavePromoConfig(nextPromo, { silent: true, skipCloud: false });
+                showToast(
+                  `Franjas de beneficios: Portada ${nextHome} · Categorías ${nextCat}`
+                );
+              };
+
+              return (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-3">
+                  <div className="pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-pink-500" />
+                      <span>Franjas de Beneficios</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Elegí cuántas franjas mostrar en la sección de categorías y en la página principal.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 space-y-1.5">
+                      <label
+                        htmlFor="cat-editor-benefits-cat-qty"
+                        className="block font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        En Categorías
+                      </label>
+                      <select
+                        id="cat-editor-benefits-cat-qty"
+                        value={catQty}
+                        onChange={(e) =>
+                          updateBenefitQty('category', Number(e.target.value))
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                      >
+                        <option value={0}>0 franjas (Oculta)</option>
+                        <option value={1}>1 franja</option>
+                        <option value={2}>2 franjas</option>
+                        <option value={3}>3 franjas</option>
+                        <option value={4}>4 franjas</option>
+                      </select>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/60 space-y-1.5">
+                      <label
+                        htmlFor="cat-editor-benefits-home-qty"
+                        className="block font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        En Página Principal
+                      </label>
+                      <select
+                        id="cat-editor-benefits-home-qty"
+                        value={homeQty}
+                        onChange={(e) =>
+                          updateBenefitQty('home', Number(e.target.value))
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                      >
+                        <option value={0}>0 franjas (Oculta)</option>
+                        <option value={1}>1 franja</option>
+                        <option value={2}>2 franjas</option>
+                        <option value={3}>3 franjas</option>
+                        <option value={4}>4 franjas</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -5950,8 +6847,13 @@ export const AdminCategoryBannersEditor: React.FC<
         isOpen={storefrontModalScope !== null}
         onClose={() => setStorefrontModalScope(null)}
         initialViewport={previewViewport}
-        hasUnsavedChanges={hasUnsavedChanges}
+        hasUnsavedChanges={hasPendingDesktop || hasPendingMobile}
         onSaveAndPublish={handleSaveAll}
+        saveScope={saveScope}
+        onSelectSaveScope={setSaveScope}
+        onSaveWithScope={handleSaveByScope}
+        hasPendingDesktop={hasPendingDesktop}
+        hasPendingMobile={hasPendingMobile}
         title={
           storefrontModalScope === 'visual-home'
             ? 'Vista Previa · Tarjetas Visuales de Categoría (Portada)'
@@ -6019,12 +6921,20 @@ export const AdminCategoryBannersEditor: React.FC<
             );
           }
 
-          if (!currentConfig.enabled) {
+          const modalResolved = rawCurrentConfig
+            ? resolveCategoryBannerForDevice(rawCurrentConfig, viewport)
+            : currentConfig;
+
+          if (!modalResolved.enabled) {
             return (
               <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                 El encabezado visual está desactivado para{' '}
                 <strong className="text-slate-800 dark:text-slate-100">
                   {activeCategory.label}
+                </strong>{' '}
+                en formato{' '}
+                <strong className="text-slate-800 dark:text-slate-100">
+                  {viewport === 'desktop' ? 'PC' : 'Celular'}
                 </strong>
                 . Activalo desde la pestaña &ldquo;Diseño y Filtros&rdquo; para mostrarlo en el sitio.
               </div>
@@ -6036,11 +6946,11 @@ export const AdminCategoryBannersEditor: React.FC<
               <CategoryDetailHeader
                 category={activeCategory}
                 brands={previewBrands}
-                subcategories={currentConfig.subcategories}
+                subcategories={modalResolved.subcategories}
                 filters={previewFilters}
                 activeFiltersCount={0}
                 isFilterPanelOpen={false}
-                bannerConfig={currentConfig}
+                bannerConfig={rawCurrentConfig}
                 products={products}
                 activeSlideIndex={previewActiveHeroIdx}
                 activeFloatingSlideIndex={previewActiveFloatingIdx}
@@ -6053,6 +6963,21 @@ export const AdminCategoryBannersEditor: React.FC<
                 }
                 onToggleFilterPanel={() => {}}
                 onUpdateFilters={setPreviewFilters}
+                betweenHeroAndSubcategoriesSlot={
+                  promoConfig?.pirataPlusBanner ? (
+                    <PirataPlusBanner
+                      placement="category"
+                      hasHeroAbove={false}
+                      previewViewport={viewport}
+                      config={promoConfig.pirataPlusBanner}
+                      onFilterFreeShipping={() => {}}
+                      onFilterInstallments={() => {}}
+                      onFilterStockCba={() => {}}
+                      onShowAllOffers={() => {}}
+                      onOpenPriceAlerts={() => {}}
+                    />
+                  ) : undefined
+                }
               />
             </div>
           );

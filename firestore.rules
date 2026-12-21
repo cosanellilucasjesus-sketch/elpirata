@@ -211,6 +211,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'categoryId', 'isPublic', 'enabled', 'showHeroBanner', 'heroKicker',
           'heroTitle', 'heroDescription', 'heroBackgroundImage', 'heroSlides',
+          'heroAutoplaySeconds', 'heroCountdown', 'heroInactiveMode',
+          'heroReplacementGridTitle', 'heroReplacementGridSubtitle',
+          'heroReplacementProductIds', 'heroReplacementMaxItems',
           'showFloatingCarousel', 'floatingSlides', 'styleConfig',
           'showBrandFilter', 'showFiltersButton', 'showQuickFilters',
           'quickFilters', 'showSubcategories', 'subcategoriesTitle',
@@ -230,6 +233,43 @@ service cloud.firestore {
           data.heroSlides is list &&
           data.heroSlides.size() <= 12 &&
           (data.heroSlides.size() == 0 || data.heroSlides[0] is map)
+        )) &&
+        (!('heroAutoplaySeconds' in data) || (
+          data.heroAutoplaySeconds is number &&
+          data.heroAutoplaySeconds >= 0 &&
+          data.heroAutoplaySeconds <= 60
+        )) &&
+        (!('heroCountdown' in data) || (
+          data.heroCountdown is map &&
+          data.heroCountdown.keys().hasAll(['enabled', 'title', 'expiresAt']) &&
+          data.heroCountdown.keys().hasOnly([
+            'enabled', 'title', 'expiresAt', 'timerColor',
+            'timerOpacity', 'bgColor', 'bgColorEnd'
+          ]) &&
+          data.heroCountdown.enabled is bool &&
+          isValidString(data.heroCountdown.title, 0, 120) &&
+          isValidString(data.heroCountdown.expiresAt, 0, 80) &&
+          (!('timerColor' in data.heroCountdown) || isValidString(data.heroCountdown.timerColor, 0, 40)) &&
+          (!('timerOpacity' in data.heroCountdown) || (
+            data.heroCountdown.timerOpacity is number &&
+            data.heroCountdown.timerOpacity >= 0 &&
+            data.heroCountdown.timerOpacity <= 100
+          )) &&
+          (!('bgColor' in data.heroCountdown) || isValidString(data.heroCountdown.bgColor, 0, 32)) &&
+          (!('bgColorEnd' in data.heroCountdown) || isValidString(data.heroCountdown.bgColorEnd, 0, 32))
+        )) &&
+        (!('heroInactiveMode' in data) || data.heroInactiveMode in ['hidden', 'product-grid']) &&
+        (!('heroReplacementGridTitle' in data) || isValidString(data.heroReplacementGridTitle, 0, 140)) &&
+        (!('heroReplacementGridSubtitle' in data) || isValidString(data.heroReplacementGridSubtitle, 0, 240)) &&
+        (!('heroReplacementProductIds' in data) || (
+          data.heroReplacementProductIds is list &&
+          data.heroReplacementProductIds.size() <= 8 &&
+          (data.heroReplacementProductIds.size() == 0 || isValidString(data.heroReplacementProductIds[0], 1, 128))
+        )) &&
+        (!('heroReplacementMaxItems' in data) || (
+          data.heroReplacementMaxItems is number &&
+          data.heroReplacementMaxItems >= 2 &&
+          data.heroReplacementMaxItems <= 8
         )) &&
         (!('showFloatingCarousel' in data) || data.showFloatingCarousel is bool) &&
         (!('floatingSlides' in data) || (
@@ -557,6 +597,9 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'isPublic', 'enabled', 'showHeroBanner', 'heroKicker', 'heroTitle',
           'heroDescription', 'heroBackgroundImage', 'heroSlides',
+          'heroAutoplaySeconds', 'heroCountdown', 'heroInactiveMode',
+          'heroReplacementGridTitle', 'heroReplacementGridSubtitle',
+          'heroReplacementProductIds', 'heroReplacementMaxItems',
           'showFloatingCarousel', 'floatingSlides', 'styleConfig',
           'showBrandFilter', 'showFiltersButton', 'showQuickFilters',
           'quickFilters', 'showSubcategories', 'subcategoriesTitle',

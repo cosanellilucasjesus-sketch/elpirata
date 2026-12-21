@@ -96,7 +96,7 @@ export const AdminPirataInfoView: React.FC<AdminPirataInfoViewProps> = ({
           </button>
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Check className="w-4 h-4" />
             <span>Guardar datos del Pirata</span>

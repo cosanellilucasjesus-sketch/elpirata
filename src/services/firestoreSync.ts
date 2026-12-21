@@ -63,6 +63,9 @@ import {
 import { AuthUser } from '../components/AuthModal';
 import {
   HeroBannerSettings,
+  normalizeHeroDesignStyle,
+  normalizeHeroStyleConfig,
+  sanitizeHeroOverlayLayout,
 } from '../config/heroBannerConfig';
 import {
   CategoryBannerConfig,
@@ -70,6 +73,7 @@ import {
 } from '../config/categoryBannerConfig';
 import {
   PromoBannerGridConfig,
+  sanitizePirataPlusConfig,
   sanitizeVisualCategoriesSectionStyle,
 } from '../components/PromoBannerGrid';
 import {
@@ -84,6 +88,8 @@ import {
 } from '../utils/emailTemplates';
 import { sanitizeHexColor } from '../utils/badgeColors';
 import { normalizeCategoryCarouselTexture } from '../utils/pirateTextureTypes';
+import { normalizeFlashTimerColor } from '../utils/timerTheme';
+import { sanitizeCloudinaryVideoConfig } from '../utils/video';
 import { compressDataUrlForFirestore } from './imageCompression';
 
 const DEFAULT_FALLBACK_IMAGE = '/src/assets/images/smartphone_flagship_1794503214082.jpg';
@@ -885,6 +891,66 @@ export async function deleteCategoryFromFirestore(categoryId: string): Promise<v
   }
 }
 
+const MEDIA_KEY_SET = new Set([
+  'image',
+  'backgroundImage',
+  'videoUrl',
+  'mobileImage',
+  'mobileVideoUrl',
+  'heroBackgroundImage',
+]);
+
+async function sanitizeOverrideMediaDeep(
+  value: unknown,
+  onSkip: () => void,
+  maxBytes = 140_000
+): Promise<unknown> {
+  if (value === null || value === undefined) return undefined;
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    for (const item of value) {
+      if (typeof item === 'string' && (item.startsWith('data:') || item.startsWith('blob:') || item.startsWith('http'))) {
+        const res = await sanitizeMediaForCloud(item, maxBytes);
+        if (res.skippedOversize) onSkip();
+        out.push(res.url);
+      } else {
+        out.push(await sanitizeOverrideMediaDeep(item, onSkip, maxBytes));
+      }
+    }
+    return out;
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v === undefined) continue;
+      if (MEDIA_KEY_SET.has(k) && typeof v === 'string') {
+        if (!v) {
+          out[k] = '';
+        } else {
+          const res = await sanitizeMediaForCloud(v, k === 'videoUrl' ? 180_000 : maxBytes);
+          if (res.skippedOversize) onSkip();
+          out[k] = res.url;
+        }
+      } else if (k === 'images' && Array.isArray(v)) {
+        const imgs: string[] = [];
+        for (const img of v.slice(0, 4)) {
+          if (typeof img === 'string') {
+            const res = await sanitizeMediaForCloud(img, 100_000);
+            if (res.skippedOversize) onSkip();
+            if (res.url) imgs.push(res.url);
+          }
+        }
+        out[k] = imgs;
+      } else {
+        const sanitizedVal = await sanitizeOverrideMediaDeep(v, onSkip, maxBytes);
+        if (sanitizedVal !== undefined) out[k] = sanitizedVal;
+      }
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+  return value;
+}
+
 export async function saveCategoryBannerToFirestore(
   config: CategoryBannerConfig
 ): Promise<{ skippedOversizeMedia: boolean }> {
@@ -897,8 +963,23 @@ export async function saveCategoryBannerToFirestore(
   const safeHeroSlides = [];
   for (const slide of (config.heroSlides || []).slice(0, 12)) {
     const bgRes = await sanitizeMediaForCloud(slide.backgroundImage, 150_000);
+    const mobileImgRes =
+      slide.mobileIndependent && slide.mobileImage
+        ? await sanitizeMediaForCloud(slide.mobileImage, 120_000)
+        : { url: '', skippedOversize: false };
     const vidRes = await sanitizeMediaForCloud(slide.videoUrl, 250_000);
-    if (bgRes.skippedOversize || vidRes.skippedOversize) skippedOversizeMedia = true;
+    const mobileVidRes =
+      slide.mobileIndependent && slide.mobileVideoUrl
+        ? await sanitizeMediaForCloud(slide.mobileVideoUrl, 150_000)
+        : { url: '', skippedOversize: false };
+    if (
+      bgRes.skippedOversize ||
+      mobileImgRes.skippedOversize ||
+      vidRes.skippedOversize ||
+      mobileVidRes.skippedOversize
+    ) {
+      skippedOversizeMedia = true;
+    }
     safeHeroSlides.push(
       stripUndefinedDeep({
         id: clampString(slide.id, 128),
@@ -912,13 +993,86 @@ export async function saveCategoryBannerToFirestore(
         extraColor: sanitizeHexColor(slide.extraColor),
         bgColor: sanitizeHexColor(slide.bgColor),
         bgColorEnd: sanitizeHexColor(slide.bgColorEnd),
+        bgGradient: slide.bgGradient ? clampString(slide.bgGradient, 180) : undefined,
+        bgOpacity:
+          typeof slide.bgOpacity === 'number' && Number.isFinite(slide.bgOpacity)
+            ? Math.max(0, Math.min(1, Number(slide.bgOpacity.toFixed(2))))
+            : undefined,
+        customColorsEnabled:
+          typeof slide.customColorsEnabled === 'boolean'
+            ? slide.customColorsEnabled
+            : undefined,
+        isBrandArt: Boolean(slide.isBrandArt) || undefined,
         backgroundImage: bgRes.url,
+        mobileImage: slide.mobileIndependent ? (mobileImgRes.url || undefined) : undefined,
         mediaMode: slide.mediaMode === 'video' ? 'video' : 'image',
+        videoLayout:
+          slide.videoLayout === 'thumbnail'
+            ? 'thumbnail'
+            : slide.videoLayout === 'background'
+              ? 'background'
+              : undefined,
         videoUrl: vidRes.url,
+        mobileVideoUrl: slide.mobileIndependent ? (mobileVidRes.url || undefined) : undefined,
+        mobileIndependent: slide.mobileIndependent === true ? true : undefined,
+        videoCloudinary: sanitizeCloudinaryVideoConfig(slide.videoCloudinary),
+        overlayLayout: sanitizeHeroOverlayLayout(slide.overlayLayout),
+        designStyle: normalizeHeroDesignStyle(slide.designStyle),
+        showTimer: Boolean(slide.showTimer) || undefined,
+        timerHours:
+          typeof slide.timerHours === 'number' && Number.isFinite(slide.timerHours)
+            ? Math.max(1, Math.min(999, Math.round(slide.timerHours)))
+            : undefined,
+        timerExpiresAt: slide.timerExpiresAt
+          ? clampString(slide.timerExpiresAt.trim(), 80)
+          : undefined,
+        timerLabel: slide.timerLabel ? clampString(slide.timerLabel, 80) : undefined,
+        timerColor: slide.timerColor
+          ? normalizeFlashTimerColor(slide.timerColor)
+          : undefined,
+        timerOpacity:
+          typeof slide.timerOpacity === 'number' && Number.isFinite(slide.timerOpacity)
+            ? Math.max(0, Math.min(100, Math.round(slide.timerOpacity)))
+            : undefined,
+        redirectType:
+          slide.redirectType === 'product' || slide.redirectType === 'category'
+            ? slide.redirectType
+            : undefined,
         productId: slide.productId ? clampString(slide.productId, 128) : undefined,
         linkUrl: slide.linkUrl ? clampString(slide.linkUrl.trim(), 500) : undefined,
-        ctaText: slide.ctaText ? clampString(slide.ctaText.trim(), 80) : undefined,
+        ctaText: typeof slide.ctaText === 'string' ? clampString(slide.ctaText.trim(), 80) : undefined,
+        targetCategory: slide.targetCategory
+          ? clampString(slide.targetCategory.trim(), 120)
+          : undefined,
+        secondaryCta:
+          typeof slide.secondaryCta === 'string'
+            ? clampString(slide.secondaryCta, 80)
+            : undefined,
+        secondaryCategory: slide.secondaryCategory
+          ? clampString(slide.secondaryCategory.trim(), 120)
+          : undefined,
+        secondaryRedirectType:
+          slide.secondaryRedirectType === 'product' ||
+          slide.secondaryRedirectType === 'category'
+            ? slide.secondaryRedirectType
+            : undefined,
+        secondaryProductId: slide.secondaryProductId
+          ? clampString(slide.secondaryProductId.trim(), 128)
+          : undefined,
+        secondaryLinkUrl: slide.secondaryLinkUrl
+          ? clampString(slide.secondaryLinkUrl.trim(), 500)
+          : undefined,
         isActive: slide.isActive !== false,
+        desktopOverride: slide.desktopOverride
+          ? await sanitizeOverrideMediaDeep(slide.desktopOverride, () => {
+              skippedOversizeMedia = true;
+            })
+          : undefined,
+        mobileOverride: slide.mobileOverride
+          ? await sanitizeOverrideMediaDeep(slide.mobileOverride, () => {
+              skippedOversizeMedia = true;
+            })
+          : undefined,
       })
     );
   }
@@ -933,7 +1087,14 @@ export async function saveCategoryBannerToFirestore(
         id: clampString(slide.id, 128),
         image: imgRes.url,
         mediaMode: slide.mediaMode === 'video' ? 'video' : 'image',
+        videoLayout:
+          slide.videoLayout === 'thumbnail'
+            ? 'thumbnail'
+            : slide.videoLayout === 'background'
+              ? 'background'
+              : undefined,
         videoUrl: vidRes.url,
+        videoCloudinary: sanitizeCloudinaryVideoConfig(slide.videoCloudinary),
         title: clampString(slide.title || '', 160),
         caption: clampString(slide.caption || '', 240),
         extra: slide.extra ? clampString(slide.extra, 200) : undefined,
@@ -942,10 +1103,27 @@ export async function saveCategoryBannerToFirestore(
         extraColor: sanitizeHexColor(slide.extraColor),
         bgColor: sanitizeHexColor(slide.bgColor),
         bgColorEnd: sanitizeHexColor(slide.bgColorEnd),
+        redirectType:
+          slide.redirectType === 'product' || slide.redirectType === 'category'
+            ? slide.redirectType
+            : undefined,
         productId: slide.productId ? clampString(slide.productId, 128) : undefined,
+        categoryId: slide.categoryId
+          ? clampString(slide.categoryId.trim(), 120)
+          : undefined,
         linkUrl: slide.linkUrl ? clampString(slide.linkUrl.trim(), 500) : undefined,
         isCustomUpload: Boolean(slide.isCustomUpload),
         isActive: slide.isActive !== false,
+        desktopOverride: slide.desktopOverride
+          ? await sanitizeOverrideMediaDeep(slide.desktopOverride, () => {
+              skippedOversizeMedia = true;
+            })
+          : undefined,
+        mobileOverride: slide.mobileOverride
+          ? await sanitizeOverrideMediaDeep(slide.mobileOverride, () => {
+              skippedOversizeMedia = true;
+            })
+          : undefined,
       })
     );
   }
@@ -985,6 +1163,29 @@ export async function saveCategoryBannerToFirestore(
                 Math.min(100, Math.round(config.styleConfig.carouselTextureOpacity))
               )
             : undefined,
+        heroMaxWidthPx:
+          typeof config.styleConfig.heroMaxWidthPx === 'number' &&
+          Number.isFinite(config.styleConfig.heroMaxWidthPx)
+            ? Math.max(720, Math.min(1600, Math.round(config.styleConfig.heroMaxWidthPx)))
+            : undefined,
+        heroDesktopHeightPx:
+          typeof config.styleConfig.heroDesktopHeightPx === 'number' &&
+          Number.isFinite(config.styleConfig.heroDesktopHeightPx)
+            ? Math.max(160, Math.min(540, Math.round(config.styleConfig.heroDesktopHeightPx)))
+            : undefined,
+        heroMobileHeightPx:
+          typeof config.styleConfig.heroMobileHeightPx === 'number' &&
+          Number.isFinite(config.styleConfig.heroMobileHeightPx)
+            ? Math.max(120, Math.min(380, Math.round(config.styleConfig.heroMobileHeightPx)))
+            : undefined,
+        floatingHeightPx:
+          typeof config.styleConfig.floatingHeightPx === 'number' &&
+          Number.isFinite(config.styleConfig.floatingHeightPx)
+            ? Math.max(120, Math.min(420, Math.round(config.styleConfig.floatingHeightPx)))
+            : undefined,
+        heroStyle: config.styleConfig.heroStyle
+          ? normalizeHeroStyleConfig(config.styleConfig.heroStyle)
+          : undefined,
       }
     : {};
 
@@ -1017,7 +1218,118 @@ export async function saveCategoryBannerToFirestore(
       }),
     };
   }
+  const rawSecBanners = config.styleConfig?.secondaryBanners;
+  if (Array.isArray(rawSecBanners)) {
+    const safeSecList = [];
+    for (const sec of rawSecBanners.slice(0, 6)) {
+      const secImgRes = await sanitizeMediaForCloud(sec.image, 100_000);
+      const secVidRes = await sanitizeMediaForCloud(sec.videoUrl, 120_000);
+      if (secImgRes.skippedOversize || secVidRes.skippedOversize) skippedOversizeMedia = true;
+      safeSecList.push(
+        stripUndefinedDeep({
+          id: clampString(sec.id || 'cat-sec', 80),
+          isActive: sec.isActive !== false,
+          eyebrow: typeof sec.eyebrow === 'string' ? clampString(sec.eyebrow, 40) : '',
+          title: typeof sec.title === 'string' ? clampString(sec.title, 90) : '',
+          promoText: typeof sec.promoText === 'string' ? clampString(sec.promoText, 40) : '',
+          subtitle: typeof sec.subtitle === 'string' ? clampString(sec.subtitle, 80) : '',
+          ctaText: typeof sec.ctaText === 'string' ? clampString(sec.ctaText, 40) : '',
+          image: secImgRes.url,
+          mediaMode: sec.mediaMode === 'video' ? 'video' : undefined,
+          videoUrl: secVidRes.url || undefined,
+          videoLayout:
+            sec.videoLayout === 'thumbnail'
+              ? 'thumbnail'
+              : sec.videoLayout === 'background'
+                ? 'background'
+                : undefined,
+          videoCloudinary: sanitizeCloudinaryVideoConfig(sec.videoCloudinary),
+          redirectType:
+            sec.redirectType === 'product' || sec.redirectType === 'category'
+              ? sec.redirectType
+              : undefined,
+          productId: sec.productId ? clampString(sec.productId, 128) : undefined,
+          linkUrl: sec.linkUrl ? clampString(sec.linkUrl.trim(), 500) : undefined,
+          categoryId: sec.categoryId ? clampString(sec.categoryId.trim(), 80) : undefined,
+          bgColor: sanitizeHexColor(sec.bgColor),
+          bgColorEnd: sanitizeHexColor(sec.bgColorEnd),
+          titleColor: sanitizeHexColor(sec.titleColor),
+          accentColor: sanitizeHexColor(sec.accentColor),
+          eyebrowColor: sanitizeHexColor(sec.eyebrowColor),
+          desktopHeightPx:
+            typeof sec.desktopHeightPx === 'number' && Number.isFinite(sec.desktopHeightPx)
+              ? Math.max(72, Math.min(380, Math.round(sec.desktopHeightPx)))
+              : undefined,
+          widthPercent:
+            typeof sec.widthPercent === 'number' && Number.isFinite(sec.widthPercent)
+              ? Math.max(40, Math.min(100, Math.round(sec.widthPercent)))
+              : undefined,
+          aspectPreset:
+            sec.aspectPreset === '16/9' ||
+            sec.aspectPreset === '4/3' ||
+            sec.aspectPreset === '3/2' ||
+            sec.aspectPreset === '21/9' ||
+            sec.aspectPreset === '1/1' ||
+            sec.aspectPreset === '3/4'
+              ? sec.aspectPreset
+              : undefined,
+          colSpan:
+            typeof sec.colSpan === 'number' && Number.isFinite(sec.colSpan)
+              ? Math.max(1, Math.min(12, Math.round(sec.colSpan)))
+              : undefined,
+          heightWeight:
+            typeof sec.heightWeight === 'number' && Number.isFinite(sec.heightWeight)
+              ? Math.max(0.5, Math.min(3, Math.round(sec.heightWeight * 10) / 10))
+              : undefined,
+        })
+      );
+    }
+    safeStyleConfig = {
+      ...safeStyleConfig,
+      showSecondaryBanners: config.styleConfig?.showSecondaryBanners !== false,
+      secondaryBanners: safeSecList,
+    };
+  } else if (typeof config.styleConfig?.showSecondaryBanners === 'boolean') {
+    safeStyleConfig = {
+      ...safeStyleConfig,
+      showSecondaryBanners: config.styleConfig.showSecondaryBanners,
+    };
+  }
+  if (config.styleConfig?.desktopOverride) {
+    safeStyleConfig.desktopOverride = await sanitizeOverrideMediaDeep(
+      config.styleConfig.desktopOverride,
+      () => {
+        skippedOversizeMedia = true;
+      }
+    );
+  }
+  if (config.styleConfig?.mobileOverride) {
+    safeStyleConfig.mobileOverride = await sanitizeOverrideMediaDeep(
+      config.styleConfig.mobileOverride,
+      () => {
+        skippedOversizeMedia = true;
+      }
+    );
+  }
   safeStyleConfig = stripUndefinedDeep(safeStyleConfig);
+
+  const safeHeroCountdown = config.heroCountdown
+    ? {
+        enabled: Boolean(config.heroCountdown.enabled),
+        title: clampString(config.heroCountdown.title || '', 120),
+        expiresAt: clampString(config.heroCountdown.expiresAt || '', 80),
+        timerColor: config.heroCountdown.timerColor
+          ? normalizeFlashTimerColor(config.heroCountdown.timerColor)
+          : undefined,
+        timerOpacity:
+          typeof config.heroCountdown.timerOpacity === 'number' &&
+          Number.isFinite(config.heroCountdown.timerOpacity)
+            ? Math.max(0, Math.min(100, Math.round(config.heroCountdown.timerOpacity)))
+            : undefined,
+        bgColor: sanitizeHexColor(config.heroCountdown.bgColor),
+        bgColorEnd: sanitizeHexColor(config.heroCountdown.bgColorEnd),
+      }
+    : undefined;
 
   const payload: Record<string, unknown> = stripUndefinedDeep({
     categoryId,
@@ -1029,6 +1341,34 @@ export async function saveCategoryBannerToFirestore(
     heroDescription: clampString(config.heroDescription || '', 600),
     heroBackgroundImage: heroBgRes.url,
     heroSlides: safeHeroSlides,
+    heroAutoplaySeconds:
+      typeof config.heroAutoplaySeconds === 'number' &&
+      Number.isFinite(config.heroAutoplaySeconds)
+        ? Math.max(0, Math.min(60, Math.round(config.heroAutoplaySeconds)))
+        : undefined,
+    heroCountdown: safeHeroCountdown,
+    heroInactiveMode:
+      config.heroInactiveMode === 'product-grid'
+        ? 'product-grid'
+        : config.heroInactiveMode === 'hidden'
+          ? 'hidden'
+          : undefined,
+    heroReplacementGridTitle: config.heroReplacementGridTitle
+      ? clampString(config.heroReplacementGridTitle, 140)
+      : undefined,
+    heroReplacementGridSubtitle: config.heroReplacementGridSubtitle
+      ? clampString(config.heroReplacementGridSubtitle, 240)
+      : undefined,
+    heroReplacementProductIds: Array.isArray(config.heroReplacementProductIds)
+      ? config.heroReplacementProductIds
+          .filter((id): id is string => typeof id === 'string' && Boolean(id.trim()))
+          .slice(0, 8)
+      : undefined,
+    heroReplacementMaxItems:
+      typeof config.heroReplacementMaxItems === 'number' &&
+      Number.isFinite(config.heroReplacementMaxItems)
+        ? Math.max(2, Math.min(8, Math.round(config.heroReplacementMaxItems)))
+        : undefined,
     showFloatingCarousel: config.showFloatingCarousel !== false,
     floatingSlides: safeFloatingSlides,
     styleConfig: safeStyleConfig,
@@ -1057,8 +1397,29 @@ export async function saveCategoryBannerToFirestore(
     payload.heroSlides = (safeHeroSlides || []).map((s) => ({
       ...s,
       backgroundImage: s.backgroundImage.startsWith('data:') ? '' : s.backgroundImage,
+      mobileImage:
+        typeof s.mobileImage === 'string' && s.mobileImage.startsWith('data:')
+          ? ''
+          : s.mobileImage,
       videoUrl: s.videoUrl.startsWith('data:') ? '' : s.videoUrl,
+      mobileVideoUrl:
+        typeof s.mobileVideoUrl === 'string' && s.mobileVideoUrl.startsWith('data:')
+          ? ''
+          : s.mobileVideoUrl,
     }));
+  }
+
+  if (estimateUtf8Bytes(payload) > MAX_DOC_BYTES && Array.isArray(safeStyleConfig.secondaryBanners)) {
+    skippedOversizeMedia = true;
+    safeStyleConfig = {
+      ...safeStyleConfig,
+      secondaryBanners: (safeStyleConfig.secondaryBanners as Array<Record<string, unknown>>).map((b) => ({
+        ...b,
+        image: typeof b.image === 'string' && b.image.startsWith('data:') ? '' : b.image,
+        videoUrl: typeof b.videoUrl === 'string' && b.videoUrl.startsWith('data:') ? '' : b.videoUrl,
+      })),
+    };
+    payload.styleConfig = safeStyleConfig;
   }
 
   if (estimateUtf8Bytes(payload) > MAX_DOC_BYTES && rawVisualCard) {
@@ -1100,6 +1461,19 @@ export async function saveCategoryBannersMapToFirestore(
   return { skippedOversizeMedia };
 }
 
+export async function deleteCategoryBannerFromFirestore(
+  categoryId: string
+): Promise<void> {
+  if (!categoryId || categoryId === 'all') return;
+  const safeId = sanitizeId(categoryId, 'cat');
+  if (!safeId || safeId === 'all') return;
+  try {
+    await deleteDoc(doc(db, 'categoryBanners', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `categoryBanners/${safeId}`);
+  }
+}
+
 async function sanitizeStoreConfigData(
   id: 'heroBanner' | 'promoBanner' | 'seo' | 'settings',
   rawData: unknown
@@ -1116,28 +1490,137 @@ async function sanitizeStoreConfigData(
         ? await sanitizeMediaForCloud(slide.mobileImage, 140_000)
         : { url: '', skippedOversize: false };
       const vidRes = await sanitizeMediaForCloud(slide.videoUrl, 180_000);
+      const mobileVidRes = slide.mobileVideoUrl
+        ? await sanitizeMediaForCloud(slide.mobileVideoUrl, 150_000)
+        : { url: '', skippedOversize: false };
       if (
         imgRes.skippedOversize ||
         mobileImgRes.skippedOversize ||
-        vidRes.skippedOversize
+        vidRes.skippedOversize ||
+        mobileVidRes.skippedOversize
       ) {
         skippedOversizeMedia = true;
       }
       nextSlides.push({
         ...slide,
+        isActive: slide.isActive !== false,
+        redirectType:
+          slide.redirectType === 'product' || slide.redirectType === 'category'
+            ? slide.redirectType
+            : undefined,
         productId: slide.productId ? clampString(String(slide.productId).trim(), 128) : undefined,
         linkUrl: slide.linkUrl ? clampString(String(slide.linkUrl).trim(), 500) : undefined,
+        secondaryRedirectType:
+          slide.secondaryRedirectType === 'product' ||
+          slide.secondaryRedirectType === 'category'
+            ? slide.secondaryRedirectType
+            : undefined,
         secondaryProductId: slide.secondaryProductId
           ? clampString(String(slide.secondaryProductId).trim(), 128)
           : undefined,
         secondaryLinkUrl: slide.secondaryLinkUrl
           ? clampString(String(slide.secondaryLinkUrl).trim(), 500)
           : undefined,
-        image: imgRes.url || DEFAULT_FALLBACK_IMAGE,
-        mobileImage: mobileImgRes.url || undefined,
+        image: imgRes.url || '',
+        mobileImage: slide.mobileIndependent ? (mobileImgRes.url || undefined) : undefined,
         videoUrl: vidRes.url || '',
+        mobileVideoUrl: slide.mobileIndependent ? (mobileVidRes.url || undefined) : undefined,
+        videoLayout:
+          slide.videoLayout === 'thumbnail'
+            ? 'thumbnail'
+            : slide.videoLayout === 'background'
+              ? 'background'
+              : undefined,
+        videoCloudinary: sanitizeCloudinaryVideoConfig(slide.videoCloudinary),
+        mobileIndependent: slide.mobileIndependent === true ? true : undefined,
+        overlayLayout: sanitizeHeroOverlayLayout(slide.overlayLayout),
+        desktopOverride: slide.desktopOverride
+          ? await sanitizeOverrideMediaDeep(slide.desktopOverride, () => {
+              skippedOversizeMedia = true;
+            })
+          : undefined,
+        mobileOverride: slide.mobileOverride
+          ? await sanitizeOverrideMediaDeep(slide.mobileOverride, () => {
+              skippedOversizeMedia = true;
+            })
+          : undefined,
       });
     }
+
+    const nextSecondaryBanners = [];
+    if (Array.isArray(hero.secondaryBanners)) {
+      for (const sec of hero.secondaryBanners.slice(0, 6)) {
+        const secImgRes = await sanitizeMediaForCloud(sec.image, 120_000);
+        const secVidRes = await sanitizeMediaForCloud(sec.videoUrl, 120_000);
+        if (secImgRes.skippedOversize || secVidRes.skippedOversize) {
+          skippedOversizeMedia = true;
+        }
+        const secDesktopHeight =
+          typeof sec.desktopHeightPx === 'number' && Number.isFinite(sec.desktopHeightPx)
+            ? Math.max(72, Math.min(380, Math.round(sec.desktopHeightPx)))
+            : undefined;
+        const secWidthPct =
+          typeof sec.widthPercent === 'number' && Number.isFinite(sec.widthPercent)
+            ? Math.max(40, Math.min(100, Math.round(sec.widthPercent)))
+            : undefined;
+        const secAspect =
+          sec.aspectPreset === '16/9' ||
+          sec.aspectPreset === '4/3' ||
+          sec.aspectPreset === '3/2' ||
+          sec.aspectPreset === '21/9' ||
+          sec.aspectPreset === '1/1' ||
+          sec.aspectPreset === '3/4'
+            ? sec.aspectPreset
+            : undefined;
+        const secColSpan =
+          typeof sec.colSpan === 'number' && Number.isFinite(sec.colSpan)
+            ? Math.max(1, Math.min(12, Math.round(sec.colSpan)))
+            : undefined;
+        const secWeight =
+          typeof sec.heightWeight === 'number' && Number.isFinite(sec.heightWeight)
+            ? Math.max(0.5, Math.min(3, Math.round(sec.heightWeight * 10) / 10))
+            : undefined;
+        nextSecondaryBanners.push(
+          stripUndefinedDeep({
+            id: clampString(sec.id || 'hero-sec', 80),
+            isActive: sec.isActive !== false,
+            eyebrow: typeof sec.eyebrow === 'string' ? clampString(sec.eyebrow, 40) : '',
+            title: typeof sec.title === 'string' ? clampString(sec.title, 90) : '',
+            promoText: typeof sec.promoText === 'string' ? clampString(sec.promoText, 40) : '',
+            subtitle: typeof sec.subtitle === 'string' ? clampString(sec.subtitle, 80) : '',
+            ctaText: typeof sec.ctaText === 'string' ? clampString(sec.ctaText, 40) : '',
+            image: secImgRes.url,
+            mediaMode: sec.mediaMode === 'video' ? 'video' : undefined,
+            videoUrl: secVidRes.url || undefined,
+            videoLayout:
+              sec.videoLayout === 'thumbnail'
+                ? 'thumbnail'
+                : sec.videoLayout === 'background'
+                  ? 'background'
+                  : undefined,
+            videoCloudinary: sanitizeCloudinaryVideoConfig(sec.videoCloudinary),
+            redirectType:
+              sec.redirectType === 'product' || sec.redirectType === 'category'
+                ? sec.redirectType
+                : undefined,
+            productId: sec.productId ? clampString(String(sec.productId).trim(), 128) : undefined,
+            linkUrl: sec.linkUrl ? clampString(String(sec.linkUrl).trim(), 500) : undefined,
+            categoryId: sec.categoryId ? clampString(String(sec.categoryId).trim(), 80) : undefined,
+            bgColor: sanitizeHexColor(sec.bgColor),
+            bgColorEnd: sanitizeHexColor(sec.bgColorEnd),
+            titleColor: sanitizeHexColor(sec.titleColor),
+            accentColor: sanitizeHexColor(sec.accentColor),
+            eyebrowColor: sanitizeHexColor(sec.eyebrowColor),
+            desktopHeightPx: secDesktopHeight,
+            widthPercent: secWidthPct && secWidthPct < 100 ? secWidthPct : undefined,
+            aspectPreset: secAspect,
+            colSpan: secColSpan && secColSpan > 1 ? secColSpan : undefined,
+            heightWeight: secWeight && secWeight !== 1 ? secWeight : undefined,
+          })
+        );
+      }
+    }
+
     const safeReplacementIds = Array.isArray(hero.replacementProductIds)
       ? Array.from(
           new Set(
@@ -1150,10 +1633,16 @@ async function sanitizeStoreConfigData(
     const maxItems = Number(hero.replacementMaxItems);
     const payload = stripUndefinedDeep({
       ...hero,
+      style: normalizeHeroStyleConfig(hero.style),
       isActive: typeof hero.isActive === 'boolean' ? hero.isActive : true,
+      showSecondaryBanners:
+        typeof hero.showSecondaryBanners === 'boolean' ? hero.showSecondaryBanners : true,
+      ...(Array.isArray(hero.secondaryBanners)
+        ? { secondaryBanners: nextSecondaryBanners }
+        : {}),
       inactiveMode: hero.inactiveMode === 'hidden' ? 'hidden' : 'product-grid',
       replacementGridTitle:
-        typeof hero.replacementGridTitle === 'string' && hero.replacementGridTitle.trim()
+        typeof hero.replacementGridTitle === 'string'
           ? clampString(hero.replacementGridTitle.trim(), 140)
           : undefined,
       replacementGridSubtitle:
@@ -1164,6 +1653,16 @@ async function sanitizeStoreConfigData(
         safeReplacementIds && safeReplacementIds.length > 0 ? safeReplacementIds : undefined,
       replacementMaxItems: maxItems === 6 || maxItems === 8 ? maxItems : 4,
       slides: nextSlides,
+      desktopOverride: hero.desktopOverride
+        ? await sanitizeOverrideMediaDeep(hero.desktopOverride, () => {
+            skippedOversizeMedia = true;
+          })
+        : undefined,
+      mobileOverride: hero.mobileOverride
+        ? await sanitizeOverrideMediaDeep(hero.mobileOverride, () => {
+            skippedOversizeMedia = true;
+          })
+        : undefined,
     }) as unknown as Record<string, unknown>;
     return { data: payload, skippedOversizeMedia };
   }
@@ -1183,8 +1682,20 @@ async function sanitizeStoreConfigData(
       const isFree = Boolean(item.isFreeCard);
       return {
         ...item,
+        redirectType:
+          item.redirectType === 'product' || item.redirectType === 'category'
+            ? item.redirectType
+            : undefined,
         isFreeCard: isFree || undefined,
-        productId: isFree ? undefined : item.productId,
+        productId:
+          item.redirectType === 'category'
+            ? undefined
+            : item.productId
+              ? clampString(String(item.productId).trim(), 128)
+              : undefined,
+        categoryId: item.categoryId
+          ? clampString(String(item.categoryId).trim(), 120)
+          : undefined,
         customPrice:
           typeof item.customPrice === 'number' &&
           Number.isFinite(item.customPrice) &&
@@ -1198,11 +1709,26 @@ async function sanitizeStoreConfigData(
             ? Math.round(item.customOriginalPrice)
             : undefined,
         linkUrl: item.linkUrl ? clampString(item.linkUrl.trim(), 500) : undefined,
-        image:
-          imgRes.url ||
-          (isFree && vidRes.url ? '' : isFree ? '' : DEFAULT_FALLBACK_IMAGE),
+        image: imgRes.url || '',
         videoUrl: vidRes.url || '',
+        videoLayout:
+          item.videoLayout === 'thumbnail'
+            ? 'thumbnail'
+            : item.videoLayout === 'background'
+              ? 'background'
+              : undefined,
+        videoCloudinary: sanitizeCloudinaryVideoConfig(item.videoCloudinary),
         images: safeImgs.length > 0 ? safeImgs : undefined,
+        desktopOverride: item.desktopOverride
+          ? await sanitizeOverrideMediaDeep(item.desktopOverride, () => {
+              skippedOversizeMedia = true;
+            })
+          : undefined,
+        mobileOverride: item.mobileOverride
+          ? await sanitizeOverrideMediaDeep(item.mobileOverride, () => {
+              skippedOversizeMedia = true;
+            })
+          : undefined,
       };
     };
 
@@ -1220,9 +1746,38 @@ async function sanitizeStoreConfigData(
       nextBlocks.push({
         ...block,
         isHidden: block.isHidden ? true : undefined,
+        bgOpacity:
+          typeof block.bgOpacity === 'number' && Number.isFinite(block.bgOpacity)
+            ? Math.max(0, Math.min(1, Number(block.bgOpacity.toFixed(2))))
+            : undefined,
+        bgNoShadow: block.bgNoShadow ? true : undefined,
+        mediaHeightPx:
+          typeof block.mediaHeightPx === 'number' && Number.isFinite(block.mediaHeightPx)
+            ? Math.max(88, Math.min(360, Math.round(block.mediaHeightPx)))
+            : undefined,
         items: blockItems,
+        desktopOverride: block.desktopOverride
+          ? await sanitizeOverrideMediaDeep(block.desktopOverride, () => {
+              skippedOversizeMedia = true;
+            })
+          : undefined,
+        mobileOverride: block.mobileOverride
+          ? await sanitizeOverrideMediaDeep(block.mobileOverride, () => {
+              skippedOversizeMedia = true;
+            })
+          : undefined,
       });
     }
+
+    const validSectionsOrder = ['hero', 'pirata-plus', 'promo-blocks'];
+    const safeSectionsOrder = Array.isArray(promo.homeSectionsOrder)
+      ? promo.homeSectionsOrder.filter(
+          (s, idx, arr) =>
+            typeof s === 'string' &&
+            validSectionsOrder.includes(s) &&
+            arr.indexOf(s) === idx
+        )
+      : undefined;
 
     const payload = stripUndefinedDeep({
       desktopColumns: promo.desktopColumns,
@@ -1236,6 +1791,23 @@ async function sanitizeStoreConfigData(
       visualCategoriesSectionStyle: sanitizeVisualCategoriesSectionStyle(
         promo.visualCategoriesSectionStyle
       ),
+      pirataPlusBanner: promo.pirataPlusBanner
+        ? sanitizePirataPlusConfig(promo.pirataPlusBanner)
+        : undefined,
+      homeSectionsOrder:
+        safeSectionsOrder && safeSectionsOrder.length > 0
+          ? safeSectionsOrder
+          : undefined,
+      desktopOverride: promo.desktopOverride
+        ? await sanitizeOverrideMediaDeep(promo.desktopOverride, () => {
+            skippedOversizeMedia = true;
+          })
+        : undefined,
+      mobileOverride: promo.mobileOverride
+        ? await sanitizeOverrideMediaDeep(promo.mobileOverride, () => {
+            skippedOversizeMedia = true;
+          })
+        : undefined,
     }) as unknown as Record<string, unknown>;
 
     if (estimateUtf8Bytes(payload) > MAX_DOC_BYTES) {

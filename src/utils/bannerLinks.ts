@@ -162,6 +162,32 @@ export function findProductByBannerMedia(
   return undefined;
 }
 
+export type BannerRedirectType = 'product' | 'category';
+
+export function inferBannerRedirectType(options: {
+  redirectType?: BannerRedirectType;
+  productId?: string;
+  categoryId?: string;
+  linkUrl?: string;
+}): BannerRedirectType {
+  if (options.redirectType === 'product' || options.redirectType === 'category') {
+    return options.redirectType;
+  }
+  const hasExplicitProd =
+    Boolean((options.productId || '').trim()) ||
+    Boolean(extractProductIdFromLink(options.linkUrl));
+  if (hasExplicitProd) {
+    return 'product';
+  }
+  if ((options.categoryId || '').trim()) {
+    return 'category';
+  }
+  if (extractCategoryIdFromLink(options.linkUrl)) {
+    return 'category';
+  }
+  return 'category';
+}
+
 export type ResolvedBannerDestination =
   | { type: 'product'; product: Product; href: string }
   | { type: 'link'; href: string; kind: 'external' | 'hash' | 'internal' }
@@ -170,6 +196,7 @@ export type ResolvedBannerDestination =
 export function resolveBannerDestination(
   products: Product[],
   options: {
+    redirectType?: BannerRedirectType;
     productId?: string;
     linkUrl?: string;
     categoryId?: string;
@@ -181,6 +208,45 @@ export function resolveBannerDestination(
   const directProductId = (options.productId || '').trim();
   const linkProductId = extractProductIdFromLink(options.linkUrl);
   const resolvedProductId = directProductId || linkProductId;
+  const linkCategoryId = extractCategoryIdFromLink(options.linkUrl);
+  const cleanCategory = (options.categoryId || linkCategoryId || '').trim();
+  const safeLink = sanitizeBannerLinkUrl(options.linkUrl);
+
+  if (options.redirectType === 'category') {
+    if (safeLink?.kind === 'external') {
+      return {
+        type: 'link',
+        href: safeLink.href,
+        kind: 'external',
+      };
+    }
+    if (
+      safeLink?.kind === 'hash' &&
+      (safeLink.href.toLowerCase() === '#ofertas' ||
+        safeLink.href.toLowerCase() === '#offers')
+    ) {
+      return {
+        type: 'link',
+        href: safeLink.href,
+        kind: 'hash',
+      };
+    }
+    if (cleanCategory) {
+      return {
+        type: 'category',
+        categoryId: cleanCategory,
+        href: buildCategoryHref(cleanCategory),
+      };
+    }
+    if (safeLink) {
+      return {
+        type: 'link',
+        href: safeLink.href,
+        kind: safeLink.kind,
+      };
+    }
+    return null;
+  }
 
   if (resolvedProductId) {
     const matched = products.find((p) => p.id === resolvedProductId);
@@ -193,8 +259,14 @@ export function resolveBannerDestination(
     }
   }
 
-  const safeLink = sanitizeBannerLinkUrl(options.linkUrl);
   if (safeLink) {
+    if (linkCategoryId && !resolvedProductId) {
+      return {
+        type: 'category',
+        categoryId: linkCategoryId,
+        href: buildCategoryHref(linkCategoryId),
+      };
+    }
     return {
       type: 'link',
       href: safeLink.href,
@@ -202,10 +274,19 @@ export function resolveBannerDestination(
     };
   }
 
+  if (options.redirectType !== 'product' && cleanCategory && cleanCategory !== 'all') {
+    return {
+      type: 'category',
+      categoryId: cleanCategory,
+      href: buildCategoryHref(cleanCategory),
+    };
+  }
+
   if (options.matchByImage) {
     const byMedia = findProductByBannerMedia(products, {
       image: options.image,
       title: options.title,
+      categoryId: cleanCategory || undefined,
     });
     if (byMedia) {
       return {
@@ -216,7 +297,6 @@ export function resolveBannerDestination(
     }
   }
 
-  const cleanCategory = (options.categoryId || '').trim();
   if (cleanCategory) {
     return {
       type: 'category',

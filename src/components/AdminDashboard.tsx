@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   LayoutDashboard,
   Package,
@@ -40,8 +40,12 @@ import {
   KeyRound,
   MessageSquare,
   LayoutGrid,
+  Layers,
+  Monitor,
   Palette,
   Zap,
+  Store,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { OptimizedImage } from './OptimizedImage';
 import { ProductCardCustomizerEditor } from './ProductCardCustomizerModal';
@@ -113,15 +117,58 @@ import {
   HeroBannerSettings,
 } from '../config/heroBannerConfig';
 import { AdminOverview } from './admin/AdminOverview';
-import { AdminOrdersView } from './admin/AdminOrdersView';
-import { AdminCustomersView, AdminSettingsView } from './admin/AdminCustomersAndSettings';
-import { AdminSeoEditor } from './admin/AdminSeoEditor';
-import { AdminCategoryBannersEditor } from './admin/AdminCategoryBannersEditor';
-import { AdminBannersStudioPanel } from './admin/AdminBannersStudioPanel';
-import { AdminEmailTemplatesEditor } from './admin/AdminEmailTemplatesEditor';
-import { AdminEmailCredentialsPanel } from './admin/AdminEmailCredentialsPanel';
-import { AdminPirataInfoView } from './admin/AdminPirataInfoView';
-import { AdminQuestionsPanel } from './admin/AdminQuestionsPanel';
+
+const AdminOrdersView = lazy(() =>
+  import('./admin/AdminOrdersView').then((m) => ({ default: m.AdminOrdersView }))
+);
+const AdminCustomersView = lazy(() =>
+  import('./admin/AdminCustomersAndSettings').then((m) => ({ default: m.AdminCustomersView }))
+);
+const AdminSettingsView = lazy(() =>
+  import('./admin/AdminCustomersAndSettings').then((m) => ({ default: m.AdminSettingsView }))
+);
+const AdminSeoEditor = lazy(() =>
+  import('./admin/AdminSeoEditor').then((m) => ({ default: m.AdminSeoEditor }))
+);
+const AdminCategoryBannersEditor = lazy(() =>
+  import('./admin/AdminCategoryBannersEditor').then((m) => ({
+    default: m.AdminCategoryBannersEditor,
+  }))
+);
+const AdminBannersStudioPanel = lazy(() =>
+  import('./admin/AdminBannersStudioPanel').then((m) => ({
+    default: m.AdminBannersStudioPanel,
+  }))
+);
+const AdminEmailTemplatesEditor = lazy(() =>
+  import('./admin/AdminEmailTemplatesEditor').then((m) => ({
+    default: m.AdminEmailTemplatesEditor,
+  }))
+);
+const AdminEmailCredentialsPanel = lazy(() =>
+  import('./admin/AdminEmailCredentialsPanel').then((m) => ({
+    default: m.AdminEmailCredentialsPanel,
+  }))
+);
+const AdminPirataInfoView = lazy(() =>
+  import('./admin/AdminPirataInfoView').then((m) => ({ default: m.AdminPirataInfoView }))
+);
+const AdminQuestionsPanel = lazy(() =>
+  import('./admin/AdminQuestionsPanel').then((m) => ({ default: m.AdminQuestionsPanel }))
+);
+
+const AdminModuleFallback: React.FC<{ label?: string }> = ({
+  label = 'Cargando módulo...',
+}) => (
+  <div
+    role="status"
+    aria-live="polite"
+    className="flex flex-col items-center justify-center min-h-[280px] gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-xs font-semibold text-slate-500 dark:text-slate-400"
+  >
+    <Loader2 className="w-6 h-6 animate-spin text-[#4BA2B6]" />
+    <span>{label}</span>
+  </div>
+);
 import {
   mergeOrderEmailTemplates,
   OrderEmailTemplate,
@@ -130,7 +177,9 @@ import {
 import {
   DEFAULT_PROMO_BANNER_CONFIG,
   PromoBannerGridConfig,
+  clampBenefitStripCount,
   resolvePromoGridBlocks,
+  sanitizePirataPlusConfig,
   savePromoBannerConfig,
   syncConfigWithBlocks,
 } from './PromoBannerGrid';
@@ -175,11 +224,21 @@ interface AdminDashboardProps {
   seoSettings?: SeoSettings;
   onSaveSeoSettings?: (next: SeoSettings) => void;
   heroBannerSettings?: HeroBannerSettings;
-  onSaveHeroBannerSettings?: (next: HeroBannerSettings) => void;
+  onSaveHeroBannerSettings?: (
+    next: HeroBannerSettings,
+    options?: { silent?: boolean; skipCloud?: boolean }
+  ) => void;
   promoBannerConfig?: PromoBannerGridConfig;
-  onSavePromoBannerConfig?: (next: PromoBannerGridConfig) => void;
+  onSavePromoBannerConfig?: (
+    next: PromoBannerGridConfig,
+    options?: { silent?: boolean; skipCloud?: boolean }
+  ) => void;
   categoryBannersMap?: CategoryBannersMap;
-  onSaveCategoryBannersMap?: (next: CategoryBannersMap, silent?: boolean) => void;
+  onSaveCategoryBannersMap?: (
+    next: CategoryBannersMap,
+    silent?: boolean,
+    skipCloud?: boolean
+  ) => void;
   storeSettings?: StoreSettings;
   onSaveStoreSettings?: (next: StoreSettings) => void;
   onUpdateOrderStatus: (orderId: string, status: Order['status']) => void;
@@ -371,13 +430,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // SPA Navigation & Mobile Collapsible Sidebar
   const [activeSection, setActiveSection] = useState<AdminSection>('dashboard');
   const [activeBannerTab, setActiveBannerTab] = useState<
-    'hero' | 'promo' | 'category'
-  >('hero');
+    | 'hero-main'
+    | 'hero-grid'
+    | 'pirata-plus'
+    | 'promo-blocks'
+    | 'home-categories'
+    | 'category'
+  >('hero-main');
   const [selectedCategoryBannerId, setSelectedCategoryBannerId] = useState<
     string | null
   >(null);
   const [catalogMenuExpanded, setCatalogMenuExpanded] = useState(true);
+  const [bannersMenuExpanded, setBannersMenuExpanded] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileSidebarOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileSidebarOpen]);
 
   const isDashboardMountedRef = useRef(true);
   const seoAbortRef = useRef<AbortController | null>(null);
@@ -649,7 +723,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return Array.from(map.values()).sort((a, b) => b.totalSpent - a.totalSpent);
   }, [storefrontOrders]);
 
-  const selectableCategories = categories.filter((c) => c.id !== 'all');
+  const selectableCategories = useMemo(
+    () => categories.filter((c) => c.id !== 'all'),
+    [categories]
+  );
   const firstCatId = selectableCategories[0]?.id || 'electronica';
 
   // --- Product Catalog List Filters & Inline Quick Edit ---
@@ -1830,59 +1907,117 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     showToast(`Categoría "${label}" creada`);
   };
 
-  const pendingOrdersCount = allOrders.filter(
-    (o) => o.status === 'Pendiente' || o.status === 'En preparación' || o.status === 'Preparando envío'
-  ).length;
-  const pendingQuestionsCount = mergedAdminQuestions.filter(
-    (q) => !q.answer || !q.answer.trim()
-  ).length;
+  const pendingOrdersCount = useMemo(
+    () =>
+      allOrders.filter(
+        (o) =>
+          o.status === 'Pendiente' ||
+          o.status === 'En preparación' ||
+          o.status === 'Preparando envío'
+      ).length,
+    [allOrders]
+  );
+  const pendingQuestionsCount = useMemo(
+    () => mergedAdminQuestions.filter((q) => !q.answer || !q.answer.trim()).length,
+    [mergedAdminQuestions]
+  );
 
   const isCatalogSection = activeSection.startsWith('catalog-');
+  const isBannersSection = activeSection === 'banners';
 
   const promoBlocksCount = useMemo(
     () => resolvePromoGridBlocks(promoBannerConfig).length,
     [promoBannerConfig]
   );
 
-  const navigateTo = (
-    section: AdminSection | 'banners-home' | 'banners-category'
-  ) => {
-    if (section === 'banners-home') {
-      setActiveSection('banners');
-      setActiveBannerTab('hero');
-    } else if (section === 'banners-category') {
-      setActiveSection('banners');
-      setActiveBannerTab('category');
-    } else {
-      setActiveSection(section);
-      if (section.startsWith('catalog-')) {
-        setCatalogMenuExpanded(true);
+  const benefitStripStatusLabel = useMemo(() => {
+    const p = sanitizePirataPlusConfig(promoBannerConfig.pirataPlusBanner);
+    const h = clampBenefitStripCount(p.homeCount, p.enabled === false ? 0 : 1);
+    const c = clampBenefitStripCount(p.categoryCount, p.enabled === false ? 0 : 1);
+    return h === 0 && c === 0 ? 'OFF' : `P:${h} · C:${c}`;
+  }, [promoBannerConfig.pirataPlusBanner]);
+
+  const navigateTo = useCallback(
+    (section: AdminSection | 'banners-home' | 'banners-category') => {
+      if (section === 'banners-home') {
+        setActiveSection('banners');
+        setActiveBannerTab('hero-main');
+        setBannersMenuExpanded(true);
+      } else if (section === 'banners-category') {
+        setActiveSection('banners');
+        setActiveBannerTab('category');
+        setBannersMenuExpanded(true);
+      } else {
+        setActiveSection(section);
+        if (section.startsWith('catalog-')) {
+          setCatalogMenuExpanded(true);
+        } else if (section === 'banners') {
+          setBannersMenuExpanded(true);
+        }
       }
-    }
-    setMobileSidebarOpen(false);
+      setMobileSidebarOpen(false);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    },
+    []
+  );
+
+  const navigateToBannerTab = useCallback(
+    (
+      tab:
+        | 'hero-main'
+        | 'hero-grid'
+        | 'pirata-plus'
+        | 'promo-blocks'
+        | 'home-categories'
+        | 'category'
+    ) => {
+      setActiveBannerTab(tab);
+      setActiveSection('banners');
+      setBannersMenuExpanded(true);
+      setMobileSidebarOpen(false);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    },
+    []
+  );
+
+  const openCreateNewProduct = () => {
+    resetProductForm();
+    navigateTo('catalog-create');
   };
 
   const breadcrumbLabels: Record<AdminSection, string> = {
-    dashboard: 'Inicio',
+    dashboard: 'Principal / Inicio',
     'catalog-list': 'Catálogo / Editar productos',
-    'catalog-create': editingProductId ? 'Catálogo / Editar producto' : 'Catálogo / Agregar producto',
+    'catalog-create': editingProductId
+      ? 'Catálogo / Editar producto'
+      : 'Catálogo / Agregar producto',
     'catalog-bulk': 'Catálogo / Carga Masiva',
     'catalog-images': 'Catálogo / Galería de Imágenes',
     'catalog-categories': 'Catálogo / Categorías',
-    orders: 'Ventas y Pedidos',
-    questions: 'Preguntas y Respuestas',
-    customers: 'Clientes',
+    orders: 'Operación / Ventas y Pedidos',
+    questions: 'Operación / Preguntas y Respuestas',
+    customers: 'Operación / Clientes',
     banners:
-      activeBannerTab === 'hero'
-        ? 'Gestión de Banners / Portada (Hero)'
-        : activeBannerTab === 'promo'
-        ? 'Gestión de Banners / Bloques Promo'
-        : 'Gestión de Banners / Categorías',
-    'email-templates': 'Plantillas de Email',
-    'email-credentials': 'Proveedores de Email',
-    'pirata-info': 'Datos del Pirata',
-    seo: 'SEO y Metaetiquetas',
-    settings: 'Configuración',
+      activeBannerTab === 'hero-main'
+        ? 'Diseño / Banners / Banner Hero'
+        : activeBannerTab === 'hero-grid'
+        ? 'Diseño / Banners / Cuadrícula 4 Bloques'
+        : activeBannerTab === 'pirata-plus'
+        ? 'Diseño / Banners / Franjas Beneficios'
+        : activeBannerTab === 'promo-blocks'
+        ? 'Diseño / Banners / Bloques Promo'
+        : activeBannerTab === 'home-categories'
+        ? 'Diseño / Banners / Categorías en Portada'
+        : 'Diseño / Banners / Por Categoría',
+    'email-templates': 'Comunicación / Plantillas de Email',
+    'email-credentials': 'Comunicación / Proveedores de Email',
+    'pirata-info': 'Tienda / Datos del Pirata',
+    seo: 'Diseño / SEO y Metaetiquetas',
+    settings: 'Tienda / Configuración',
   };
 
   const formatMoney = (amount: number) => {
@@ -1914,232 +2049,341 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
 
-        {/* Navigation Links */}
-        <nav className="space-y-1 text-xs font-semibold">
-          {/* 1. Inicio */}
-          <button
-            type="button"
-            onClick={() => navigateTo('dashboard')}
-            className={`w-full min-h-[42px] flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors cursor-pointer ${
-              activeSection === 'dashboard'
-                ? 'bg-[#0EA5E9] text-white'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <LayoutDashboard className="w-4 h-4 shrink-0" />
-            <span>Inicio</span>
-          </button>
-
-          {/* 2. Catálogo de Productos (Expandable) */}
+        {/* Hierarchical Navigation Links */}
+        <nav aria-label="Navegación principal del panel" className="space-y-5 text-xs font-semibold">
+          {/* Grupo 1: Principal */}
           <div className="space-y-1">
+            <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              Principal
+            </p>
+            <button
+              type="button"
+              onClick={() => navigateTo('dashboard')}
+              className={`w-full min-h-[40px] flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer ${
+                activeSection === 'dashboard'
+                  ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <LayoutDashboard className="w-4 h-4 shrink-0" />
+              <span>Inicio</span>
+            </button>
+          </div>
+
+          {/* Grupo 2: Operación y Ventas */}
+          <div className="space-y-1">
+            <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              Operación
+            </p>
+            <button
+              type="button"
+              onClick={() => navigateTo('orders')}
+              className={`w-full min-h-[40px] flex items-center justify-between px-3 py-2 rounded-lg transition-colors cursor-pointer ${
+                activeSection === 'orders'
+                  ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <ShoppingBag className="w-4 h-4 shrink-0" />
+                <span className="truncate">Ventas y Pedidos</span>
+              </span>
+              {pendingOrdersCount > 0 && (
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums shrink-0 ${
+                    activeSection === 'orders'
+                      ? 'bg-[#4BA2B6]/15 text-[#4BA2B6] border border-[#4BA2B6]/30'
+                      : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                  }`}
+                >
+                  {pendingOrdersCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateTo('questions')}
+              className={`w-full min-h-[40px] flex items-center justify-between px-3 py-2 rounded-lg transition-colors cursor-pointer ${
+                activeSection === 'questions'
+                  ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <MessageSquare className="w-4 h-4 shrink-0" />
+                <span className="truncate">Preguntas</span>
+              </span>
+              {pendingQuestionsCount > 0 && (
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums shrink-0 ${
+                    activeSection === 'questions'
+                      ? 'bg-[#4BA2B6]/15 text-[#4BA2B6] border border-[#4BA2B6]/30'
+                      : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                  }`}
+                >
+                  {pendingQuestionsCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateTo('customers')}
+              className={`w-full min-h-[40px] flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer ${
+                activeSection === 'customers'
+                  ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <Users className="w-4 h-4 shrink-0" />
+              <span>Clientes</span>
+            </button>
+          </div>
+
+          {/* Grupo 3: Catálogo (Accordion con todos los submódulos) */}
+          <div className="space-y-1">
+            <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              Catálogo
+            </p>
             <button
               type="button"
               onClick={() => setCatalogMenuExpanded((prev) => !prev)}
               aria-expanded={catalogMenuExpanded}
-              className={`w-full min-h-[42px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg transition-colors cursor-pointer ${
+              className={`w-full min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg transition-colors cursor-pointer ${
                 isCatalogSection
                   ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
                   : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
               }`}
             >
-              <span className="flex items-center gap-3">
-                <Package className="w-4 h-4 shrink-0 text-[#0EA5E9]" />
-                <span>Catálogo de Productos</span>
+              <span className="flex items-center gap-3 min-w-0">
+                <Package className="w-4 h-4 shrink-0 text-[#4BA2B6]" />
+                <span className="truncate">Catálogo de Productos</span>
               </span>
               <ChevronDown
-                className={`w-4 h-4 transition-transform ${
+                className={`w-4 h-4 shrink-0 transition-transform ${
                   catalogMenuExpanded ? 'rotate-180' : ''
                 }`}
               />
             </button>
 
             {catalogMenuExpanded && (
-              <div className="pl-4 space-y-1">
+              <div className="pl-3 ml-3 border-l border-slate-200 dark:border-slate-800 space-y-1">
                 <button
                   type="button"
                   onClick={() => navigateTo('catalog-list')}
-                  className={`w-full min-h-[38px] flex items-center justify-between px-3 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                  className={`w-full min-h-[36px] flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                     activeSection === 'catalog-list'
-                      ? 'bg-[#0EA5E9] text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-[#4BA2B6]'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Editar productos</span>
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Editar productos</span>
                   </span>
-                  <span className="tabular-nums opacity-80">{products.length}</span>
+                  <span className="tabular-nums opacity-80 shrink-0">{products.length}</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => navigateTo('catalog-create')}
-                  className={`w-full min-h-[38px] flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                  onClick={openCreateNewProduct}
+                  className={`w-full min-h-[36px] flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                     activeSection === 'catalog-create'
-                      ? 'bg-[#0EA5E9] text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-[#4BA2B6]'
                   }`}
                 >
-                  <PackagePlus className="w-3.5 h-3.5" />
-                  <span>{editingProductId ? 'Editar producto' : 'Agregar producto'}</span>
+                  <span className="flex items-center gap-2 min-w-0">
+                    <PackagePlus className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Agregar producto</span>
+                  </span>
+                  {editingProductId && activeSection === 'catalog-create' && (
+                    <span className="text-[10px] font-bold text-[#4BA2B6] shrink-0">Ed.</span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigateTo('catalog-bulk')}
+                  className={`w-full min-h-[36px] flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                    activeSection === 'catalog-bulk'
+                      ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-[#4BA2B6]'
+                  }`}
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Carga masiva</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigateTo('catalog-images')}
+                  className={`w-full min-h-[36px] flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                    activeSection === 'catalog-images'
+                      ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-[#4BA2B6]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Upload className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Galería de imágenes</span>
+                  </span>
+                  <span className="tabular-nums opacity-80 shrink-0">{uploadedImages.length}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => navigateTo('catalog-categories')}
-                  className={`w-full min-h-[38px] flex items-center justify-between px-3 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                  className={`w-full min-h-[36px] flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                     activeSection === 'catalog-categories'
-                      ? 'bg-[#0EA5E9] text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-[#4BA2B6]'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <FolderTree className="w-3.5 h-3.5" />
-                    <span>Categorías</span>
+                  <span className="flex items-center gap-2 min-w-0">
+                    <FolderTree className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Categorías</span>
                   </span>
-                  <span className="tabular-nums opacity-80">{selectableCategories.length}</span>
+                  <span className="tabular-nums opacity-80 shrink-0">
+                    {selectableCategories.length}
+                  </span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* 3. Ventas y Pedidos */}
-          <button
-            type="button"
-            onClick={() => navigateTo('orders')}
-            className={`w-full min-h-[42px] flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors cursor-pointer ${
-              activeSection === 'orders'
-                ? 'bg-[#0EA5E9] text-white'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <span className="flex items-center gap-3">
-              <ShoppingBag className="w-4 h-4 shrink-0" />
-              <span>Ventas y Pedidos</span>
-            </span>
-            {pendingOrdersCount > 0 && (
-              <span
-                className={`px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums ${
-                  activeSection === 'orders'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                }`}
-              >
-                {pendingOrdersCount}
+          {/* Grupo 4: Diseño y Marketing */}
+          <div className="space-y-1">
+            <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              Diseño y Marketing
+            </p>
+            <button
+              type="button"
+              onClick={() => setBannersMenuExpanded((prev) => !prev)}
+              aria-expanded={bannersMenuExpanded}
+              className={`w-full min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg transition-colors cursor-pointer ${
+                isBannersSection
+                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <Images className="w-4 h-4 shrink-0 text-[#4BA2B6]" />
+                <span className="truncate">Gestión de Banners</span>
               </span>
-            )}
-          </button>
-
-          {/* 3A-2. Preguntas y Respuestas */}
-          <button
-            type="button"
-            onClick={() => navigateTo('questions')}
-            className={`w-full min-h-[42px] flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors cursor-pointer ${
-              activeSection === 'questions'
-                ? 'bg-[#0EA5E9] text-white'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <MessageSquare className="w-4 h-4 shrink-0" />
-              <span className="truncate">Preguntas</span>
-            </span>
-            {pendingQuestionsCount > 0 && (
-              <span
-                className={`px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums ${
-                  activeSection === 'questions'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+              <ChevronDown
+                className={`w-4 h-4 shrink-0 transition-transform ${
+                  bannersMenuExpanded ? 'rotate-180' : ''
                 }`}
-              >
-                {pendingQuestionsCount}
-              </span>
+              />
+            </button>
+
+            {bannersMenuExpanded && (
+              <div className="pl-3 ml-3 border-l border-slate-200 dark:border-slate-800 space-y-1">
+                {(
+                  [
+                    { id: 'hero-main', label: 'Banner Hero', icon: Images },
+                    { id: 'hero-grid', label: 'Cuadrícula 4 Bloques', icon: Monitor },
+                    { id: 'pirata-plus', label: 'Franjas Beneficios', icon: Sparkles },
+                    { id: 'promo-blocks', label: 'Bloques Promo', icon: LayoutGrid },
+                    { id: 'home-categories', label: 'Cat. en Portada', icon: Layers },
+                    { id: 'category', label: 'Por Categoría', icon: SlidersHorizontal },
+                  ] as const
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const isActiveSub =
+                    activeSection === 'banners' && activeBannerTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => navigateToBannerTab(item.id)}
+                      className={`w-full min-h-[36px] flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                        isActiveSub
+                          ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-[#4BA2B6]'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
-          </button>
 
-          {/* 3B. Plantillas de Email */}
-          <button
-            type="button"
-            onClick={() => navigateTo('email-templates')}
-            className={`w-full min-h-[42px] flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              activeSection === 'email-templates'
-                ? 'bg-[#0EA5E9] text-white'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <Mail className="w-4 h-4 shrink-0" />
-            <span className="truncate">Plantillas de Email</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('seo')}
+              className={`w-full min-h-[40px] flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer ${
+                activeSection === 'seo'
+                  ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <Globe className="w-4 h-4 shrink-0" />
+              <span className="truncate">SEO y Metaetiquetas</span>
+            </button>
+          </div>
 
-          {/* 3C. Proveedores de Email (Resend / SendGrid) */}
-          <button
-            type="button"
-            onClick={() => navigateTo('email-credentials')}
-            className={`w-full min-h-[42px] flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              activeSection === 'email-credentials'
-                ? 'bg-[#0EA5E9] text-white'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <KeyRound className="w-4 h-4 shrink-0" />
-            <span className="truncate">Proveedores de Email</span>
-          </button>
+          {/* Grupo 5: Comunicación y Tienda */}
+          <div className="space-y-1">
+            <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              Comunicación y Tienda
+            </p>
+            <button
+              type="button"
+              onClick={() => navigateTo('email-templates')}
+              className={`w-full min-h-[40px] flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer ${
+                activeSection === 'email-templates'
+                  ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <Mail className="w-4 h-4 shrink-0" />
+              <span className="truncate">Plantillas de Email</span>
+            </button>
 
-          {/* 4. Clientes */}
-          <button
-            type="button"
-            onClick={() => navigateTo('customers')}
-            className={`w-full min-h-[42px] flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors cursor-pointer ${
-              activeSection === 'customers'
-                ? 'bg-[#0EA5E9] text-white'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <Users className="w-4 h-4 shrink-0" />
-            <span>Clientes</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('email-credentials')}
+              className={`w-full min-h-[40px] flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer ${
+                activeSection === 'email-credentials'
+                  ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <KeyRound className="w-4 h-4 shrink-0" />
+              <span className="truncate">Proveedores de Email</span>
+            </button>
 
-          {/* 5. Centro Unificado de Banners (Hero, Promo y Categorías) */}
-          <button
-            type="button"
-            onClick={() => navigateTo('banners')}
-            className={`w-full min-h-[42px] flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              activeSection === 'banners'
-                ? 'bg-[#0EA5E9] text-white'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <Images className="w-4 h-4 shrink-0" />
-            <span className="truncate">Gestión de Banners</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('pirata-info')}
+              className={`w-full min-h-[40px] flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer ${
+                activeSection === 'pirata-info'
+                  ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <Store className="w-4 h-4 shrink-0" />
+              <span className="truncate">Datos del Pirata</span>
+            </button>
 
-          {/* 7. SEO y Metaetiquetas */}
-          <button
-            type="button"
-            onClick={() => navigateTo('seo')}
-            className={`w-full min-h-[42px] flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors cursor-pointer ${
-              activeSection === 'seo'
-                ? 'bg-[#0EA5E9] text-white'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <Globe className="w-4 h-4 shrink-0" />
-            <span>SEO y Metaetiquetas</span>
-          </button>
-
-          {/* 8. Configuración */}
-          <button
-            type="button"
-            onClick={() => navigateTo('settings')}
-            className={`w-full min-h-[42px] flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors cursor-pointer ${
-              activeSection === 'settings'
-                ? 'bg-[#0EA5E9] text-white'
-                : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <Settings className="w-4 h-4 shrink-0" />
-            <span>Configuración</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('settings')}
+              className={`w-full min-h-[40px] flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer ${
+                activeSection === 'settings'
+                  ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <Settings className="w-4 h-4 shrink-0" />
+              <span>Configuración</span>
+            </button>
+          </div>
         </nav>
       </div>
 
@@ -2207,7 +2451,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 min-w-0">
                     <span className="truncate">{storeSettings.storeName}</span>
                     <span className="shrink-0">/</span>
-                    <span className="font-semibold text-[#0EA5E9] truncate">
+                    <span className="font-semibold text-[#4BA2B6] truncate">
                       {breadcrumbLabels[activeSection]}
                     </span>
                   </div>
@@ -2273,10 +2517,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 darkMode={darkMode}
                 onOpenOrderDetail={(order) => {
                   setSelectedOrderDetail(order);
-                  setActiveSection('orders');
+                  navigateTo('orders');
                 }}
-                onNavigateSection={(sec) => navigateTo(sec as AdminSection)}
+                onNavigateSection={(sec) => {
+                  if (sec === 'catalog-create') {
+                    openCreateNewProduct();
+                  } else {
+                    navigateTo(sec as AdminSection);
+                  }
+                }}
                 onFilterLowStock={() => {
+                  setCatalogSearch('');
+                  setCatalogCategoryFilter('all');
                   setCatalogStatusFilter('low-stock');
                   navigateTo('catalog-list');
                 }}
@@ -2325,7 +2577,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         resetProductForm();
                         navigateTo('catalog-create');
                       }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Nuevo Producto</span>
@@ -2390,7 +2642,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           }
                           className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
                             catalogStatusFilter === f.id
-                              ? 'bg-[#0EA5E9] text-white'
+                              ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                           }`}
                         >
@@ -2472,7 +2724,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setCatalogCategoryFilter('all');
                           setCatalogStatusFilter('all');
                         }}
-                        className="mt-1 px-4 py-2 bg-[#0EA5E9] text-white font-semibold rounded-lg cursor-pointer"
+                        className="mt-1 px-4 py-2 bg-transparent border border-[#4BA2B6] text-[#4BA2B6] font-semibold rounded-lg cursor-pointer"
                       >
                         Limpiar filtros
                       </button>
@@ -2556,7 +2808,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   onClick={() => handleToggleProductActive(p)}
                                   className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer ${
                                     isActive
-                                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
+                                      ? 'bg-[#4BA2B6]/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
                                       : 'bg-slate-500/15 text-slate-500 dark:text-slate-400 border-slate-500/30'
                                   }`}
                                 >
@@ -2569,7 +2821,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleSaveQuickEdit(p)}
-                                    className="flex-1 min-h-[38px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
+                                    className="flex-1 min-h-[38px] bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] font-semibold rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
                                   >
                                     <Check className="w-3.5 h-3.5" />
                                     <span>Guardar</span>
@@ -2594,7 +2846,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleLoadProductIntoEditor(p)}
-                                    className="min-h-[38px] px-2 bg-sky-500/10 hover:bg-[#0EA5E9] text-[#0EA5E9] hover:text-white font-semibold rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                                    className="min-h-[38px] px-2 bg-[#4BA2B6]/10 hover:bg-[#3E8DA0] text-[#0EA5E9] hover:text-white font-semibold rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer"
                                   >
                                     <Edit3 className="w-3.5 h-3.5" />
                                     <span>Editar</span>
@@ -2602,7 +2854,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setDeleteConfirmProduct(p)}
-                                    className="min-h-[38px] px-2 bg-rose-500/10 hover:bg-rose-600 text-rose-500 hover:text-white font-semibold rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                                    className="min-h-[38px] px-2 bg-[#4BA2B6]/10 hover:bg-[#3E8DA0] text-rose-500 hover:text-white font-semibold rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                     <span>Eliminar</span>
@@ -2732,7 +2984,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       onClick={() => handleToggleProductActive(p)}
                                       className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer ${
                                         isActive
-                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
+                                          ? 'bg-[#4BA2B6]/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
                                           : 'bg-slate-500/15 text-slate-500 dark:text-slate-400 border-slate-500/30'
                                       }`}
                                     >
@@ -2747,7 +2999,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         <button
                                           type="button"
                                           onClick={() => handleSaveQuickEdit(p)}
-                                          className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md inline-flex items-center gap-1 font-semibold cursor-pointer"
+                                          className="px-2.5 py-1.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] rounded-md inline-flex items-center gap-1 font-semibold cursor-pointer"
                                           title="Guardar cambios rápidos"
                                         >
                                           <Check className="w-3.5 h-3.5" />
@@ -2775,7 +3027,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         <button
                                           type="button"
                                           onClick={() => handleLoadProductIntoEditor(p)}
-                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-sky-500/10 hover:bg-[#0EA5E9] text-[#0EA5E9] hover:text-white rounded-md text-[11px] font-semibold transition-colors cursor-pointer"
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#4BA2B6]/10 hover:bg-[#3E8DA0] text-[#0EA5E9] hover:text-white rounded-md text-[11px] font-semibold transition-colors cursor-pointer"
                                           title="Editar producto completo"
                                         >
                                           <Edit3 className="w-3.5 h-3.5" />
@@ -2784,7 +3036,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         <button
                                           type="button"
                                           onClick={() => setDeleteConfirmProduct(p)}
-                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-600 text-rose-500 hover:text-white rounded-md text-[11px] font-semibold transition-colors cursor-pointer"
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#4BA2B6]/10 hover:bg-[#3E8DA0] text-rose-500 hover:text-white rounded-md text-[11px] font-semibold transition-colors cursor-pointer"
                                           title="Quitar o eliminar producto"
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
@@ -2939,7 +3191,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           type="button"
                           onClick={() => void handleGenerateProductSeo()}
                           disabled={isGeneratingProductSeo}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0EA5E9] hover:bg-[#0284C7] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-xs"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-60 text-[#4BA2B6] text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-xs"
                         >
                           {isGeneratingProductSeo ? (
                             <>
@@ -3022,7 +3274,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <button
                             type="button"
                             onClick={handleAddSeoTag}
-                            className="px-3 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-[#0EA5E9] hover:text-white text-slate-800 dark:text-slate-100 font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                            className="px-3 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-[#3E8DA0] hover:text-white text-slate-800 dark:text-slate-100 font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                           >
                             Agregar
                           </button>
@@ -3174,7 +3426,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <button
                           type="button"
                           onClick={handleAddVariantTag}
-                          className="px-3 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-[#0EA5E9] hover:text-white text-slate-800 dark:text-slate-100 font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          className="px-3 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-[#3E8DA0] hover:text-white text-slate-800 dark:text-slate-100 font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           Agregar
                         </button>
@@ -3385,7 +3637,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 aria-pressed={active}
                                 className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                                   active
-                                    ? 'bg-[#0284C7] text-white'
+                                    ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
                                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                                 }`}
                               >
@@ -3650,7 +3902,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   }
                                   title="Quitar del carrusel"
                                   aria-label="Quitar foto del carrusel"
-                                  className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-slate-900/80 text-white flex items-center justify-center hover:bg-red-600 transition-colors cursor-pointer"
+                                  className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-slate-900/80 text-white flex items-center justify-center hover:bg-[#3E8DA0] transition-colors cursor-pointer"
                                 >
                                   <X className="w-3 h-3" />
                                 </button>
@@ -3678,8 +3930,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     }}
                                     className={`w-full aspect-square rounded-lg border-2 overflow-hidden bg-white dark:bg-slate-900 p-0.5 cursor-pointer ${
                                       prodImage === img.dataUrl
-                                        ? 'border-[#EA580C]'
-                                        : 'border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9]'
+                                        ? 'border-[#4BA2B6]'
+                                        : 'border-slate-200 dark:border-slate-700 hover:border-[#3E8DA0]'
                                     }`}
                                   >
                                     <img
@@ -3706,8 +3958,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       }
                                       className={`absolute bottom-1 right-1 px-1.5 py-0.5 rounded-sm text-[10px] font-bold cursor-pointer ${
                                         inCarousel
-                                          ? 'bg-[#0EA5E9] text-white'
-                                          : 'bg-slate-900/75 text-white hover:bg-[#0EA5E9]'
+                                          ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
+                                          : 'bg-slate-900/75 text-[#4BA2B6] hover:bg-[#4BA2B6]/10'
                                       }`}
                                     >
                                       {inCarousel ? '✓' : '+'}
@@ -3737,7 +3989,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               setProdVideoMeta(null);
                               setProdVideoSource(null);
                             }}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-rose-500 hover:bg-[#3E8DA0]/10 cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                             <span>Quitar video</span>
@@ -3940,7 +4192,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="submit"
                       disabled={isSavingProduct || isCompressingProductImage || isCompressingExtraImages}
-                      className="w-full py-3 bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white text-sm font-bold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                      className="w-full py-3 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-60 text-[#4BA2B6] text-sm font-bold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                     >
                       {isSavingProduct ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -3963,7 +4215,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           const target = products.find((p) => p.id === editingProductId);
                           if (target) setDeleteConfirmProduct(target);
                         }}
-                        className="w-full py-2.5 bg-rose-500/10 hover:bg-rose-600 text-rose-500 hover:text-white border border-rose-500/25 text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                        className="w-full py-2.5 bg-[#4BA2B6]/10 hover:bg-[#3E8DA0] text-rose-500 hover:text-white border border-rose-500/25 text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                         <span>Quitar / Eliminar producto del catálogo</span>
@@ -3990,7 +4242,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={handleAddBatchRow}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-sky-500/15 text-[#0EA5E9] hover:bg-[#0EA5E9] hover:text-white font-bold rounded-lg transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#4BA2B6]/15 text-[#0EA5E9] hover:bg-[#3E8DA0] hover:text-white font-bold rounded-lg transition-colors cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Agregar fila</span>
@@ -4127,7 +4379,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={handleSaveBatchRows}
-                      className="px-5 py-2.5 bg-[#EA580C] hover:bg-[#C2410C] text-white font-bold rounded-lg flex items-center gap-1.5 cursor-pointer"
+                      className="px-5 py-2.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] font-bold rounded-lg flex items-center gap-1.5 cursor-pointer"
                     >
                       <Check className="w-4 h-4" />
                       <span>Cargar lote al catálogo</span>
@@ -4160,7 +4412,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <button
                         type="button"
                         onClick={() => csvFileInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0EA5E9] text-white font-semibold rounded-lg cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-transparent border border-[#4BA2B6] text-[#4BA2B6] font-semibold rounded-lg cursor-pointer"
                       >
                         <Upload className="w-3.5 h-3.5" />
                         <span>Subir CSV</span>
@@ -4180,7 +4432,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={handleImportCsv}
-                      className="px-5 py-2.5 bg-[#0EA5E9] hover:bg-[#0284C7] text-white font-bold rounded-lg cursor-pointer"
+                      className="px-5 py-2.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] font-bold rounded-lg cursor-pointer"
                     >
                       Procesar e importar líneas
                     </button>
@@ -4238,7 +4490,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             title={preset.label}
                             className={`px-2.5 py-1.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                               active
-                                ? 'bg-[#0284C7] text-white shadow-xs'
+                                ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-xs'
                                 : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700'
                             }`}
                           >
@@ -4348,7 +4600,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             type="button"
                             disabled={uploadableCount === 0}
                             onClick={handleCommitStagedImages}
-                            className="px-4 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-50 text-white font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                            className="px-4 py-1.5 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-50 text-[#4BA2B6] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                           >
                             <Check className="w-3.5 h-3.5" />
                             <span>Subir válidas ({uploadableCount})</span>
@@ -4493,7 +4745,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div className="sm:col-span-2">
                     <button
                       type="submit"
-                      className="w-full py-2 bg-[#0EA5E9] hover:bg-[#0284C7] text-white font-bold rounded-lg cursor-pointer"
+                      className="w-full py-2 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] font-bold rounded-lg cursor-pointer"
                     >
                       Agregar
                     </button>
@@ -4533,7 +4785,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   navigateTo('catalog-create');
                                   showToast('Imagen asignada al formulario');
                                 }}
-                                className="flex-1 py-1 bg-[#0EA5E9] text-white font-semibold rounded-md flex items-center justify-center gap-1 cursor-pointer"
+                                className="flex-1 py-1 bg-transparent border border-[#4BA2B6] text-[#4BA2B6] font-semibold rounded-md flex items-center justify-center gap-1 cursor-pointer"
                               >
                                 <ExternalLink className="w-3 h-3" />
                                 <span>Usar</span>
@@ -4653,7 +4905,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                   <button
                     type="submit"
-                    className="px-5 py-2.5 bg-[#EA580C] hover:bg-[#C2410C] text-white font-bold rounded-lg flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    className="px-5 py-2.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] font-bold rounded-lg flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Agregar categoría</span>
@@ -4706,7 +4958,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   }
                                   setEditingCatId(null);
                                 }}
-                                className="p-1.5 bg-emerald-600 text-white rounded-lg cursor-pointer"
+                                className="p-1.5 bg-transparent border border-[#4BA2B6] text-[#4BA2B6] rounded-lg cursor-pointer"
                                 title="Guardar"
                               >
                                 <Check className="w-3.5 h-3.5" />
@@ -4725,8 +4977,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 type="button"
                                 onClick={() => {
                                   setSelectedCategoryBannerId(cat.id);
-                                  setActiveBannerTab('category');
-                                  navigateTo('banners');
+                                  navigateToBannerTab('category');
                                 }}
                                 className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-slate-700 text-[#0284C7] dark:text-sky-300 font-semibold hover:bg-sky-100 dark:hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
                                 title="Editar carruseles, precategorías y diseño"
@@ -4740,7 +4991,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   setEditingCatId(cat.id);
                                   setEditingCatLabel(cat.label);
                                 }}
-                                className="p-1.5 text-[#0EA5E9] hover:bg-sky-500/10 rounded-lg cursor-pointer"
+                                className="p-1.5 text-[#0EA5E9] hover:bg-[#3E8DA0]/10 rounded-lg cursor-pointer"
                                 title="Renombrar categoría"
                               >
                                 <Edit3 className="w-4 h-4" />
@@ -4757,7 +5008,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   onDeleteCategory(cat.id);
                                   showToast(`Categoría "${cat.label}" eliminada`);
                                 }}
-                                className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 rounded-lg cursor-pointer"
+                                className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-[#3E8DA0]/10 rounded-lg cursor-pointer"
                                 title="Eliminar categoría"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -4774,62 +5025,68 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             {/* 3. VENTAS Y PEDIDOS */}
             {activeSection === 'orders' && (
-              <AdminOrdersView
-                orders={allOrders}
-                currency={storeSettings.currency}
-                selectedOrder={selectedOrderDetail}
-                onSelectOrder={setSelectedOrderDetail}
-                onChangeOrderStatus={handleOrderStatusChange}
-                onUpdateOrderLogistics={handleOrderLogisticsUpdate}
-                onDeleteOrder={handleDeleteOrder}
-                pushPermission={pushPermission}
-                onRequestPushPermission={onRequestPushPermission}
-                emailServiceStatus={emailServiceStatus}
-                emailLogs={emailLogs}
-                storeName={storeSettings.storeName}
-                emailTemplates={storeSettings.emailTemplates}
-                businessInfo={storeSettings.businessInfo}
-                onNotify={showToast}
-                hasMoreOrders={hasMoreOrders}
-                isLoadingMoreOrders={isLoadingMoreOrders}
-                onLoadMoreOrders={onLoadMoreOrders}
-                onSendPushAlert={async (order) => {
-                  const res = onNotifyOrderStatus
-                    ? await onNotifyOrderStatus(order, order.status)
-                    : undefined;
-                  showToast(
-                    order.customerEmail
-                      ? `Notificando pedido #${order.id} (Push + Email a ${order.customerEmail})`
-                      : `Alerta Push enviada para pedido #${order.id}`
-                  );
-                  return res;
-                }}
-              />
+              <Suspense fallback={<AdminModuleFallback label="Cargando pedidos..." />}>
+                <AdminOrdersView
+                  orders={allOrders}
+                  currency={storeSettings.currency}
+                  selectedOrder={selectedOrderDetail}
+                  onSelectOrder={setSelectedOrderDetail}
+                  onChangeOrderStatus={handleOrderStatusChange}
+                  onUpdateOrderLogistics={handleOrderLogisticsUpdate}
+                  onDeleteOrder={handleDeleteOrder}
+                  pushPermission={pushPermission}
+                  onRequestPushPermission={onRequestPushPermission}
+                  emailServiceStatus={emailServiceStatus}
+                  emailLogs={emailLogs}
+                  storeName={storeSettings.storeName}
+                  emailTemplates={storeSettings.emailTemplates}
+                  businessInfo={storeSettings.businessInfo}
+                  onNotify={showToast}
+                  hasMoreOrders={hasMoreOrders}
+                  isLoadingMoreOrders={isLoadingMoreOrders}
+                  onLoadMoreOrders={onLoadMoreOrders}
+                  onSendPushAlert={async (order) => {
+                    const res = onNotifyOrderStatus
+                      ? await onNotifyOrderStatus(order, order.status)
+                      : undefined;
+                    showToast(
+                      order.customerEmail
+                        ? `Notificando pedido #${order.id} (Push + Email a ${order.customerEmail})`
+                        : `Alerta Push enviada para pedido #${order.id}`
+                    );
+                    return res;
+                  }}
+                />
+              </Suspense>
             )}
 
             {/* 4. CLIENTES */}
             {activeSection === 'customers' && (
-              <AdminCustomersView
-                customers={allCustomers}
-                currency={storeSettings.currency}
-              />
+              <Suspense fallback={<AdminModuleFallback label="Cargando clientes..." />}>
+                <AdminCustomersView
+                  customers={allCustomers}
+                  currency={storeSettings.currency}
+                />
+              </Suspense>
             )}
 
             {/* 5. SEO Y METAETIQUETAS */}
             {activeSection === 'seo' && (
-              <AdminSeoEditor
-                seoSettings={seoSettings}
-                storeName={storeSettings.storeName}
-                uploadedImages={uploadedImages}
-                onSaveSeo={(next) => {
-                  if (onSaveSeoSettings) {
-                    onSaveSeoSettings(next);
-                  } else {
-                    showToast('Metaetiquetas SEO actualizadas');
-                  }
-                }}
-                showToast={showToast}
-              />
+              <Suspense fallback={<AdminModuleFallback label="Cargando editor SEO..." />}>
+                <AdminSeoEditor
+                  seoSettings={seoSettings}
+                  storeName={storeSettings.storeName}
+                  uploadedImages={uploadedImages}
+                  onSaveSeo={(next) => {
+                    if (onSaveSeoSettings) {
+                      onSaveSeoSettings(next);
+                    } else {
+                      showToast('Metaetiquetas SEO actualizadas');
+                    }
+                  }}
+                  showToast={showToast}
+                />
+              </Suspense>
             )}
 
             {/* 5. PANEL UNIFICADO DE BANNERS (HERO, PROMO Y CATEGORÍAS) */}
@@ -4839,7 +5096,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4 space-y-3">
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Images className="w-4 h-4 text-[#0EA5E9] shrink-0" />
+                      <Images className="w-4 h-4 text-[#4BA2B6] shrink-0" />
                       <div className="min-w-0">
                         <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight truncate">
                           Gestión de Banners
@@ -4865,28 +5122,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                   <div
                     role="tablist"
-                    aria-label="Secciones de gestión de banners"
-                    className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-lg"
+                    aria-label="Secciones independientes de gestión de banners"
+                    className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-lg"
                   >
                     <button
                       type="button"
                       role="tab"
-                      aria-selected={activeBannerTab === 'hero'}
-                      onClick={() => setActiveBannerTab('hero')}
-                      className={`min-h-[38px] px-3 py-1.5 rounded-md text-xs font-bold flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0EA5E9] ${
-                        activeBannerTab === 'hero'
-                          ? 'bg-[#0EA5E9] text-white shadow-2xs'
+                      aria-selected={activeBannerTab === 'hero-main'}
+                      onClick={() => navigateToBannerTab('hero-main')}
+                      className={`min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-bold flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#4BA2B6] ${
+                        activeBannerTab === 'hero-main'
+                          ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-2xs'
                           : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-900/60'
                       }`}
                     >
-                      <span className="inline-flex items-center gap-2 min-w-0">
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
                         <Images className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">Banner Hero</span>
                       </span>
                       <span
-                        className={`text-[11px] tabular-nums ${
-                          activeBannerTab === 'hero'
-                            ? 'text-white/90'
+                        className={`text-[11px] tabular-nums shrink-0 ${
+                          activeBannerTab === 'hero-main'
+                            ? 'text-[#4BA2B6]'
                             : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
@@ -4897,22 +5154,74 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       role="tab"
-                      aria-selected={activeBannerTab === 'promo'}
-                      onClick={() => setActiveBannerTab('promo')}
-                      className={`min-h-[38px] px-3 py-1.5 rounded-md text-xs font-bold flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0EA5E9] ${
-                        activeBannerTab === 'promo'
-                          ? 'bg-[#0EA5E9] text-white shadow-2xs'
+                      aria-selected={activeBannerTab === 'hero-grid'}
+                      onClick={() => navigateToBannerTab('hero-grid')}
+                      className={`min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-bold flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#4BA2B6] ${
+                        activeBannerTab === 'hero-grid'
+                          ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-2xs'
                           : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-900/60'
                       }`}
                     >
-                      <span className="inline-flex items-center gap-2 min-w-0">
-                        <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Banners Promo</span>
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <Monitor className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Cuadrícula 4 Bloques</span>
                       </span>
                       <span
-                        className={`text-[11px] tabular-nums ${
-                          activeBannerTab === 'promo'
-                            ? 'text-white/90'
+                        className={`text-[11px] tabular-nums shrink-0 ${
+                          activeBannerTab === 'hero-grid'
+                            ? 'text-[#4BA2B6]'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        1+{(heroBannerSettings.secondaryBanners || []).length || 3}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeBannerTab === 'pirata-plus'}
+                      onClick={() => navigateToBannerTab('pirata-plus')}
+                      className={`min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-bold flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#4BA2B6] ${
+                        activeBannerTab === 'pirata-plus'
+                          ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-900/60'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Franjas Beneficios</span>
+                      </span>
+                      <span
+                        className={`text-[11px] tabular-nums shrink-0 ${
+                          activeBannerTab === 'pirata-plus'
+                            ? 'text-[#4BA2B6]'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {benefitStripStatusLabel}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeBannerTab === 'promo-blocks'}
+                      onClick={() => navigateToBannerTab('promo-blocks')}
+                      className={`min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-bold flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#4BA2B6] ${
+                        activeBannerTab === 'promo-blocks'
+                          ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-900/60'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Bloques Promo</span>
+                      </span>
+                      <span
+                        className={`text-[11px] tabular-nums shrink-0 ${
+                          activeBannerTab === 'promo-blocks'
+                            ? 'text-[#4BA2B6]'
                             : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
@@ -4923,22 +5232,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       role="tab"
-                      aria-selected={activeBannerTab === 'category'}
-                      onClick={() => setActiveBannerTab('category')}
-                      className={`min-h-[38px] px-3 py-1.5 rounded-md text-xs font-bold flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0EA5E9] ${
-                        activeBannerTab === 'category'
-                          ? 'bg-[#0EA5E9] text-white shadow-2xs'
+                      aria-selected={activeBannerTab === 'home-categories'}
+                      onClick={() => navigateToBannerTab('home-categories')}
+                      className={`min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-bold flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#4BA2B6] ${
+                        activeBannerTab === 'home-categories'
+                          ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-2xs'
                           : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-900/60'
                       }`}
                     >
-                      <span className="inline-flex items-center gap-2 min-w-0">
-                        <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Categorías y Precategorías</span>
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <Layers className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Cat. en Portada</span>
                       </span>
                       <span
-                        className={`text-[11px] tabular-nums ${
+                        className={`text-[11px] tabular-nums shrink-0 ${
+                          activeBannerTab === 'home-categories'
+                            ? 'text-[#4BA2B6]'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {promoBannerConfig.showVisualCategoriesOnHome === false ? 'OFF' : 'ON'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeBannerTab === 'category'}
+                      onClick={() => navigateToBannerTab('category')}
+                      className={`min-h-[38px] px-2.5 py-1.5 rounded-md text-xs font-bold flex items-center justify-between gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#4BA2B6] ${
+                        activeBannerTab === 'category'
+                          ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-900/60'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Por Categoría</span>
+                      </span>
+                      <span
+                        className={`text-[11px] tabular-nums shrink-0 ${
                           activeBannerTab === 'category'
-                            ? 'text-white/90'
+                            ? 'text-[#4BA2B6]'
                             : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
@@ -4948,162 +5283,197 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
 
-                {/* Tab Panel: Hero & Promo Studio */}
-                <div
-                  role="tabpanel"
-                  hidden={activeBannerTab === 'category'}
-                  className={activeBannerTab === 'category' ? 'hidden' : 'block'}
-                >
-                  <AdminBannersStudioPanel
-                    embedded
-                    externalTab={activeBannerTab === 'promo' ? 'promo' : 'hero'}
-                    heroSettings={heroBannerSettings}
-                    promoConfig={promoBannerConfig}
-                    categories={categories}
-                    products={products}
-                    uploadedImages={uploadedImages}
-                    onSaveHeroSettings={(next) => {
-                      if (onSaveHeroBannerSettings) {
-                        onSaveHeroBannerSettings(next);
-                      } else {
-                        showToast('Banner principal actualizado');
-                      }
-                    }}
-                    onSavePromoConfig={(next) => {
-                      if (onSavePromoBannerConfig) {
-                        onSavePromoBannerConfig(next);
-                      } else {
-                        showToast('Cuadrícula de banners actualizada');
-                      }
-                    }}
-                    showToast={showToast}
-                  />
-                </div>
-
-                {/* Tab Panel: Category Banners & Subcategories */}
-                <div
-                  role="tabpanel"
-                  hidden={activeBannerTab !== 'category'}
-                  className={activeBannerTab === 'category' ? 'block' : 'hidden'}
-                >
-                  <AdminCategoryBannersEditor
-                    embedded
-                    bannersMap={effectiveCategoryBannersMap}
-                    categories={categories}
-                    products={products}
-                    uploadedImages={uploadedImages}
-                    initialCategoryId={selectedCategoryBannerId}
-                    visualSectionStyle={promoBannerConfig.visualCategoriesSectionStyle}
-                    onSaveVisualSectionStyle={(nextSectionStyle) => {
-                      const resolvedBlocks = resolvePromoGridBlocks(promoBannerConfig);
-                      const nextPromoConfig = syncConfigWithBlocks(
-                        resolvedBlocks,
-                        nextSectionStyle
-                      );
-                      savePromoBannerConfig(nextPromoConfig);
-                      if (onSavePromoBannerConfig) {
-                        onSavePromoBannerConfig(nextPromoConfig);
-                      }
-                    }}
-                    onSaveMap={(next, silent = false) => {
-                      setFallbackCategoryBannersMap(next);
-                      if (onSaveCategoryBannersMap) {
-                        onSaveCategoryBannersMap(next, silent);
-                      } else if (!silent) {
-                        showToast('Banners y precategorías actualizados');
-                      }
-                    }}
-                    showToast={showToast}
-                  />
-                </div>
+                {/* Conditionally mount only the active banner editor to avoid rendering bottlenecks */}
+                <Suspense fallback={<AdminModuleFallback label="Cargando editor de banners..." />}>
+                  {activeBannerTab !== 'category' ? (
+                    <div role="tabpanel">
+                      <AdminBannersStudioPanel
+                        embedded
+                        externalTab={activeBannerTab}
+                        onSelectSectionTab={navigateToBannerTab}
+                        onOpenCategoryBanners={() => navigateToBannerTab('category')}
+                        heroSettings={heroBannerSettings}
+                        promoConfig={promoBannerConfig}
+                        categoryBannersMap={effectiveCategoryBannersMap}
+                        categories={categories}
+                        products={products}
+                        uploadedImages={uploadedImages}
+                        onSaveHeroSettings={(next, options) => {
+                          if (onSaveHeroBannerSettings) {
+                            onSaveHeroBannerSettings(next, options);
+                          } else if (!options?.silent) {
+                            showToast('Banner principal actualizado');
+                          }
+                        }}
+                        onSavePromoConfig={(next, options) => {
+                          if (onSavePromoBannerConfig) {
+                            onSavePromoBannerConfig(next, options);
+                          } else if (!options?.silent) {
+                            showToast('Cuadrícula de banners actualizada');
+                          }
+                        }}
+                        onSaveCategoryBannersMap={(next, silent = false, skipCloud = false) => {
+                          setFallbackCategoryBannersMap(next);
+                          if (onSaveCategoryBannersMap) {
+                            onSaveCategoryBannersMap(next, silent, skipCloud);
+                          } else if (!silent) {
+                            showToast('Banners por categoría actualizados');
+                          }
+                        }}
+                        showToast={showToast}
+                      />
+                    </div>
+                  ) : (
+                    <div role="tabpanel">
+                      <AdminCategoryBannersEditor
+                        embedded
+                        bannersMap={effectiveCategoryBannersMap}
+                        heroSettings={heroBannerSettings}
+                        promoConfig={promoBannerConfig}
+                        categories={categories}
+                        products={products}
+                        uploadedImages={uploadedImages}
+                        initialCategoryId={selectedCategoryBannerId}
+                        visualSectionStyle={promoBannerConfig.visualCategoriesSectionStyle}
+                        onSaveVisualSectionStyle={(nextSectionStyle) => {
+                          const resolvedBlocks = resolvePromoGridBlocks(promoBannerConfig);
+                          const nextPromoConfig = syncConfigWithBlocks(
+                            resolvedBlocks,
+                            nextSectionStyle,
+                            {
+                              modularInitialized: promoBannerConfig.modularInitialized,
+                              showVisualCategoriesOnHome:
+                                promoBannerConfig.showVisualCategoriesOnHome,
+                              pirataPlusBanner: promoBannerConfig.pirataPlusBanner,
+                              homeSectionsOrder: promoBannerConfig.homeSectionsOrder,
+                            }
+                          );
+                          savePromoBannerConfig(nextPromoConfig);
+                          if (onSavePromoBannerConfig) {
+                            onSavePromoBannerConfig(nextPromoConfig);
+                          }
+                        }}
+                        onSaveMap={(next, silent = false, skipCloud = false) => {
+                          setFallbackCategoryBannersMap(next);
+                          if (onSaveCategoryBannersMap) {
+                            onSaveCategoryBannersMap(next, silent, skipCloud);
+                          } else if (!silent) {
+                            showToast('Banners y precategorías actualizados');
+                          }
+                        }}
+                        onSaveHeroSettings={(next, options) => {
+                          if (onSaveHeroBannerSettings) {
+                            onSaveHeroBannerSettings(next, options);
+                          }
+                        }}
+                        onSavePromoConfig={(next, options) => {
+                          if (onSavePromoBannerConfig) {
+                            onSavePromoBannerConfig(next, options);
+                          }
+                        }}
+                        showToast={showToast}
+                      />
+                    </div>
+                  )}
+                </Suspense>
               </div>
             )}
 
             {/* 5C. PLANTILLAS DE EMAIL POR ESTADO */}
             {activeSection === 'email-templates' && (
-              <AdminEmailTemplatesEditor
-                templates={storeSettings.emailTemplates}
-                storeName={storeSettings.storeName}
-                businessInfo={storeSettings.businessInfo}
-                orders={allOrders}
-                emailServiceStatus={emailServiceStatus}
-                onSaveTemplates={(nextTemplates) => {
-                  handleSaveSettings({
-                    ...storeSettings,
-                    emailTemplates: nextTemplates,
-                  });
-                }}
-                onSendTestEmail={onSendTestTemplateEmail}
-                onOpenBusinessInfo={() => navigateTo('pirata-info')}
-                onOpenEmailCredentials={() => navigateTo('email-credentials')}
-                showToast={showToast}
-              />
+              <Suspense fallback={<AdminModuleFallback label="Cargando plantillas de email..." />}>
+                <AdminEmailTemplatesEditor
+                  templates={storeSettings.emailTemplates}
+                  storeName={storeSettings.storeName}
+                  businessInfo={storeSettings.businessInfo}
+                  orders={allOrders}
+                  emailServiceStatus={emailServiceStatus}
+                  onSaveTemplates={(nextTemplates) => {
+                    handleSaveSettings({
+                      ...storeSettings,
+                      emailTemplates: nextTemplates,
+                    });
+                  }}
+                  onSendTestEmail={onSendTestTemplateEmail}
+                  onOpenBusinessInfo={() => navigateTo('pirata-info')}
+                  onOpenEmailCredentials={() => navigateTo('email-credentials')}
+                  showToast={showToast}
+                />
+              </Suspense>
             )}
 
             {/* 5C-2. CREDENCIALES DE PROVEEDORES DE EMAIL (RESEND / SENDGRID) */}
             {activeSection === 'email-credentials' && (
-              <AdminEmailCredentialsPanel
-                emailServiceStatus={emailServiceStatus}
-                onEmailServiceStatusChange={onEmailServiceStatusChange}
-                onOpenEmailTemplates={() => navigateTo('email-templates')}
-                showToast={showToast}
-              />
+              <Suspense fallback={<AdminModuleFallback label="Cargando proveedores de email..." />}>
+                <AdminEmailCredentialsPanel
+                  emailServiceStatus={emailServiceStatus}
+                  onEmailServiceStatusChange={onEmailServiceStatusChange}
+                  onOpenEmailTemplates={() => navigateTo('email-templates')}
+                  showToast={showToast}
+                />
+              </Suspense>
             )}
 
             {/* 5D. DATOS DEL PIRATA */}
             {activeSection === 'pirata-info' && (
-              <AdminPirataInfoView
-                businessInfo={storeSettings.businessInfo}
-                onSaveBusinessInfo={(nextBusinessInfo) => {
-                  handleSaveSettings({
-                    ...storeSettings,
-                    businessInfo: nextBusinessInfo,
-                  });
-                }}
-                onOpenEmailTemplates={() => navigateTo('email-templates')}
-                showToast={showToast}
-              />
+              <Suspense fallback={<AdminModuleFallback label="Cargando datos de la tienda..." />}>
+                <AdminPirataInfoView
+                  businessInfo={storeSettings.businessInfo}
+                  onSaveBusinessInfo={(nextBusinessInfo) => {
+                    handleSaveSettings({
+                      ...storeSettings,
+                      businessInfo: nextBusinessInfo,
+                    });
+                  }}
+                  onOpenEmailTemplates={() => navigateTo('email-templates')}
+                  showToast={showToast}
+                />
+              </Suspense>
             )}
 
             {/* 3A-2. PREGUNTAS Y RESPUESTAS */}
             {activeSection === 'questions' && (
-              <AdminQuestionsPanel
-                questions={mergedAdminQuestions}
-                products={products}
-                isCloudAdmin={isCloudAdmin}
-                isLoading={isLoadingQuestions}
-                loadError={questionsLoadError}
-                storeName={storeSettings.storeName}
-                businessInfo={storeSettings.businessInfo}
-                onEmailErrorAlert={onEmailErrorAlert}
-                showToast={showToast}
-                hasMoreCloud={hasMoreAdminQuestions}
-                isLoadingMoreCloud={isLoadingMoreAdminQuestions}
-                onLoadMoreCloud={() => void handleLoadMoreAdminQuestions()}
-              />
+              <Suspense fallback={<AdminModuleFallback label="Cargando preguntas..." />}>
+                <AdminQuestionsPanel
+                  questions={mergedAdminQuestions}
+                  products={products}
+                  isCloudAdmin={isCloudAdmin}
+                  isLoading={isLoadingQuestions}
+                  loadError={questionsLoadError}
+                  storeName={storeSettings.storeName}
+                  businessInfo={storeSettings.businessInfo}
+                  onEmailErrorAlert={onEmailErrorAlert}
+                  showToast={showToast}
+                  hasMoreCloud={hasMoreAdminQuestions}
+                  isLoadingMoreCloud={isLoadingMoreAdminQuestions}
+                  onLoadMoreCloud={() => void handleLoadMoreAdminQuestions()}
+                />
+              </Suspense>
             )}
 
             {/* 6. CONFIGURACIÓN */}
             {activeSection === 'settings' && (
-              <AdminSettingsView
-                settings={storeSettings}
-                onSaveSettings={handleSaveSettings}
-                onOpenEmailCredentials={() => navigateTo('email-credentials')}
-                previewProduct={products[0]}
-                uploadedImages={uploadedImages}
-                promoBannerConfig={promoBannerConfig}
-                heroBannerSettings={heroBannerSettings}
-                catalogCount={products.length}
-                onApplyCardPaletteRetroactively={
-                  onApplyCardPaletteRetroactively
-                    ? async (config, options) => {
-                        return onApplyCardPaletteRetroactively(config, options);
-                      }
-                    : undefined
-                }
-                isCloudAdmin={isCloudAdmin}
-                showToast={showToast}
-              />
+              <Suspense fallback={<AdminModuleFallback label="Cargando configuración..." />}>
+                <AdminSettingsView
+                  settings={storeSettings}
+                  onSaveSettings={handleSaveSettings}
+                  onOpenEmailCredentials={() => navigateTo('email-credentials')}
+                  previewProduct={products[0]}
+                  uploadedImages={uploadedImages}
+                  promoBannerConfig={promoBannerConfig}
+                  heroBannerSettings={heroBannerSettings}
+                  catalogCount={products.length}
+                  onApplyCardPaletteRetroactively={
+                    onApplyCardPaletteRetroactively
+                      ? async (config, options) => {
+                          return onApplyCardPaletteRetroactively(config, options);
+                        }
+                      : undefined
+                  }
+                  isCloudAdmin={isCloudAdmin}
+                  showToast={showToast}
+                />
+              </Suspense>
             )}
           </main>
         </div>
@@ -5159,7 +5529,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     showToast(`"${deletedTitle.slice(0, 26)}..." eliminado`);
                     setDeleteConfirmProduct(null);
                   }}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg cursor-pointer"
+                  className="px-4 py-2 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-bold rounded-lg cursor-pointer"
                 >
                   Sí, eliminar producto
                 </button>

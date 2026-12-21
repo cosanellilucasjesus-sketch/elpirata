@@ -407,7 +407,7 @@ export const AdminSeoEditor: React.FC<AdminSeoEditorProps> = ({
                     key={kw}
                     type="button"
                     onClick={() => handleAddKeyword(kw)}
-                    className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-[#0EA5E9] text-slate-600 dark:text-slate-300 text-[11px] transition-colors cursor-pointer"
+                    className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-[#3E8DA0] text-slate-600 dark:text-slate-300 text-[11px] transition-colors cursor-pointer"
                   >
                     + {kw}
                   </button>
@@ -552,8 +552,8 @@ export const AdminSeoEditor: React.FC<AdminSeoEditorProps> = ({
                     onClick={() => setForm((f) => ({ ...f, ogImage: preset.url }))}
                     className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
                       form.ogImage === preset.url
-                        ? 'border-[#0EA5E9] bg-sky-500/10 text-[#0EA5E9]'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#0EA5E9]'
+                        ? 'border-[#4BA2B6] bg-[#4BA2B6]/10 text-[#0EA5E9]'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#3E8DA0]'
                     }`}
                   >
                     {preset.label}
@@ -566,8 +566,8 @@ export const AdminSeoEditor: React.FC<AdminSeoEditorProps> = ({
                     onClick={() => setForm((f) => ({ ...f, ogImage: img.dataUrl }))}
                     className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors truncate max-w-[140px] cursor-pointer ${
                       form.ogImage === img.dataUrl
-                        ? 'border-[#EA580C] bg-orange-500/10 text-[#EA580C]'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#EA580C]'
+                        ? 'border-[#4BA2B6] bg-[#4BA2B6]/10 text-[#EA580C]'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#3E8DA0]'
                     }`}
                   >
                     {img.name}
@@ -646,7 +646,7 @@ export const AdminSeoEditor: React.FC<AdminSeoEditorProps> = ({
                 aria-label="Activar Schema.org JSON-LD"
                 onClick={() => setForm((f) => ({ ...f, enableJsonLd: !f.enableJsonLd }))}
                 className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                  form.enableJsonLd ? 'bg-[#0EA5E9]' : 'bg-slate-300 dark:bg-slate-700'
+                  form.enableJsonLd ? 'bg-[#4BA2B6]' : 'bg-slate-300 dark:bg-slate-700'
                 }`}
               >
                 <span
@@ -675,7 +675,7 @@ export const AdminSeoEditor: React.FC<AdminSeoEditorProps> = ({
 
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-bold rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs sm:text-sm font-bold rounded-lg transition-colors cursor-pointer"
             >
               <Check className="w-4 h-4" />
               <span>Guardar y aplicar metaetiquetas</span>

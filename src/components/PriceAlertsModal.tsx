@@ -149,11 +149,11 @@ export const PriceAlertsModal: React.FC<PriceAlertsModalProps> = ({
                       onEnablePush();
                     }
                   }}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0EA5E9] ${
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#4BA2B6] ${
                     !canTogglePush ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
                   } ${
                     isPushActive
-                      ? 'bg-[#0284C7] border-[#0284C7]'
+                      ? 'bg-[#4BA2B6] border-[#4BA2B6]'
                       : 'bg-slate-300 dark:bg-slate-600 border-slate-300 dark:border-slate-600'
                   }`}
                 >

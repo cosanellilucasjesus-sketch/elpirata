@@ -100,7 +100,7 @@ export const PromptOptimizerModal: React.FC<PromptOptimizerModalProps> = ({
                 <button
                   key={p.id}
                   onClick={() => handleSelectPreset(p.rawPrompt)}
-                  className="p-3 text-left border border-slate-200 hover:border-[#0EA5E9] hover:bg-blue-50/40 rounded-xs transition-all text-xs space-y-1"
+                  className="p-3 text-left border border-slate-200 hover:border-[#3E8DA0] hover:bg-blue-50/40 rounded-xs transition-all text-xs space-y-1"
                 >
                   <span className="font-bold text-slate-900 block leading-tight">
                     {p.title}
@@ -121,7 +121,7 @@ export const PromptOptimizerModal: React.FC<PromptOptimizerModalProps> = ({
               </label>
               <button
                 onClick={() => handleOptimize()}
-                className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-bold rounded-xs transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-bold rounded-xs transition-colors"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Re-optimizar ahora</span>
@@ -144,7 +144,7 @@ export const PromptOptimizerModal: React.FC<PromptOptimizerModalProps> = ({
                 onClick={() => setActiveTab('prompt')}
                 className={`pb-2.5 flex items-center gap-1.5 border-b-2 transition-colors ${
                   activeTab === 'prompt'
-                    ? 'border-[#0EA5E9] text-[#0EA5E9]'
+                    ? 'border-[#4BA2B6] text-[#0EA5E9]'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -156,7 +156,7 @@ export const PromptOptimizerModal: React.FC<PromptOptimizerModalProps> = ({
                 onClick={() => setActiveTab('architecture')}
                 className={`pb-2.5 flex items-center gap-1.5 border-b-2 transition-colors ${
                   activeTab === 'architecture'
-                    ? 'border-[#0EA5E9] text-[#0EA5E9]'
+                    ? 'border-[#4BA2B6] text-[#0EA5E9]'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -168,7 +168,7 @@ export const PromptOptimizerModal: React.FC<PromptOptimizerModalProps> = ({
                 onClick={() => setActiveTab('checklist')}
                 className={`pb-2.5 flex items-center gap-1.5 border-b-2 transition-colors ${
                   activeTab === 'checklist'
-                    ? 'border-[#0EA5E9] text-[#0EA5E9]'
+                    ? 'border-[#4BA2B6] text-[#0EA5E9]'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -296,7 +296,7 @@ export const PromptOptimizerModal: React.FC<PromptOptimizerModalProps> = ({
           </span>
           <button
             onClick={onClose}
-            className="px-5 py-2 bg-[#0EA5E9] hover:bg-[#0284C7] text-white font-bold rounded-xs transition-colors"
+            className="px-5 py-2 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] font-bold rounded-xs transition-colors"
           >
             Explorar la Aplicación
           </button>

@@ -472,7 +472,7 @@ export const FullscreenGalleryLightbox: React.FC<
                   aria-current={isActive ? 'true' : 'false'}
                   className={`w-13 h-13 sm:w-14 sm:h-14 rounded-xs p-0.5 bg-white border-2 shrink-0 overflow-hidden transition-all cursor-pointer ${
                     isActive
-                      ? 'border-[#0EA5E9] ring-2 ring-[#0EA5E9]/40 scale-105'
+                      ? 'border-[#4BA2B6] ring-2 ring-[#0EA5E9]/40 scale-105'
                       : 'border-white/25 opacity-60 hover:opacity-100'
                   }`}
                 >

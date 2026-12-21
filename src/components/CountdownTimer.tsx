@@ -227,7 +227,7 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
             <button
               type="button"
               onClick={onActionClick}
-              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl backdrop-blur-md border border-white/30 text-xs font-bold shadow-[0_8px_20px_-6px_rgba(15,23,42,0.32),inset_0_1px_0_rgba(255,255,255,0.35)] transition-all whitespace-nowrap shrink-0 cursor-pointer ${timerTheme.countdownActionClass}`}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-[#E78826] hover:bg-[#CF761D] border border-[#E78826] text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>Ver ofertas</span>
               <ArrowRight className="w-3.5 h-3.5" />

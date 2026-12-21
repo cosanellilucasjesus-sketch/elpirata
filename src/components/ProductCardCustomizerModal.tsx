@@ -398,7 +398,7 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
               }}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isInheriting
-                  ? 'bg-[#0284C7] text-white shadow-xs'
+                  ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
             >
@@ -416,7 +416,7 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
             }}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'glass' && !isInheriting
-                ? 'bg-[#0284C7] text-white shadow-xs'
+                ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-xs'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
@@ -434,7 +434,7 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
             }}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'clean' && !isInheriting
-                ? 'bg-slate-900 dark:bg-sky-600 text-white shadow-xs'
+                ? 'bg-slate-900 dark:bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-xs'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
@@ -454,7 +454,7 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
             }}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'texture' && !isInheriting
-                ? 'bg-[#0284C7] text-white shadow-xs'
+                ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-xs'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
@@ -467,7 +467,7 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
             onClick={() => setActiveTab('custom')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'custom' && !isInheriting
-                ? 'bg-[#EA580C] text-white shadow-xs'
+                ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-xs'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
@@ -484,7 +484,7 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
             }}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               !isInheriting && effectiveConfig.mode === 'default'
-                ? 'bg-[#0284C7] text-white shadow-xs'
+                ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6] shadow-xs'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
@@ -520,10 +520,10 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
                     aria-pressed={isSelected}
                     className={`group relative text-left rounded-xl p-2.5 border-2 transition-all cursor-pointer bg-white dark:bg-slate-900 flex items-center gap-3 ${
                       isSelected
-                        ? 'border-[#0EA5E9] ring-2 ring-[#0EA5E9]/25 shadow-sm'
+                        ? 'border-[#4BA2B6] ring-2 ring-[#0EA5E9]/25 shadow-sm'
                         : isRecommended
-                          ? 'border-amber-400/80 dark:border-amber-500/70 hover:border-[#0EA5E9]'
-                          : 'border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9]/70'
+                          ? 'border-amber-400/80 dark:border-amber-500/70 hover:border-[#3E8DA0]'
+                          : 'border-slate-200 dark:border-slate-700 hover:border-[#3E8DA0]/70'
                     }`}
                   >
                     <div
@@ -592,10 +592,10 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
                     aria-pressed={isSelected}
                     className={`group relative text-left rounded-xl p-2.5 border-2 transition-all cursor-pointer bg-white dark:bg-slate-900 flex items-center gap-3 ${
                       isSelected
-                        ? 'border-[#0EA5E9] ring-2 ring-[#0EA5E9]/25 shadow-sm'
+                        ? 'border-[#4BA2B6] ring-2 ring-[#0EA5E9]/25 shadow-sm'
                         : isRecommended
-                          ? 'border-amber-400/80 dark:border-amber-500/70 hover:border-[#0EA5E9]'
-                          : 'border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9]/70'
+                          ? 'border-amber-400/80 dark:border-amber-500/70 hover:border-[#3E8DA0]'
+                          : 'border-slate-200 dark:border-slate-700 hover:border-[#3E8DA0]/70'
                     }`}
                   >
                     <div
@@ -662,7 +662,7 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
                   onClick={() => setTextureFilter(cat.id)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     textureFilter === cat.id
-                      ? 'bg-slate-900 dark:bg-sky-600 text-white'
+                      ? 'bg-slate-900 dark:bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
@@ -686,10 +686,10 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
                     aria-pressed={isSelected}
                     className={`group relative text-left rounded-xl overflow-hidden border-2 transition-all cursor-pointer bg-white dark:bg-slate-900 ${
                       isSelected
-                        ? 'border-[#0EA5E9] ring-2 ring-[#0EA5E9]/30 shadow-md'
+                        ? 'border-[#4BA2B6] ring-2 ring-[#0EA5E9]/30 shadow-md'
                         : isRecommended
-                          ? 'border-amber-400/80 dark:border-amber-500/70 hover:border-[#0EA5E9]'
-                          : 'border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9]/70'
+                          ? 'border-amber-400/80 dark:border-amber-500/70 hover:border-[#3E8DA0]'
+                          : 'border-slate-200 dark:border-slate-700 hover:border-[#3E8DA0]/70'
                     }`}
                   >
                     <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
@@ -842,7 +842,7 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
                 type="button"
                 onClick={() => void handleApplyUrl()}
                 disabled={!customUrlInput.trim()}
-                className="px-3.5 py-2 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 text-white text-xs font-bold cursor-pointer shrink-0 transition-colors"
+                className="px-3.5 py-2 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-50 text-[#4BA2B6] text-xs font-bold cursor-pointer shrink-0 transition-colors"
               >
                 Aplicar URL
               </button>
@@ -866,8 +866,8 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
                         title={img.name}
                         className={`aspect-square rounded-lg border-2 overflow-hidden bg-slate-100 dark:bg-slate-800 cursor-pointer ${
                           selected
-                            ? 'border-[#EA580C]'
-                            : 'border-slate-200 dark:border-slate-700 hover:border-[#0EA5E9]'
+                            ? 'border-[#4BA2B6]'
+                            : 'border-slate-200 dark:border-slate-700 hover:border-[#3E8DA0]'
                         }`}
                       >
                         <img
@@ -959,7 +959,7 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
                 onClick={() => setPaletteApplyTarget('full')}
                 className={`px-2.5 py-1 rounded-md font-bold transition-colors whitespace-nowrap cursor-pointer ${
                   paletteApplyTarget === 'full'
-                    ? 'bg-slate-900 dark:bg-sky-600 text-white'
+                    ? 'bg-slate-900 dark:bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
@@ -970,7 +970,7 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
                 onClick={() => setPaletteApplyTarget('border-only')}
                 className={`px-2.5 py-1 rounded-md font-bold transition-colors whitespace-nowrap cursor-pointer ${
                   paletteApplyTarget === 'border-only'
-                    ? 'bg-slate-900 dark:bg-sky-600 text-white'
+                    ? 'bg-slate-900 dark:bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
@@ -994,7 +994,7 @@ export const ProductCardCustomizerEditor: React.FC<ProductCardCustomizerEditorPr
                   aria-pressed={isSelected}
                   className={`group text-left rounded-lg p-2 border transition-all cursor-pointer bg-white dark:bg-slate-900 flex items-center gap-2 ${
                     isSelected
-                      ? 'border-[#EA580C] ring-2 ring-amber-400/35 shadow-xs'
+                      ? 'border-[#4BA2B6] ring-2 ring-amber-400/35 shadow-xs'
                       : 'border-slate-200 dark:border-slate-700 hover:border-amber-400'
                   }`}
                 >

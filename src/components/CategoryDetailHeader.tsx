@@ -24,10 +24,12 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
-import { CategoryItem, FilterState, Product } from '../types';
+import { CategoryItem, FilterState, Product, ProductCardBackgroundConfig } from '../types';
+import { FlashBannerResolvedPalette } from '../config/productCardCustomization';
 import {
   CategoryBannerConfig,
   DEFAULT_CATEGORY_STYLE_CONFIG,
+  resolveCategorySecondaryBanners,
 } from '../config/categoryBannerConfig';
 import { SubcategoryIconKey, SubcategoryOption } from '../utils/categoryCatalog';
 import { CategoryHeroBanner } from './CategoryHeroBanner';
@@ -35,6 +37,8 @@ import {
   CategoryFloatingNavButtons,
   CategoryFloatingNavButtonsProps,
 } from './CategoryFloatingNavButtons';
+import { resolveCategoryBannerForDevice } from '../config/responsiveBannerConfig';
+import { useStorefrontViewport } from '../utils/useStorefrontViewport';
 
 export { CategoryFloatingNavButtons };
 export type { CategoryFloatingNavButtonsProps };
@@ -61,10 +65,20 @@ interface CategoryDetailHeaderProps {
   onSubcategoryPhotoUpload?: (subcategoryId: string, file: File) => void;
   onToggleFilterPanel: () => void;
   onUpdateFilters: (updater: (prev: FilterState) => FilterState) => void;
+  onSelectCategory?: (category: string) => void;
   onSelectProduct?: (product: Product) => void;
   onNavigateLink?: (href: string) => void;
+  scrollToCatalog?: () => void;
+  favoritesSet?: Set<string>;
+  onToggleFavorite?: (product: Product) => void;
+  onAddToCart?: (product: Product) => void;
+  onBuyNow?: (product: Product) => void;
+  storeCardBackground?: ProductCardBackgroundConfig;
+  flashBannerPalette?: FlashBannerResolvedPalette;
   onReturnHome?: () => void;
   onReturnToAdmin?: () => void;
+  subcategoriesPlacement?: 'top' | 'bottom' | 'hidden';
+  betweenHeroAndSubcategoriesSlot?: React.ReactNode;
 }
 
 
@@ -157,32 +171,69 @@ export const CategoryDetailHeader: React.FC<CategoryDetailHeaderProps> = React.m
   previewViewport,
   onSelectSubcategory,
   onSubcategoryPhotoUpload,
+  onSelectCategory,
   onSelectProduct,
   onNavigateLink,
+  scrollToCatalog,
+  favoritesSet,
+  onToggleFavorite,
+  onAddToCart,
+  onBuyNow,
+  storeCardBackground,
+  flashBannerPalette,
   onReturnHome,
+  subcategoriesPlacement = 'bottom',
+  betweenHeroAndSubcategoriesSlot,
 }) => {
   React.useEffect(() => {
     ensureSecondaryDisplayFonts();
   }, []);
 
-  const showHeroBanner = bannerConfig ? bannerConfig.showHeroBanner : true;
-  const showSubcategories = bannerConfig ? bannerConfig.showSubcategories : true;
+  const activeViewport = useStorefrontViewport(previewViewport);
+  const resolvedBannerConfig = React.useMemo(
+    () =>
+      bannerConfig
+        ? resolveCategoryBannerForDevice(bannerConfig, activeViewport)
+        : undefined,
+    [bannerConfig, activeViewport]
+  );
+
+  const showHeroBanner = resolvedBannerConfig
+    ? resolvedBannerConfig.showHeroBanner
+    : true;
+  const showSubcategories = resolvedBannerConfig
+    ? resolvedBannerConfig.showSubcategories
+    : true;
   const heroTitle =
-    bannerConfig?.heroTitle?.trim() || category.label.toUpperCase();
-  const heroKicker = bannerConfig?.heroKicker ?? '';
-  const heroDescription = bannerConfig?.heroDescription ?? '';
-  const heroBackgroundImage = bannerConfig?.heroBackgroundImage || '';
+    resolvedBannerConfig?.heroTitle?.trim() || category.label.toUpperCase();
+  const heroKicker = resolvedBannerConfig?.heroKicker ?? '';
+  const heroDescription = resolvedBannerConfig?.heroDescription ?? '';
+  const heroBackgroundImage = resolvedBannerConfig?.heroBackgroundImage || '';
   const styleConfig =
-    bannerConfig?.styleConfig || DEFAULT_CATEGORY_STYLE_CONFIG;
+    resolvedBannerConfig?.styleConfig || DEFAULT_CATEGORY_STYLE_CONFIG;
   const subcategoriesTitle =
-    bannerConfig?.subcategoriesTitle?.trim() || '¿Qué categoría buscás?';
-  const showCategorySubtitle = bannerConfig
-    ? bannerConfig.showCategorySubtitle
+    resolvedBannerConfig?.subcategoriesTitle?.trim() || '¿Qué categoría buscás?';
+  const showCategorySubtitle = resolvedBannerConfig
+    ? resolvedBannerConfig.showCategorySubtitle
     : true;
   const subcategoriesSubtitle =
-    bannerConfig?.subcategoriesSubtitle !== undefined
-      ? bannerConfig.subcategoriesSubtitle
+    resolvedBannerConfig?.subcategoriesSubtitle !== undefined
+      ? resolvedBannerConfig.subcategoriesSubtitle
       : `en ${category.label}`;
+
+  const categoryProducts = React.useMemo(
+    () => products.filter((p) => p.category === category.id),
+    [products, category.id]
+  );
+  const categorySecondaryBanners = React.useMemo(
+    () =>
+      resolveCategorySecondaryBanners(
+        resolvedBannerConfig,
+        category,
+        categoryProducts
+      ),
+    [resolvedBannerConfig, category, categoryProducts]
+  );
 
   return (
     <section
@@ -198,15 +249,23 @@ export const CategoryDetailHeader: React.FC<CategoryDetailHeaderProps> = React.m
 
       {/* Subcategorías arriba compactas + Banner 1 (carrusel superior) + Banner 2 (carrusel flotante inferior) */}
       <CategoryHeroBanner
+        categoryId={category.id}
         title={heroTitle}
         kicker={heroKicker}
         description={heroDescription}
         backgroundImage={heroBackgroundImage}
-        heroSlides={bannerConfig?.heroSlides}
+        heroSlides={resolvedBannerConfig?.heroSlides}
         activeSlideIndex={activeSlideIndex}
         showHeroBanner={showHeroBanner}
-        showFloatingCarousel={bannerConfig?.showFloatingCarousel ?? true}
-        floatingSlides={bannerConfig?.floatingSlides}
+        heroAutoplaySeconds={resolvedBannerConfig?.heroAutoplaySeconds}
+        heroCountdown={resolvedBannerConfig?.heroCountdown}
+        heroInactiveMode={resolvedBannerConfig?.heroInactiveMode}
+        heroReplacementGridTitle={resolvedBannerConfig?.heroReplacementGridTitle}
+        heroReplacementGridSubtitle={resolvedBannerConfig?.heroReplacementGridSubtitle}
+        heroReplacementProductIds={resolvedBannerConfig?.heroReplacementProductIds}
+        heroReplacementMaxItems={resolvedBannerConfig?.heroReplacementMaxItems}
+        showFloatingCarousel={resolvedBannerConfig?.showFloatingCarousel ?? true}
+        floatingSlides={resolvedBannerConfig?.floatingSlides}
         activeFloatingSlideIndex={activeFloatingSlideIndex}
         showSubcategories={showSubcategories}
         subcategoriesTitle={subcategoriesTitle}
@@ -217,10 +276,22 @@ export const CategoryDetailHeader: React.FC<CategoryDetailHeaderProps> = React.m
         onSelectSubcategory={onSelectSubcategory}
         onSubcategoryPhotoUpload={onSubcategoryPhotoUpload}
         styleConfig={styleConfig}
+        showSecondaryBanners={styleConfig?.showSecondaryBanners !== false}
+        secondaryBanners={categorySecondaryBanners}
         products={products}
+        onSelectCategory={onSelectCategory}
         onSelectProduct={onSelectProduct}
         onNavigateLink={onNavigateLink}
+        scrollToCatalog={scrollToCatalog}
+        favoritesSet={favoritesSet}
+        onToggleFavorite={onToggleFavorite}
+        onAddToCart={onAddToCart}
+        onBuyNow={onBuyNow}
+        storeCardBackground={storeCardBackground}
+        flashBannerPalette={flashBannerPalette}
         previewViewport={previewViewport}
+        subcategoriesPlacement={subcategoriesPlacement}
+        betweenHeroAndSubcategoriesSlot={betweenHeroAndSubcategoriesSlot}
       />
     </section>
   );

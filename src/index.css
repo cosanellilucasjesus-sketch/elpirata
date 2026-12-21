@@ -2,6 +2,16 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  :root {
+    --app-btn-bg: rgb(75, 162, 182);
+    --app-btn-hover: rgba(75, 162, 182, 0.12);
+    --app-btn-active: rgba(75, 162, 182, 0.2);
+    --app-btn-border: rgb(75, 162, 182);
+    --app-btn-border-hover: rgb(62, 141, 160);
+    --app-btn-fg: rgb(75, 162, 182);
+    --app-btn-fg-hover: rgb(62, 141, 160);
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
   }
@@ -1205,6 +1215,25 @@ html.dark .price-range-input::-moz-range-thumb {
       inset 0 1px 0 rgba(255, 255, 255, 0.14);
   }
 
+  .no-grid-shadows,
+  .no-grid-shadows:hover,
+  .no-grid-shadows:focus-within,
+  .no-grid-shadows .glass-promo-block,
+  .no-grid-shadows .glass-card-frame,
+  .no-grid-shadows .glass-card-frame:hover,
+  .no-grid-shadows .glass-card-frame:focus-within,
+  .no-grid-shadows .glass-product-card,
+  .no-grid-shadows .glass-product-card:hover,
+  .no-grid-shadows .glass-product-card:focus-within,
+  .no-grid-shadows .glass-btn-surface,
+  .no-grid-shadows .glass-btn-surface:hover,
+  .no-grid-shadows [class*="shadow-"] {
+    box-shadow: none !important;
+  }
+  .no-grid-shadows [class*="drop-shadow"] {
+    filter: none !important;
+  }
+
   .glass-input-surface {
     background-color: rgba(248, 251, 255, 0.75);
     -webkit-backdrop-filter: blur(10px);
@@ -1579,6 +1608,133 @@ html.dark .price-range-input::-moz-range-thumb {
 
 .animate-cart-badge-pop {
   animation: cartBadgePop 0.34s ease-out;
+}
+
+/* Transparent interface buttons keeping exact R 75 G 162 B 182 (#4BA2B6) border */
+.glass-btn-surface,
+.glass-btn-primary,
+.glass-btn-accent,
+.glass-btn-dark,
+.glass-btn-subtle,
+.glass-btn-subtle-orange,
+.glass-btn-icon,
+.glass-btn-overlay,
+.glass-btn-hero-light,
+.glass-btn-danger,
+.glass-btn-danger-outline,
+.glass-btn-emerald,
+.glass-search-action-btn {
+  background: transparent;
+  background-color: transparent;
+  color: var(--app-btn-fg);
+  border-color: var(--app-btn-border);
+  border-style: solid;
+  border-width: 1px;
+  box-shadow: none;
+}
+
+.dark .glass-btn-surface,
+.dark .glass-btn-primary,
+.dark .glass-btn-accent,
+.dark .glass-btn-dark,
+.dark .glass-btn-subtle,
+.dark .glass-btn-subtle-orange,
+.dark .glass-btn-icon,
+.dark .glass-btn-overlay,
+.dark .glass-btn-hero-light,
+.dark .glass-btn-danger,
+.dark .glass-btn-danger-outline,
+.dark .glass-btn-emerald,
+.dark .glass-search-action-btn {
+  background: transparent;
+  background-color: transparent;
+  color: var(--app-btn-fg);
+  border-color: var(--app-btn-border);
+  border-style: solid;
+  border-width: 1px;
+  box-shadow: none;
+}
+
+.glass-btn-surface:hover:not(:disabled),
+.glass-btn-primary:hover:not(:disabled),
+.glass-btn-accent:hover:not(:disabled),
+.glass-btn-dark:hover:not(:disabled),
+.glass-btn-subtle:hover:not(:disabled),
+.glass-btn-subtle-orange:hover:not(:disabled),
+.glass-btn-icon:hover:not(:disabled),
+.glass-btn-overlay:hover:not(:disabled),
+.glass-btn-hero-light:hover:not(:disabled),
+.glass-btn-danger:hover:not(:disabled),
+.glass-btn-danger-outline:hover:not(:disabled),
+.glass-btn-emerald:hover:not(:disabled),
+.glass-search-action-btn:hover:not(:disabled),
+.dark .glass-btn-surface:hover:not(:disabled),
+.dark .glass-btn-primary:hover:not(:disabled),
+.dark .glass-btn-accent:hover:not(:disabled),
+.dark .glass-btn-dark:hover:not(:disabled),
+.dark .glass-btn-subtle:hover:not(:disabled),
+.dark .glass-btn-subtle-orange:hover:not(:disabled),
+.dark .glass-btn-icon:hover:not(:disabled),
+.dark .glass-btn-overlay:hover:not(:disabled),
+.dark .glass-btn-hero-light:hover:not(:disabled),
+.dark .glass-btn-danger:hover:not(:disabled),
+.dark .glass-btn-danger-outline:hover:not(:disabled),
+.dark .glass-btn-emerald:hover:not(:disabled),
+.dark .glass-search-action-btn:hover:not(:disabled) {
+  background: var(--app-btn-hover);
+  background-color: var(--app-btn-hover);
+  color: var(--app-btn-fg-hover);
+  border-color: var(--app-btn-border-hover);
+  box-shadow: none;
+}
+
+.glass-btn-surface:active:not(:disabled),
+.glass-btn-primary:active:not(:disabled),
+.glass-btn-accent:active:not(:disabled),
+.glass-btn-dark:active:not(:disabled),
+.glass-btn-subtle:active:not(:disabled),
+.glass-btn-subtle-orange:active:not(:disabled),
+.glass-btn-icon:active:not(:disabled),
+.glass-btn-overlay:active:not(:disabled),
+.glass-btn-hero-light:active:not(:disabled),
+.glass-btn-danger:active:not(:disabled),
+.glass-btn-danger-outline:active:not(:disabled),
+.glass-btn-emerald:active:not(:disabled),
+.glass-search-action-btn:active:not(:disabled) {
+  background: var(--app-btn-active);
+  background-color: var(--app-btn-active);
+  color: var(--app-btn-fg-hover);
+  border-color: var(--app-btn-border-hover);
+}
+
+.glass-btn-surface:disabled,
+.glass-btn-primary:disabled,
+.glass-btn-accent:disabled,
+.glass-btn-dark:disabled,
+.glass-btn-subtle:disabled,
+.glass-btn-subtle-orange:disabled,
+.glass-btn-icon:disabled,
+.glass-btn-overlay:disabled,
+.glass-btn-hero-light:disabled,
+.glass-btn-danger:disabled,
+.glass-btn-danger-outline:disabled,
+.glass-btn-emerald:disabled {
+  background: transparent;
+  background-color: transparent;
+  color: var(--app-btn-fg);
+  border-color: var(--app-btn-border);
+  opacity: 0.45;
+  box-shadow: none;
+}
+
+.glass-btn-surface > svg:not(.fill-\[\#EA580C\]):not(.text-rose-500):not(.text-emerald-500),
+.glass-btn-icon > svg:not(.fill-\[\#EA580C\]):not(.text-rose-500),
+.glass-btn-subtle > svg,
+.glass-btn-subtle-orange > svg,
+.glass-btn-danger-outline > svg,
+.glass-btn-hero-light > svg,
+.glass-search-action-btn > svg {
+  color: var(--app-btn-fg);
 }
 
 /* Respect user reduced-motion preference globally */

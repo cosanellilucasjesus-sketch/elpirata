@@ -573,7 +573,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
             <button
               type="button"
               onClick={onRequestPushPermission}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Bell className="w-3.5 h-3.5" />
               <span>Activar permiso Push SW</span>
@@ -594,7 +594,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                 onClick={() => setStatusFilter(tab)}
                 className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
                   isActive
-                    ? 'bg-[#0EA5E9] text-white'
+                    ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
@@ -648,7 +648,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                 setStatusFilter('Todos');
                 setSearchQuery('');
               }}
-              className="mt-1 px-4 py-2 bg-[#0EA5E9] text-white font-semibold rounded-lg cursor-pointer"
+              className="mt-1 px-4 py-2 bg-transparent border border-[#4BA2B6] text-[#4BA2B6] font-semibold rounded-lg cursor-pointer"
             >
               Ver todos los pedidos
             </button>
@@ -750,7 +750,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onSelectOrder(order)}
-                        className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-[#0EA5E9] hover:text-white text-slate-800 dark:text-slate-200 font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-[#3E8DA0] hover:text-white text-slate-800 dark:text-slate-200 font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>Ver Detalle</span>
@@ -775,7 +775,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                                 type="button"
                                 disabled={deletingOrderId === order.id}
                                 onClick={() => void handleConfirmDeleteOrder(order.id)}
-                                className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                                className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-[11px] font-bold cursor-pointer disabled:opacity-60"
                               >
                                 {deletingOrderId === order.id && (
                                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -789,7 +789,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                             type="button"
                             onClick={() => setConfirmDeleteOrderId(order.id)}
                             aria-label={`Eliminar pedido ${order.id}`}
-                            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-600 hover:text-white text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-rose-50 dark:bg-rose-950/30 hover:bg-[#3E8DA0] hover:text-white text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>Eliminar pedido</span>
@@ -922,7 +922,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onSelectOrder(order)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-[#0EA5E9] hover:text-white text-slate-800 dark:text-slate-200 font-semibold rounded-lg transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-[#3E8DA0] hover:text-white text-slate-800 dark:text-slate-200 font-semibold rounded-lg transition-colors cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>Ver Detalle</span>
@@ -943,7 +943,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                                   type="button"
                                   disabled={deletingOrderId === order.id}
                                   onClick={() => void handleConfirmDeleteOrder(order.id)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-[11px] font-bold cursor-pointer disabled:opacity-60"
                                 >
                                   {deletingOrderId === order.id && (
                                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -957,7 +957,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                                 onClick={() => setConfirmDeleteOrderId(order.id)}
                                 title={`Eliminar pedido #${order.id}`}
                                 aria-label={`Eliminar pedido #${order.id}`}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-600 hover:text-white text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 font-semibold rounded-lg transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-rose-50 dark:bg-rose-950/30 hover:bg-[#3E8DA0] hover:text-white text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 font-semibold rounded-lg transition-colors cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                                 <span>Eliminar pedido</span>
@@ -1019,7 +1019,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                     type="button"
                     disabled={isLoadingMoreOrders}
                     onClick={onLoadMoreOrders}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0EA5E9] hover:bg-[#0284C7] disabled:opacity-60 text-white font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-60 text-[#4BA2B6] font-semibold cursor-pointer"
                   >
                     {isLoadingMoreOrders && (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1109,7 +1109,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                     type="button"
                     disabled={isSendingManualEmail}
                     onClick={() => void handleDispatchSelectedOrderNotification()}
-                    className="w-full min-h-[38px] inline-flex items-center justify-center gap-2 px-3 py-2 bg-[#0EA5E9] hover:bg-[#0284C7] disabled:opacity-60 text-white font-bold rounded-lg transition-colors cursor-pointer disabled:cursor-wait"
+                    className="w-full min-h-[38px] inline-flex items-center justify-center gap-2 px-3 py-2 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-60 text-[#4BA2B6] font-bold rounded-lg transition-colors cursor-pointer disabled:cursor-wait"
                   >
                     {isSendingManualEmail ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1161,7 +1161,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                             onClick={() =>
                               void handleConfirmDeleteOrder(selectedOrder.id)
                             }
-                            className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                            className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-[11px] font-bold cursor-pointer disabled:opacity-60"
                           >
                             {deletingOrderId === selectedOrder.id && (
                               <Loader2 className="w-3 h-3 animate-spin" />
@@ -1174,7 +1174,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteOrderId(selectedOrder.id)}
-                        className="w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25 hover:bg-rose-600 hover:text-white text-rose-600 dark:text-rose-400 font-semibold transition-colors cursor-pointer"
+                        className="w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25 hover:bg-[#3E8DA0] hover:text-white text-rose-600 dark:text-rose-400 font-semibold transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Eliminar pedido</span>
@@ -1343,7 +1343,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       type="button"
                       disabled={isGeneratingPdf !== null}
                       onClick={() => void handleDownloadLabelPdf()}
-                      className="w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                      className="w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-60 text-[#4BA2B6] text-[11px] font-bold transition-colors cursor-pointer"
                     >
                       {isGeneratingPdf === 'label' ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1505,7 +1505,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       type="button"
                       disabled={isSavingLogistics}
                       onClick={() => void handleSaveLogistics()}
-                      className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                      className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-60 text-[#4BA2B6] text-[11px] font-bold transition-colors cursor-pointer"
                     >
                       {isSavingLogistics ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1591,7 +1591,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                           onClick={() => setGeneratedPreviewMode('html')}
                           className={`px-2 py-0.5 rounded-xs text-[10px] font-semibold cursor-pointer ${
                             generatedPreviewMode === 'html'
-                              ? 'bg-[#0EA5E9] text-white'
+                              ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
                               : 'text-slate-500 dark:text-slate-400'
                           }`}
                         >
@@ -1602,7 +1602,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                           onClick={() => setGeneratedPreviewMode('text')}
                           className={`px-2 py-0.5 rounded-xs text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
                             generatedPreviewMode === 'text'
-                              ? 'bg-[#0EA5E9] text-white'
+                              ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
                               : 'text-slate-500 dark:text-slate-400'
                           }`}
                         >
@@ -1643,7 +1643,7 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                           type="button"
                           disabled={isSendingManualEmail || !extractedOrderData.customerEmail}
                           onClick={() => void handleDispatchSelectedOrderNotification()}
-                          className="flex-1 min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer disabled:cursor-not-allowed"
+                          className="flex-1 min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-50 text-[#4BA2B6] text-[11px] font-bold cursor-pointer disabled:cursor-not-allowed"
                         >
                           {isSendingManualEmail ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />

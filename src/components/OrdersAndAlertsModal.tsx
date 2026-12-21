@@ -417,7 +417,7 @@ export const OrdersAndAlertsModal: React.FC<OrdersAndAlertsModalProps> = ({
                                           }
                                         }
                                       }}
-                                      className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                                      className="px-2.5 py-1 rounded bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
                                     >
                                       {cancellingOrderId === order.id && (
                                         <Loader2 className="w-3 h-3 animate-spin" />

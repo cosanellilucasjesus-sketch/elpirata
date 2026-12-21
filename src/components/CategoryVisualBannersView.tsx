@@ -20,7 +20,10 @@ import {
   getContrastTextColor,
   hexToRgba,
   sanitizeHexColor,
+  toColorWithOpacity,
 } from '../utils/badgeColors';
+import { resolveCategoryBannerForDevice } from '../config/responsiveBannerConfig';
+import { useStorefrontViewport } from '../utils/useStorefrontViewport';
 
 function isDarkOpaqueHex(raw?: string): boolean {
   const clean = sanitizeHexColor(raw);
@@ -119,6 +122,7 @@ export interface CategoryVisualBannerCardProps {
   card: ResolvedCategoryVisualCard;
   size?: 'compact' | 'expanded';
   isSelected?: boolean;
+  noShadow?: boolean;
   onSelect: (categoryId: string) => void;
 }
 
@@ -165,7 +169,7 @@ export const CategoryVisualBannerCard: React.FC<CategoryVisualBannerCardProps> =
       onClick={() => onSelect(card.categoryId)}
       aria-label={`Explorar categoría ${card.title}`}
       style={cardSurfaceStyle}
-      className={`group glass-card-frame relative w-full text-left overflow-hidden border transition-all duration-200 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0EA5E9] ${
+      className={`group relative w-full text-left overflow-hidden border transition-all duration-200 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#4BA2B6] ${
         isCompact
           ? 'rounded-xl min-h-[86px] sm:min-h-[104px] p-2 sm:p-2.5'
           : 'rounded-2xl min-h-[124px] sm:min-h-[144px] p-3.5 sm:p-4'
@@ -173,21 +177,12 @@ export const CategoryVisualBannerCard: React.FC<CategoryVisualBannerCardProps> =
         hasCustomCardBg
           ? customBorder
             ? ''
-            : 'border-white/75 dark:border-white/15 hover:border-[#0EA5E9]'
+            : 'border-white/75 dark:border-white/15 hover:border-[#3E8DA0]'
           : palette.surfaceClass
       } ${
         isSelected ? 'ring-2 ring-[#0EA5E9] ring-offset-1 dark:ring-offset-slate-950' : ''
       }`}
     >
-      {/* Subtle luminous radial glow anchored right behind the product visual */}
-      {!hasCustomCardBg && (
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute -right-4 -bottom-4 rounded-full bg-gradient-to-tl blur-md opacity-90 transition-transform duration-300 group-hover:scale-110 ${
-            isCompact ? 'w-20 h-20 sm:w-24 sm:h-24' : 'w-32 h-32 sm:w-40 sm:h-40'
-          } ${palette.accentGlowClass}`}
-        />
-      )}
 
       {/* Crisp bottom brand strip */}
       <div
@@ -209,24 +204,26 @@ export const CategoryVisualBannerCard: React.FC<CategoryVisualBannerCardProps> =
             isCompact ? 'py-0.5' : 'py-0.5'
           }`}
         >
-          <h3
-            style={customTitleColor ? { color: customTitleColor } : undefined}
-            className={`font-extrabold tracking-tight line-clamp-2 ${
-              isCompact
-                ? 'text-[10.5px] sm:text-xs leading-[1.12]'
-                : 'text-sm sm:text-base leading-tight'
-            } ${
-              customTitleColor
-                ? ''
-                : hasCustomCardBg
-                  ? isDarkCard
-                    ? 'text-white'
-                    : 'text-slate-900 dark:text-white'
-                  : palette.titleClass
-            }`}
-          >
-            {card.title}
-          </h3>
+          {Boolean(card.title.trim()) && (
+            <h3
+              style={customTitleColor ? { color: customTitleColor } : undefined}
+              className={`font-extrabold tracking-tight line-clamp-2 ${
+                isCompact
+                  ? 'text-[10.5px] sm:text-xs leading-[1.12]'
+                  : 'text-sm sm:text-base leading-tight'
+              } ${
+                customTitleColor
+                  ? ''
+                  : hasCustomCardBg
+                    ? isDarkCard
+                      ? 'text-white'
+                      : 'text-slate-900 dark:text-white'
+                    : palette.titleClass
+              }`}
+            >
+              {card.title}
+            </h3>
+          )}
 
           <div className={isCompact ? 'mt-1.5' : 'mt-2 space-y-1'}>
             {card.eyebrow.trim() && (
@@ -328,7 +325,7 @@ export const CategoryVisualBannerCard: React.FC<CategoryVisualBannerCardProps> =
         >
           {hasImage ? (
             <div
-              className={`w-full h-full overflow-hidden flex items-center justify-center bg-white/85 dark:bg-slate-900/70 border border-black/5 dark:border-white/10 shadow-2xs ${
+              className={`w-full h-full overflow-hidden flex items-center justify-center bg-transparent border border-black/5 dark:border-white/10 ${
                 isCompact ? 'rounded-md' : 'rounded-lg'
               }`}
             >
@@ -401,17 +398,22 @@ export const CategoryVisualBannersView: React.FC<CategoryVisualBannersViewProps>
     return { productsByCategory: grouped, totalProducts: activeTotal };
   }, [products]);
 
+  const activeViewport = useStorefrontViewport(previewViewport);
+
   const visualCards = useMemo(() => {
     const resolved: ResolvedCategoryVisualCard[] = [];
 
     for (const cat of categories) {
       if (cat.id === 'all') continue;
       const catProds = productsByCategory.get(cat.id) || [];
-      const bannerConfig = resolveCategoryBannerConfig(
+      const rawBannerConfig = resolveCategoryBannerConfig(
         categoryBannersMap,
         cat,
         catProds
       );
+      const bannerConfig = rawBannerConfig
+        ? resolveCategoryBannerForDevice(rawBannerConfig, activeViewport)
+        : null;
       const card = resolveCategoryVisualCard(bannerConfig, cat, catProds);
       if (card.enabled) {
         resolved.push(card);
@@ -419,7 +421,7 @@ export const CategoryVisualBannersView: React.FC<CategoryVisualBannersViewProps>
     }
 
     return resolved;
-  }, [categories, productsByCategory, categoryBannersMap]);
+  }, [categories, productsByCategory, categoryBannersMap, activeViewport]);
 
   if (visualCards.length === 0) {
     if (mode === 'home-grid') return null;
@@ -434,9 +436,9 @@ export const CategoryVisualBannersView: React.FC<CategoryVisualBannersViewProps>
             <button
               type="button"
               onClick={onReturnHome}
-              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg glass-btn-primary text-xs font-bold cursor-pointer"
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#4BA2B6] hover:bg-[#3E8DA0] border border-[#4BA2B6] text-white text-xs font-bold transition-colors cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4 text-white" />
               <span>Volver al inicio</span>
             </button>
           )}
@@ -468,31 +470,73 @@ export const CategoryVisualBannersView: React.FC<CategoryVisualBannersViewProps>
     const secBorder = sanitizeHexColor(sectionStyle?.borderColor);
     const secTitleColor = sanitizeHexColor(sectionStyle?.titleColor);
     const secIconColor = sanitizeHexColor(sectionStyle?.iconColor);
-    const secActionColor = sanitizeHexColor(sectionStyle?.actionColor);
+    const secBg1Alpha = secBg ? (hexToRgba(secBg)?.a ?? 1) : 0;
+    const secBg2Alpha = secBgEnd ? (hexToRgba(secBgEnd)?.a ?? 1) : 0;
+    const hasVisibleCustomSecBg = secBg1Alpha > 0 || secBg2Alpha > 0;
+    const secBorderAlpha = secBorder ? (hexToRgba(secBorder)?.a ?? 1) : 0;
+    const hasVisibleSecBorder = Boolean(secBorder) && secBorderAlpha > 0;
+    const secOpacity =
+      typeof sectionStyle?.bgOpacity === 'number' &&
+      Number.isFinite(sectionStyle.bgOpacity)
+        ? Math.max(0, Math.min(1, sectionStyle.bgOpacity))
+        : undefined;
+    const secNoShadow = Boolean(sectionStyle?.bgNoShadow);
     const hasCustomSecBg = Boolean(secBg || secBgEnd);
-    const isDarkSec = isDarkOpaqueHex(secBg || secBgEnd);
+    const effectiveSecOp =
+      secOpacity !== undefined
+        ? hasCustomSecBg && !hasVisibleCustomSecBg
+          ? 0
+          : secOpacity
+        : hasCustomSecBg
+          ? Math.max(secBg1Alpha, secBg2Alpha)
+          : undefined;
+    const isDarkSec =
+      (effectiveSecOp ?? 1) >= 0.45 && isDarkOpaqueHex(secBg || secBgEnd);
 
     const sectionContainerStyle: React.CSSProperties | undefined =
-      hasCustomSecBg || secBorder
+      hasCustomSecBg || secBorder || secOpacity !== undefined || secNoShadow
         ? {
-            ...(secBg && secBgEnd
-              ? {
-                  backgroundImage: `linear-gradient(to bottom, ${secBg}, ${secBgEnd})`,
-                  backgroundColor: 'transparent',
-                }
-              : secBg
-                ? { backgroundColor: secBg, backgroundImage: 'none' }
-                : secBgEnd
-                  ? { backgroundColor: secBgEnd, backgroundImage: 'none' }
+            ...(hasVisibleCustomSecBg
+              ? secBg && secBgEnd
+                ? {
+                    backgroundImage: `linear-gradient(to bottom, ${toColorWithOpacity(secBg, secOpacity ?? 1)}, ${toColorWithOpacity(secBgEnd, secOpacity ?? 1)})`,
+                    backgroundColor: 'transparent',
+                  }
+                : {
+                    backgroundColor: toColorWithOpacity(
+                      (secBg || secBgEnd)!,
+                      secOpacity ?? 1
+                    ),
+                    backgroundImage: 'none',
+                  }
+              : hasCustomSecBg
+                ? { backgroundColor: 'transparent', backgroundImage: 'none' }
+                : secOpacity !== undefined
+                  ? ({
+                      '--cat-grid-a': String(secOpacity),
+                      '--cat-grid-border-a': String(
+                        Math.min(1, Number((secOpacity * 1.1).toFixed(2)))
+                      ),
+                    } as React.CSSProperties)
                   : {}),
             ...(secBorder ? { borderColor: secBorder } : {}),
+            ...(effectiveSecOp === 0 || secNoShadow
+              ? {
+                  ...(effectiveSecOp === 0
+                    ? { backdropFilter: 'none', WebkitBackdropFilter: 'none' }
+                    : {}),
+                  boxShadow: 'none',
+                }
+              : {}),
           }
         : undefined;
 
     return (
       <section
         aria-label="Categorías visuales destacadas"
-        className={`${previewViewport ? '' : 'perf-section-auto '}max-w-7xl mx-auto ${
+        className={`${previewViewport ? '' : 'perf-section-auto '}${
+          secNoShadow ? 'no-grid-shadows ' : ''
+        }max-w-7xl mx-auto ${
           previewViewport === 'mobile'
             ? embedded
               ? 'px-3'
@@ -508,10 +552,22 @@ export const CategoryVisualBannersView: React.FC<CategoryVisualBannersViewProps>
       >
         <div
           style={sectionContainerStyle}
-          className={`glass-promo-block ${
-            hasCustomSecBg ? '' : 'bg-white/78 dark:bg-slate-900/76'
+          className={`${
+            hasVisibleCustomSecBg
+              ? ''
+              : hasCustomSecBg
+                ? ''
+                : secOpacity !== undefined
+                  ? 'bg-[rgba(255,255,255,var(--cat-grid-a))] dark:bg-[rgba(15,23,42,var(--cat-grid-a))]'
+                  : 'bg-white/78 dark:bg-slate-900/76'
           } border ${
-            secBorder ? '' : 'border-white/85 dark:border-white/12'
+            hasVisibleSecBorder
+              ? ''
+              : effectiveSecOp === 0
+                ? 'border-transparent'
+                : secOpacity !== undefined
+                  ? 'border-[rgba(255,255,255,var(--cat-grid-border-a))] dark:border-[rgba(255,255,255,0.12)]'
+                  : 'border-white/85 dark:border-white/12'
           } rounded-2xl ${
             previewViewport === 'mobile'
               ? 'p-2.5 space-y-2.5'
@@ -550,14 +606,7 @@ export const CategoryVisualBannersView: React.FC<CategoryVisualBannersViewProps>
               <button
                 type="button"
                 onClick={onOpenFullView}
-                style={secActionColor ? { color: secActionColor } : undefined}
-                className={`inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold cursor-pointer shrink-0 py-1 px-2.5 rounded-lg backdrop-blur-md border transition-all ${
-                  secActionColor
-                    ? 'bg-white/55 dark:bg-slate-900/55 border-white/60 dark:border-white/20 shadow-xs hover:opacity-85'
-                    : isDarkSec
-                      ? 'glass-btn-overlay text-sky-300 hover:text-orange-300'
-                      : 'glass-btn-surface text-[#0284C7] dark:text-sky-400 hover:text-[#EA580C] dark:hover:text-orange-400'
-                }`}
+                className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold cursor-pointer shrink-0 py-1 px-2.5 rounded-lg bg-[#4BA2B6] hover:bg-[#3E8DA0] border border-[#4BA2B6] text-white transition-colors"
               >
                 <span>Ver todas</span>
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -575,6 +624,7 @@ export const CategoryVisualBannersView: React.FC<CategoryVisualBannersViewProps>
                 key={card.categoryId}
                 card={card}
                 size="compact"
+                noShadow={secNoShadow}
                 onSelect={onSelectCategory}
               />
             ))}
@@ -596,30 +646,64 @@ export const CategoryVisualBannersView: React.FC<CategoryVisualBannersViewProps>
   const fullSecBorder = sanitizeHexColor(sectionStyle?.borderColor);
   const fullSecTitleColor = sanitizeHexColor(sectionStyle?.titleColor);
   const fullSecActionColor = sanitizeHexColor(sectionStyle?.actionColor);
+  const fullBg1Alpha = fullSecBg ? (hexToRgba(fullSecBg)?.a ?? 1) : 0;
+  const fullBg2Alpha = fullSecBgEnd ? (hexToRgba(fullSecBgEnd)?.a ?? 1) : 0;
+  const hasVisibleFullCustomBg = fullBg1Alpha > 0 || fullBg2Alpha > 0;
+  const hasVisibleFullBorder =
+    Boolean(fullSecBorder) && (hexToRgba(fullSecBorder!)?.a ?? 1) > 0;
+  const fullSecOpacity =
+    typeof sectionStyle?.bgOpacity === 'number' &&
+    Number.isFinite(sectionStyle.bgOpacity)
+      ? Math.max(0, Math.min(1, sectionStyle.bgOpacity))
+      : undefined;
+  const fullNoShadow = Boolean(sectionStyle?.bgNoShadow);
   const hasFullCustomBg = Boolean(fullSecBg || fullSecBgEnd);
-  const isDarkFullSec = isDarkOpaqueHex(fullSecBg || fullSecBgEnd);
+  const effectiveFullOp =
+    fullSecOpacity !== undefined
+      ? hasFullCustomBg && !hasVisibleFullCustomBg
+        ? 0
+        : fullSecOpacity
+      : hasFullCustomBg
+        ? Math.max(fullBg1Alpha, fullBg2Alpha)
+        : 0;
+  const hasFullBox =
+    (hasVisibleFullCustomBg && effectiveFullOp > 0) ||
+    hasVisibleFullBorder ||
+    (fullSecOpacity !== undefined && fullSecOpacity > 0);
+  const isDarkFullSec =
+    (fullSecOpacity ?? 1) >= 0.45 && isDarkOpaqueHex(fullSecBg || fullSecBgEnd);
 
-  const fullContainerStyle: React.CSSProperties | undefined =
-    hasFullCustomBg || fullSecBorder
-      ? {
-          ...(fullSecBg && fullSecBgEnd
+  const fullContainerStyle: React.CSSProperties | undefined = hasFullBox
+    ? {
+        ...(hasVisibleFullCustomBg
+          ? fullSecBg && fullSecBgEnd
             ? {
-                backgroundImage: `linear-gradient(to bottom, ${fullSecBg}, ${fullSecBgEnd})`,
+                backgroundImage: `linear-gradient(to bottom, ${toColorWithOpacity(fullSecBg, fullSecOpacity ?? 1)}, ${toColorWithOpacity(fullSecBgEnd, fullSecOpacity ?? 1)})`,
                 backgroundColor: 'transparent',
               }
-            : fullSecBg
-              ? { backgroundColor: fullSecBg, backgroundImage: 'none' }
-              : fullSecBgEnd
-                ? { backgroundColor: fullSecBgEnd, backgroundImage: 'none' }
-                : {}),
-          ...(fullSecBorder ? { borderColor: fullSecBorder } : {}),
-        }
-      : undefined;
+            : {
+                backgroundColor: toColorWithOpacity(
+                  (fullSecBg || fullSecBgEnd)!,
+                  fullSecOpacity ?? 1
+                ),
+                backgroundImage: 'none',
+              }
+          : fullSecOpacity !== undefined && fullSecOpacity > 0
+            ? ({
+                '--cat-full-a': String(fullSecOpacity),
+              } as React.CSSProperties)
+            : {}),
+        ...(hasVisibleFullBorder ? { borderColor: fullSecBorder } : {}),
+        ...(fullNoShadow ? { boxShadow: 'none' } : {}),
+      }
+    : undefined;
 
   return (
     <section
       aria-label="Vista completa de categorías visuales"
-      className={`${previewViewport ? '' : 'perf-section-auto '}max-w-7xl mx-auto ${
+      className={`${previewViewport ? '' : 'perf-section-auto '}${
+        fullNoShadow ? 'no-grid-shadows ' : ''
+      }max-w-7xl mx-auto ${
         previewViewport === 'mobile'
           ? 'px-3 py-4'
           : 'px-3 sm:px-6 lg:px-8 py-4 sm:py-6'
@@ -628,8 +712,14 @@ export const CategoryVisualBannersView: React.FC<CategoryVisualBannersViewProps>
       <div
         style={fullContainerStyle}
         className={`${
-          hasFullCustomBg || fullSecBorder
-            ? 'rounded-2xl border p-3 sm:p-5 shadow-2xs transition-colors'
+          hasFullBox
+            ? `rounded-2xl border p-3 sm:p-5 transition-colors ${
+                !hasVisibleFullCustomBg && fullSecOpacity !== undefined && fullSecOpacity > 0
+                  ? 'bg-[rgba(255,255,255,var(--cat-full-a))] dark:bg-[rgba(15,23,42,var(--cat-full-a))]'
+                  : ''
+              } ${
+                !hasVisibleFullBorder ? 'border-white/85 dark:border-white/12' : ''
+              }`
             : ''
         } space-y-4 sm:space-y-5`}
       >
@@ -640,10 +730,9 @@ export const CategoryVisualBannersView: React.FC<CategoryVisualBannersViewProps>
               <button
                 type="button"
                 onClick={onReturnHome}
-                style={fullSecActionColor ? { color: fullSecActionColor, borderColor: fullSecActionColor } : undefined}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg glass-btn-surface text-slate-800 dark:text-slate-100 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#4BA2B6] hover:bg-[#3E8DA0] border border-[#4BA2B6] text-white text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
-                <ArrowLeft className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" />
+                <ArrowLeft className="w-3.5 h-3.5 text-white" />
                 <span>Inicio</span>
               </button>
               <div className="flex items-baseline gap-2 min-w-0">
@@ -682,6 +771,7 @@ export const CategoryVisualBannersView: React.FC<CategoryVisualBannersViewProps>
               key={card.categoryId}
               card={card}
               size="expanded"
+              noShadow={fullNoShadow}
               onSelect={onSelectCategory}
             />
           ))}

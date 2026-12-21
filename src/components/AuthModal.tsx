@@ -564,7 +564,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               }}
               className={`min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
                 mode === 'login'
-                  ? 'border-[#0284C7] text-[#0284C7] dark:text-sky-400 bg-white dark:bg-slate-900'
+                  ? 'border-[#4BA2B6] text-[#0284C7] dark:text-sky-400 bg-white dark:bg-slate-900'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
@@ -582,7 +582,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               }}
               className={`min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
                 mode === 'register'
-                  ? 'border-[#EA580C] text-[#EA580C] dark:text-orange-400 bg-white dark:bg-slate-900'
+                  ? 'border-[#4BA2B6] text-[#EA580C] dark:text-orange-400 bg-white dark:bg-slate-900'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >

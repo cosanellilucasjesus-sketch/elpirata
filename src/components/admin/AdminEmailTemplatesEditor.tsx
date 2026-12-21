@@ -327,7 +327,7 @@ export const AdminEmailTemplatesEditor: React.FC<AdminEmailTemplatesEditorProps>
           </button>
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Check className="w-4 h-4" />
             <span>Guardar Plantillas</span>
@@ -386,7 +386,7 @@ export const AdminEmailTemplatesEditor: React.FC<AdminEmailTemplatesEditorProps>
               onClick={() => setSelectedStatus(status)}
               className={`min-h-[38px] px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2 cursor-pointer ${
                 isActive
-                  ? 'bg-[#0EA5E9] text-white'
+                  ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
                   : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
@@ -430,7 +430,7 @@ export const AdminEmailTemplatesEditor: React.FC<AdminEmailTemplatesEditorProps>
                   }
                   className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
                     activeTemplate.enabled
-                      ? 'bg-emerald-500'
+                      ? 'bg-[#4BA2B6]'
                       : 'bg-slate-300 dark:bg-slate-700'
                   }`}
                 >
@@ -488,7 +488,7 @@ export const AdminEmailTemplatesEditor: React.FC<AdminEmailTemplatesEditorProps>
                     type="button"
                     onClick={() => handleInsertVariable(v.token)}
                     title={`${v.label} · Ej: ${v.example}`}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:border-[#0EA5E9] hover:text-[#0284C7] dark:hover:text-sky-300 text-[11px] font-mono text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:border-[#3E8DA0] hover:text-[#0284C7] dark:hover:text-sky-300 text-[11px] font-mono text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Plus className="w-3 h-3 text-[#0EA5E9]" />
                     <span>{v.token}</span>
@@ -696,7 +696,7 @@ export const AdminEmailTemplatesEditor: React.FC<AdminEmailTemplatesEditorProps>
                 type="button"
                 disabled={isSendingTest || !onSendTestEmail}
                 onClick={() => void handleTriggerTestEmail()}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 disabled:opacity-50 text-[#4BA2B6] text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
               >
                 {isSendingTest ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />

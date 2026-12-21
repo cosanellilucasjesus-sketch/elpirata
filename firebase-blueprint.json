@@ -345,6 +345,30 @@
         "heroSlides": {
           "type": "array"
         },
+        "heroAutoplaySeconds": {
+          "type": "number"
+        },
+        "heroCountdown": {
+          "type": "object"
+        },
+        "heroInactiveMode": {
+          "type": "string",
+          "enum": ["hidden", "product-grid"]
+        },
+        "heroReplacementGridTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "heroReplacementGridSubtitle": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "heroReplacementProductIds": {
+          "type": "array"
+        },
+        "heroReplacementMaxItems": {
+          "type": "number"
+        },
         "showFloatingCarousel": {
           "type": "boolean"
         },

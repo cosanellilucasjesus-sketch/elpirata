@@ -23,6 +23,8 @@ import {
   Camera,
   LayoutGrid,
   ShieldCheck,
+  ArrowLeft,
+  Home,
 } from 'lucide-react';
 import { useVoiceSearch } from '../hooks/useVoiceSearch';
 import { CategoryItem, Product } from '../types';
@@ -76,6 +78,8 @@ interface HeaderProps {
   onOpenVisualSearch?: () => void;
   onOpenVisualCategories?: () => void;
   isVisualCategoriesActive?: boolean;
+  showReturnHome?: boolean;
+  onReturnHome?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = React.memo(({
@@ -113,6 +117,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   onOpenVisualSearch,
   onOpenVisualCategories,
   isVisualCategoriesActive = false,
+  showReturnHome = false,
+  onReturnHome,
 }) => {
   const resolvedRole: UserRole = userRole ?? (isAdmin ? 'admin' : 'cliente');
   const canAccessAdmin = Boolean(isAdmin && resolvedRole === 'admin');
@@ -952,7 +958,20 @@ export const Header: React.FC<HeaderProps> = React.memo(({
               </div>
 
               {/* Compact Mobile Menu Trigger (< md); primary Inicio/Categorías/Mis Compras/Carrito live in MobileBottomNav */}
-              <div className="flex md:hidden items-center shrink-0">
+              <div className="flex md:hidden items-center gap-1.5 shrink-0">
+                {showReturnHome && onReturnHome && (
+                  <button
+                    type="button"
+                    onClick={onReturnHome}
+                    aria-label="Volver al inicio"
+                    title="Volver al inicio"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1 px-2.5 py-2 bg-[#4BA2B6] hover:bg-[#3E8DA0] border border-[#4BA2B6] text-white rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <ArrowLeft className="w-4 h-4 shrink-0 text-white" />
+                    <Home className="w-3.5 h-3.5 shrink-0 text-white" />
+                    <span className="hidden sm:inline">Inicio</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setIsDrawerOpen(true)}
@@ -969,7 +988,19 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
               {/* Tablet/Desktop Category & Menu Strip (md+) */}
               <div className="hidden md:flex items-center justify-between gap-4 w-full">
-                <div className="flex items-center gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {showReturnHome && onReturnHome && (
+                    <button
+                      type="button"
+                      onClick={onReturnHome}
+                      aria-label="Volver a la página principal"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#4BA2B6] hover:bg-[#3E8DA0] border border-[#4BA2B6] text-white rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5 shrink-0 text-white" />
+                      <Home className="w-3.5 h-3.5 shrink-0 text-white" />
+                      <span>Volver al inicio</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setIsDrawerOpen(true)}

@@ -37,18 +37,19 @@ import { INITIAL_PRODUCTS, BUSINESS_CATEGORIES } from './data/products';
 import { Header } from './components/Header';
 import { matchesProductSearchQuery } from './components/SearchAutocomplete';
 import { HeroBanner } from './components/HeroBanner';
+import { PirataPlusBanner } from './components/PirataPlusBanner';
 import {
   PromoBannerGrid,
   PromoBannerGridConfig,
   PromoBannerItem,
   loadPromoBannerConfig,
   resolvePromoGridBlocks,
+  sanitizeHomeSectionsOrder,
   sanitizePromoLinkUrl,
   savePromoBannerConfig,
   syncConfigWithBlocks,
 } from './components/PromoBannerGrid';
 import { ProductCard } from './components/ProductCard';
-import { CategoryFloatingNavButtons } from './components/CategoryFloatingNavButtons';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import {
   getCategoryBrands,
@@ -62,8 +63,15 @@ import { Footer } from './components/Footer';
 import {
   extractCategoryIdFromLink,
   extractProductIdFromLink,
+  inferBannerRedirectType,
   sanitizeBannerLinkUrl,
 } from './utils/bannerLinks';
+import {
+  resolveCategoryBannerForDevice,
+  resolveHeroSettingsForDevice,
+  resolvePromoConfigForDevice,
+} from './config/responsiveBannerConfig';
+import { useStorefrontViewport } from './utils/useStorefrontViewport';
 
 const BenefitsBar = lazy(() =>
   import('./components/BenefitsBar').then((m) => ({ default: m.BenefitsBar }))
@@ -184,6 +192,7 @@ import {
   applyCardPaletteToFirestoreProducts,
   createOrderInFirestore,
   deleteCategoryFromFirestore,
+  deleteCategoryBannerFromFirestore,
   deleteProductFromFirestore,
   deleteUploadedImageFromFirestore,
   ensureUserProfileInFirestore,
@@ -865,6 +874,8 @@ export default function App() {
           {
             modularInitialized: cloudPromo?.modularInitialized,
             showVisualCategoriesOnHome: cloudPromo?.showVisualCategoriesOnHome,
+            pirataPlusBanner: cloudPromo?.pirataPlusBanner,
+            homeSectionsOrder: cloudPromo?.homeSectionsOrder,
           }
         );
         if (areJsonEqual(latestStoreSnapshotRef.current.promoBannerConfig, normalizedPromo)) {
@@ -2457,23 +2468,56 @@ export default function App() {
         return;
       }
 
+      const currentProducts = latestStoreSnapshotRef.current.products;
+      const linkProductId = extractProductIdFromLink(banner.linkUrl);
+      const safeCustomLink = sanitizePromoLinkUrl(banner.linkUrl);
+      const effectiveRedirectType = inferBannerRedirectType({
+        redirectType: banner.redirectType,
+        productId: banner.productId,
+        categoryId: banner.categoryId,
+        linkUrl: banner.linkUrl,
+      });
+
+      if (safeCustomLink && !linkProductId && safeCustomLink.kind !== 'internal') {
+        handleNavigateBannerLink(safeCustomLink.href);
+        return;
+      }
+
+      if (effectiveRedirectType === 'category') {
+        const targetCategoryId = (
+          banner.categoryId ||
+          extractCategoryIdFromLink(banner.linkUrl) ||
+          ''
+        ).trim();
+        if (targetCategoryId === 'all') {
+          handleShowAllCatalog();
+          return;
+        }
+        if (targetCategoryId) {
+          handlePromoSelectCategory(targetCategoryId);
+          return;
+        }
+        if (banner.linkUrl && handleNavigateBannerLink(banner.linkUrl)) {
+          return;
+        }
+        handleShowAllCatalog();
+        return;
+      }
+
+      const targetProdId = banner.productId || linkProductId;
       if (banner.isFreeCard) {
+        const freeProd =
+          targetProdId && currentProducts.find((p) => p.id === targetProdId);
+        if (freeProd) {
+          handleSelectProductStable(freeProd);
+          return;
+        }
         if (banner.linkUrl && handleNavigateBannerLink(banner.linkUrl)) {
           return;
         }
         if (banner.categoryId && banner.categoryId !== 'all') {
           handlePromoSelectCategory(banner.categoryId);
         }
-        return;
-      }
-
-      const currentProducts = latestStoreSnapshotRef.current.products;
-      const linkProductId = extractProductIdFromLink(banner.linkUrl);
-      const targetProdId = banner.productId || linkProductId;
-      const safeCustomLink = sanitizePromoLinkUrl(banner.linkUrl);
-
-      if (safeCustomLink && !linkProductId && safeCustomLink.kind !== 'internal') {
-        handleNavigateBannerLink(safeCustomLink.href);
         return;
       }
 
@@ -2500,6 +2544,7 @@ export default function App() {
     },
     [
       handleShowAllOffers,
+      handleShowAllCatalog,
       handlePromoSelectCategory,
       handleNavigateBannerLink,
       handleSelectProductStable,
@@ -2523,15 +2568,16 @@ export default function App() {
     [productsInActiveCategory]
   );
 
-  const activeCategoryBannerConfig = useMemo(
-    () =>
-      resolveCategoryBannerConfig(
-        categoryBannersMap,
-        activeCategoryObj,
-        productsInActiveCategory
-      ),
-    [categoryBannersMap, activeCategoryObj, productsInActiveCategory]
-  );
+  const storefrontViewport = useStorefrontViewport();
+
+  const activeCategoryBannerConfig = useMemo(() => {
+    const rawCfg = resolveCategoryBannerConfig(
+      categoryBannersMap,
+      activeCategoryObj,
+      productsInActiveCategory
+    );
+    return rawCfg ? resolveCategoryBannerForDevice(rawCfg, storefrontViewport) : null;
+  }, [categoryBannersMap, activeCategoryObj, productsInActiveCategory, storefrontViewport]);
 
   const categorySubcategories = useMemo(() => {
     if (activeCategoryBannerConfig) {
@@ -3025,16 +3071,26 @@ export default function App() {
     [isCloudAdmin]
   );
 
+  const resolvedHomeHero = useMemo(
+    () => resolveHeroSettingsForDevice(heroBannerSettings, storefrontViewport),
+    [heroBannerSettings, storefrontViewport]
+  );
+
+  const resolvedHomePromo = useMemo(
+    () => resolvePromoConfigForDevice(promoBannerConfig, storefrontViewport),
+    [promoBannerConfig, storefrontViewport]
+  );
+
   const flashBannerPalette = useMemo(
-    () => extractFlashBannerPalette(promoBannerConfig, heroBannerSettings),
-    [promoBannerConfig, heroBannerSettings]
+    () => extractFlashBannerPalette(resolvedHomePromo, resolvedHomeHero),
+    [resolvedHomePromo, resolvedHomeHero]
   );
 
   const promoBetweenBlocksSlot = useMemo(
     () =>
       isStoreHomeView &&
       !showAllCatalog &&
-      promoBannerConfig.showVisualCategoriesOnHome !== false ? (
+      resolvedHomePromo.showVisualCategoriesOnHome !== false ? (
         <Suspense fallback={null}>
           <CategoryVisualBannersView
             mode="home-grid"
@@ -3042,7 +3098,7 @@ export default function App() {
             categories={categories}
             products={products}
             categoryBannersMap={categoryBannersMap}
-            sectionStyle={promoBannerConfig.visualCategoriesSectionStyle}
+            sectionStyle={resolvedHomePromo.visualCategoriesSectionStyle}
             onSelectCategory={handleSelectCategoryWithScroll}
             onOpenFullView={handleOpenVisualCategories}
           />
@@ -3051,11 +3107,11 @@ export default function App() {
     [
       isStoreHomeView,
       showAllCatalog,
-      promoBannerConfig.showVisualCategoriesOnHome,
+      resolvedHomePromo.showVisualCategoriesOnHome,
       categories,
       products,
       categoryBannersMap,
-      promoBannerConfig.visualCategoriesSectionStyle,
+      resolvedHomePromo.visualCategoriesSectionStyle,
       handleSelectCategoryWithScroll,
       handleOpenVisualCategories,
     ]
@@ -3088,34 +3144,47 @@ export default function App() {
             showToast('Metaetiquetas SEO aplicadas en el sitio');
           }}
           heroBannerSettings={heroBannerSettings}
-          onSaveHeroBannerSettings={(nextBanner) => {
+          onSaveHeroBannerSettings={(nextBanner, options) => {
             setHeroBannerSettings(nextBanner);
             saveHeroBannerSettings(nextBanner);
-            if (isCloudAdmin) {
+            if (isCloudAdmin && !options?.skipCloud) {
               void saveStoreConfigToFirestore('heroBanner', nextBanner)
                 .then(notifyMediaWarningIfNeeded)
                 .catch((err) => setCloudError(err instanceof Error ? err : new Error(String(err))));
             }
-            showToast('Banner principal actualizado en la tienda');
+            if (!options?.silent) {
+              showToast('Banner principal actualizado en la tienda');
+            }
           }}
           promoBannerConfig={promoBannerConfig}
-          onSavePromoBannerConfig={(nextConfig) => {
+          onSavePromoBannerConfig={(nextConfig, options) => {
             setPromoBannerConfig(nextConfig);
             savePromoBannerConfig(nextConfig);
-            if (isCloudAdmin) {
+            if (isCloudAdmin && !options?.skipCloud) {
               void saveStoreConfigToFirestore('promoBanner', nextConfig)
                 .then(notifyMediaWarningIfNeeded)
                 .catch((err) => setCloudError(err instanceof Error ? err : new Error(String(err))));
             }
-            showToast('Banners promocionales actualizados en la tienda');
+            if (!options?.silent) {
+              showToast('Banners promocionales actualizados en la tienda');
+            }
           }}
           categoryBannersMap={categoryBannersMap}
-          onSaveCategoryBannersMap={(nextMap, silent = false) => {
+          onSaveCategoryBannersMap={(nextMap, silent = false, skipCloud = false) => {
+            const prevMap = latestStoreSnapshotRef.current.categoryBannersMap;
+            const removedIds = Object.keys(prevMap).filter(
+              (catId) => catId !== 'all' && !(catId in nextMap)
+            );
             setCategoryBannersMap(nextMap);
             saveCategoryBannersMap(nextMap);
-            if (isCloudAdmin) {
-              void saveCategoryBannersMapToFirestore(nextMap)
-                .then(notifyMediaWarningIfNeeded)
+            if (isCloudAdmin && !skipCloud) {
+              void Promise.all([
+                saveCategoryBannersMapToFirestore(nextMap),
+                ...removedIds.map((catId) =>
+                  deleteCategoryBannerFromFirestore(catId)
+                ),
+              ])
+                .then(([saveRes]) => notifyMediaWarningIfNeeded(saveRes))
                 .catch((err) => setCloudError(err instanceof Error ? err : new Error(String(err))));
             }
             if (!silent) {
@@ -3388,56 +3457,99 @@ export default function App() {
         onSelectProduct={handleSelectProductStable}
         onNotify={showToast}
         onOpenVisualSearch={handleOpenVisualSearch}
+        showReturnHome={isCategoryDetailView}
+        onReturnHome={handleReturnHomeFromCategory}
       />
 
       <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-hidden">
-        {isStoreHomeView && (
-          <div className={showAllCatalog ? 'hidden' : ''}>
-            <HeroBanner
-              slides={heroBannerSettings.slides}
-              autoplaySeconds={heroBannerSettings.autoplaySeconds}
-              countdown={heroBannerSettings.countdown}
-              styleConfig={heroBannerSettings.style}
-              isActive={heroBannerSettings.isActive}
-              inactiveMode={heroBannerSettings.inactiveMode}
-              replacementGridTitle={heroBannerSettings.replacementGridTitle}
-              replacementGridSubtitle={heroBannerSettings.replacementGridSubtitle}
-              replacementProductIds={heroBannerSettings.replacementProductIds}
-              replacementMaxItems={heroBannerSettings.replacementMaxItems}
-              favoritesSet={favoritesSet}
-              onToggleFavorite={handleToggleFavorite}
-              onAddToCart={handleAddOneToCart}
-              onBuyNow={handleBuyNowOne}
-              storeCardBackground={effectiveStoreCardBackground}
-              flashBannerPalette={flashBannerPalette}
-              products={products}
-              scrollToCatalog={scrollToCatalog}
-              onSelectCategory={handleHeroSelectCategory}
-              onSelectProduct={handleSelectProductStable}
-              onNavigateLink={handleNavigateBannerLink}
-            />
-            <div
-              ref={isStoreHomeView && !showAllCatalog ? catalogRef : undefined}
-              className="scroll-mt-16"
-            >
-              <PromoBannerGrid
-                blocks={promoBannerConfig.blocks}
-                desktopColumns={promoBannerConfig.desktopColumns}
-                items={promoBannerConfig.items}
-                modularInitialized={promoBannerConfig.modularInitialized}
-                products={products}
-                countdownEndTime={heroBannerSettings.countdown?.expiresAt}
-                betweenBlocksSlot={promoBetweenBlocksSlot}
-                onSelectProduct={handleSelectProductStable}
-                onShowAllOffers={handleShowAllOffers}
-                onShowAllCatalog={handleShowAllCatalog}
-                onSelectCategory={handlePromoSelectCategory}
-                onAddToCart={handleAddToCart}
-                onSelectBanner={handleSelectPromoBanner}
-              />
+        {isStoreHomeView && (() => {
+          const orderedHomeSections = sanitizeHomeSectionsOrder(
+            resolvedHomePromo.homeSectionsOrder
+          );
+          const heroPos = orderedHomeSections.indexOf('hero');
+          const pirataPos = orderedHomeSections.indexOf('pirata-plus');
+          const hasHeroDirectlyVisible =
+            resolvedHomeHero.isActive !== false ||
+            resolvedHomeHero.inactiveMode !== 'hidden';
+          const hasHeroAbovePirata =
+            heroPos >= 0 && pirataPos > heroPos && hasHeroDirectlyVisible;
+
+          return (
+            <div className={showAllCatalog ? 'hidden' : ''}>
+              {orderedHomeSections.map((sectionKey) => {
+                if (sectionKey === 'hero') {
+                  return (
+                    <HeroBanner
+                      key="home-hero"
+                      slides={resolvedHomeHero.slides}
+                      showSecondaryBanners={resolvedHomeHero.showSecondaryBanners}
+                      secondaryBanners={resolvedHomeHero.secondaryBanners}
+                      autoplaySeconds={resolvedHomeHero.autoplaySeconds}
+                      countdown={resolvedHomeHero.countdown}
+                      styleConfig={resolvedHomeHero.style}
+                      isActive={resolvedHomeHero.isActive}
+                      inactiveMode={resolvedHomeHero.inactiveMode}
+                      replacementGridTitle={resolvedHomeHero.replacementGridTitle}
+                      replacementGridSubtitle={resolvedHomeHero.replacementGridSubtitle}
+                      replacementProductIds={resolvedHomeHero.replacementProductIds}
+                      replacementMaxItems={resolvedHomeHero.replacementMaxItems}
+                      favoritesSet={favoritesSet}
+                      onToggleFavorite={handleToggleFavorite}
+                      onAddToCart={handleAddOneToCart}
+                      onBuyNow={handleBuyNowOne}
+                      storeCardBackground={effectiveStoreCardBackground}
+                      flashBannerPalette={flashBannerPalette}
+                      products={products}
+                      scrollToCatalog={scrollToCatalog}
+                      onSelectCategory={handleHeroSelectCategory}
+                      onSelectProduct={handleSelectProductStable}
+                      onNavigateLink={handleNavigateBannerLink}
+                    />
+                  );
+                }
+                if (sectionKey === 'pirata-plus') {
+                  return (
+                    <PirataPlusBanner
+                      key="home-pirata-plus"
+                      placement="home"
+                      hasHeroAbove={hasHeroAbovePirata}
+                      config={resolvedHomePromo.pirataPlusBanner}
+                      onNavigateLink={handleNavigateBannerLink}
+                      onFilterFreeShipping={handleFilterFreeShipping}
+                      onFilterInstallments={handleFilterInstallments}
+                      onFilterStockCba={handleFilterStockCba}
+                      onShowAllOffers={handleShowAllOffers}
+                      onOpenPriceAlerts={handleOpenPriceAlerts}
+                    />
+                  );
+                }
+                return (
+                  <div
+                    key="home-promo-blocks"
+                    ref={isStoreHomeView && !showAllCatalog ? catalogRef : undefined}
+                    className="scroll-mt-16"
+                  >
+                    <PromoBannerGrid
+                      blocks={resolvedHomePromo.blocks}
+                      desktopColumns={resolvedHomePromo.desktopColumns}
+                      items={resolvedHomePromo.items}
+                      modularInitialized={resolvedHomePromo.modularInitialized}
+                      products={products}
+                      countdownEndTime={resolvedHomeHero.countdown?.expiresAt}
+                      betweenBlocksSlot={promoBetweenBlocksSlot}
+                      onSelectProduct={handleSelectProductStable}
+                      onShowAllOffers={handleShowAllOffers}
+                      onShowAllCatalog={handleShowAllCatalog}
+                      onSelectCategory={handlePromoSelectCategory}
+                      onAddToCart={handleAddToCart}
+                      onSelectBanner={handleSelectPromoBanner}
+                    />
+                  </div>
+                );
+              })}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Dedicated Visual Category Banners View */}
         {showVisualCategoriesView && !isCategoryDetailView && !showOnlyFavorites && (
@@ -3447,54 +3559,84 @@ export default function App() {
               categories={categories}
               products={products}
               categoryBannersMap={categoryBannersMap}
-              sectionStyle={promoBannerConfig.visualCategoriesSectionStyle}
+              sectionStyle={resolvedHomePromo.visualCategoriesSectionStyle}
               onSelectCategory={handleSelectCategoryWithScroll}
               onReturnHome={handleCloseVisualCategories}
             />
             <div className="pt-2">
+              <PirataPlusBanner
+                placement="category"
+                hasHeroAbove={false}
+                config={resolvedHomePromo.pirataPlusBanner}
+                onNavigateLink={handleNavigateBannerLink}
+                onFilterFreeShipping={handleFilterFreeShipping}
+                onFilterInstallments={handleFilterInstallments}
+                onFilterStockCba={handleFilterStockCba}
+                onShowAllOffers={handleShowAllOffers}
+                onOpenPriceAlerts={handleOpenPriceAlerts}
+              />
               <BenefitsBar />
             </div>
           </Suspense>
         )}
 
-        {/* Category Detail Top Header (starts directly at white filter zone + circular subcategories carousel) */}
-        {isCategoryDetailView && activeCategoryObj && (
-          <div ref={catalogRef} className="scroll-mt-16">
-            {activeCategoryBannerConfig?.enabled !== false ? (
-              <Suspense
-                fallback={
-                  <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4">
-                    <div className="h-32 rounded-2xl bg-white/75 dark:bg-slate-900/70 skeleton-shimmer relative overflow-hidden" />
-                  </div>
-                }
-              >
-                <CategoryDetailHeader
-                  category={activeCategoryObj}
-                  brands={categoryBrands}
-                  subcategories={categorySubcategories}
-                  filters={filters}
-                  activeFiltersCount={categoryActiveFiltersCount}
-                  isFilterPanelOpen={showMobileFilters}
-                  bannerConfig={activeCategoryBannerConfig}
-                  products={products}
-                  onSelectBrand={handleSelectBrand}
-                  onSelectSubcategory={handleSelectSubcategory}
-                  onToggleFilterPanel={handleToggleMobileFilters}
-                  onUpdateFilters={setFilters}
-                  onSelectProduct={handleSelectProductStable}
-                  onNavigateLink={handleNavigateBannerLink}
-                  onReturnHome={handleReturnHomeFromCategory}
-                />
-              </Suspense>
-            ) : (
-              <div className="sticky top-1.5 z-30">
-                <CategoryFloatingNavButtons
-                  onReturnHome={handleReturnHomeFromCategory}
-                />
-              </div>
-            )}
-          </div>
-        )}
+        {/* Category Detail Top Header (Banner principal -> Franja de beneficios -> Precategorías flotantes) */}
+        {isCategoryDetailView && activeCategoryObj && (() => {
+          const categoryBenefitsStrip = (
+            <PirataPlusBanner
+              placement="category"
+              hasHeroAbove={false}
+              config={resolvedHomePromo.pirataPlusBanner}
+              onNavigateLink={handleNavigateBannerLink}
+              onFilterFreeShipping={handleFilterFreeShipping}
+              onFilterInstallments={handleFilterInstallments}
+              onFilterStockCba={handleFilterStockCba}
+              onShowAllOffers={handleShowAllOffers}
+              onOpenPriceAlerts={handleOpenPriceAlerts}
+            />
+          );
+          return (
+            <div ref={catalogRef} className="scroll-mt-16">
+              {activeCategoryBannerConfig?.enabled !== false ? (
+                <Suspense
+                  fallback={
+                    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4">
+                      <div className="h-32 rounded-2xl bg-white/75 dark:bg-slate-900/70 skeleton-shimmer relative overflow-hidden" />
+                    </div>
+                  }
+                >
+                  <CategoryDetailHeader
+                    category={activeCategoryObj}
+                    brands={categoryBrands}
+                    subcategories={categorySubcategories}
+                    filters={filters}
+                    activeFiltersCount={categoryActiveFiltersCount}
+                    isFilterPanelOpen={showMobileFilters}
+                    bannerConfig={activeCategoryBannerConfig}
+                    products={products}
+                    onSelectBrand={handleSelectBrand}
+                    onSelectSubcategory={handleSelectSubcategory}
+                    onToggleFilterPanel={handleToggleMobileFilters}
+                    onUpdateFilters={setFilters}
+                    onSelectCategory={handleHeroSelectCategory}
+                    onSelectProduct={handleSelectProductStable}
+                    onNavigateLink={handleNavigateBannerLink}
+                    scrollToCatalog={scrollToCatalog}
+                    favoritesSet={favoritesSet}
+                    onToggleFavorite={handleToggleFavorite}
+                    onAddToCart={handleAddOneToCart}
+                    onBuyNow={handleBuyNowOne}
+                    storeCardBackground={effectiveStoreCardBackground}
+                    flashBannerPalette={flashBannerPalette}
+                    betweenHeroAndSubcategoriesSlot={categoryBenefitsStrip}
+                  />
+                </Suspense>
+              ) : (
+                categoryBenefitsStrip
+              )}
+            </div>
+          );
+        })()}
 
         {/* Standalone Category Bar & Individual Products Grid: hidden on Store Home view (banners only) and Visual Categories view */}
         {!showVisualCategoriesView && (!isStoreHomeView || showAllCatalog) && (

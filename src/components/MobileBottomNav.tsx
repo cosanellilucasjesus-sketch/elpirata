@@ -1,14 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   ChevronRight,
   Home,
   LayoutGrid,
   Package,
+  Share2,
   ShoppingBag,
   ShoppingCart,
   X,
 } from 'lucide-react';
 import { CategoryItem, Product } from '../types';
+import { sanitizeShareUrl } from '../data/adminMockData';
 
 interface MobileBottomNavProps {
   categories: CategoryItem[];
@@ -21,6 +24,9 @@ interface MobileBottomNavProps {
   cartCount: number;
   ordersCount: number;
   unreadAlertsCount: number;
+  shareUrl?: string;
+  shareTitle?: string;
+  shareText?: string;
   onGoHome: () => void;
   onOpenVisualCategories?: () => void;
   onSelectCategory: (categoryId: string) => void;
@@ -39,6 +45,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
   cartCount,
   ordersCount,
   unreadAlertsCount,
+  shareUrl: configuredShareUrl,
+  shareTitle: configuredShareTitle,
+  shareText: configuredShareText,
   onGoHome,
   onOpenVisualCategories,
   onSelectCategory,
@@ -46,8 +55,73 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
   onOpenCart,
 }) => {
   const [isCategoriesSheetOpen, setIsCategoriesSheetOpen] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
+  const shareResetTimerRef = useRef<number | null>(null);
   const prevCartCountRef = useRef(cartCount);
   const [cartBumpKey, setCartBumpKey] = useState(0);
+
+  useEffect(() => {
+    return () => {
+      if (shareResetTimerRef.current !== null) {
+        window.clearTimeout(shareResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showCopiedFeedback = useCallback(() => {
+    setShareCopied(true);
+    if (shareResetTimerRef.current !== null) {
+      window.clearTimeout(shareResetTimerRef.current);
+    }
+    shareResetTimerRef.current = window.setTimeout(() => {
+      shareResetTimerRef.current = null;
+      setShareCopied(false);
+    }, 2000);
+  }, []);
+
+  const handleShare = useCallback(async () => {
+    setIsCategoriesSheetOpen(false);
+    const safeConfiguredUrl = sanitizeShareUrl(configuredShareUrl);
+    const shareUrl =
+      safeConfiguredUrl || (typeof window !== 'undefined' ? window.location.href : '');
+    const shareTitle =
+      (configuredShareTitle && configuredShareTitle.trim()) ||
+      (typeof document !== 'undefined' && document.title) ||
+      'El Pirata CBA';
+    const shareText =
+      (configuredShareText && configuredShareText.trim()) ||
+      'Mirá El Pirata CBA - Artículos Importados de China';
+    const shareData: ShareData = {
+      title: shareTitle,
+      text: shareText,
+      url: shareUrl,
+    };
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share(shareData);
+        return;
+      } catch (err) {
+        if ((err as { name?: string } | null)?.name === 'AbortError') {
+          return;
+        }
+      }
+    }
+
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === 'function' &&
+      shareUrl
+    ) {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        showCopiedFeedback();
+      } catch {
+        // Ignore clipboard errors in restricted contexts
+      }
+    }
+  }, [configuredShareUrl, configuredShareTitle, configuredShareText, showCopiedFeedback]);
 
   useEffect(() => {
     const prev = prevCartCountRef.current;
@@ -216,7 +290,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
         aria-label="Navegación principal móvil"
         className="fixed bottom-0 inset-x-0 z-40 md:hidden glass-bottom-nav pb-[env(safe-area-inset-bottom)] transition-colors"
       >
-        <div className="grid grid-cols-4 h-16 max-w-lg mx-auto px-1">
+        <div className="grid grid-cols-5 h-16 max-w-lg mx-auto px-0.5">
           {/* 1. Inicio */}
           <button
             type="button"
@@ -225,21 +299,23 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
               onGoHome();
             }}
             aria-current={isHomeActive ? 'page' : undefined}
-            className={`relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 my-1 rounded-2xl transition-all cursor-pointer ${
+            className={`relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-0.5 my-1 rounded-2xl transition-all cursor-pointer ${
               isHomeActive
                 ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-[#4BA2B6]/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
             }`}
           >
             {isHomeActive && (
-              <span className="absolute top-0 w-9 h-0.5 rounded-full bg-[#0EA5E9] shadow-[0_0_8px_rgba(14,165,233,0.75)]" />
+              <span className="absolute top-0 w-8 h-0.5 rounded-full bg-[#0EA5E9] shadow-[0_0_8px_rgba(14,165,233,0.75)]" />
             )}
             <Home
               className={`w-5 h-5 ${
                 isHomeActive ? 'stroke-[2.25]' : 'stroke-[1.75]'
               }`}
             />
-            <span className="text-[11px] leading-none">Inicio</span>
+            <span className="text-[10px] sm:text-[11px] leading-none whitespace-nowrap">
+              Inicio
+            </span>
           </button>
 
           {/* 2. Categorías */}
@@ -255,24 +331,47 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
             }}
             aria-expanded={onOpenVisualCategories ? undefined : isCategoriesSheetOpen}
             aria-current={isCategoriesActive ? 'page' : undefined}
-            className={`glass-nav-tap relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 my-1 rounded-2xl cursor-pointer ${
+            className={`glass-nav-tap relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-0.5 my-1 rounded-2xl cursor-pointer ${
               isCategoriesActive
                 ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-[#4BA2B6]/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
             }`}
           >
             {isCategoriesActive && (
-              <span className="absolute top-0 w-9 h-0.5 rounded-full bg-[#0EA5E9] shadow-[0_0_8px_rgba(14,165,233,0.75)]" />
+              <span className="absolute top-0 w-8 h-0.5 rounded-full bg-[#0EA5E9] shadow-[0_0_8px_rgba(14,165,233,0.75)]" />
             )}
             <LayoutGrid
               className={`w-5 h-5 ${
                 isCategoriesActive ? 'stroke-[2.25]' : 'stroke-[1.75]'
               }`}
             />
-            <span className="text-[11px] leading-none">Categorías</span>
+            <span className="text-[10px] sm:text-[11px] leading-none whitespace-nowrap">
+              Categorías
+            </span>
           </button>
 
-          {/* 3. Mis Compras */}
+          {/* 3. Compartir */}
+          <button
+            type="button"
+            onClick={handleShare}
+            aria-label={shareCopied ? 'Enlace copiado' : 'Compartir tienda'}
+            className={`glass-nav-tap relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-0.5 my-1 rounded-2xl cursor-pointer ${
+              shareCopied
+                ? 'text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-500/10'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
+            }`}
+          >
+            {shareCopied ? (
+              <Check className="w-5 h-5 stroke-[2.25]" />
+            ) : (
+              <Share2 className="w-5 h-5 stroke-[1.75]" />
+            )}
+            <span className="text-[10px] sm:text-[11px] leading-none whitespace-nowrap">
+              {shareCopied ? 'Copiado' : 'Compartir'}
+            </span>
+          </button>
+
+          {/* 4. Mis Compras */}
           <button
             type="button"
             onClick={() => {
@@ -281,14 +380,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
             }}
             aria-current={isOrdersActive ? 'page' : undefined}
             aria-label={`Mis Compras (${ordersBadge})`}
-            className={`glass-nav-tap relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 my-1 rounded-2xl cursor-pointer ${
+            className={`glass-nav-tap relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-0.5 my-1 rounded-2xl cursor-pointer ${
               isOrdersActive
                 ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-[#4BA2B6]/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
             }`}
           >
             {isOrdersActive && (
-              <span className="absolute top-0 w-9 h-0.5 rounded-full bg-[#0EA5E9] shadow-[0_0_8px_rgba(14,165,233,0.75)]" />
+              <span className="absolute top-0 w-8 h-0.5 rounded-full bg-[#0EA5E9] shadow-[0_0_8px_rgba(14,165,233,0.75)]" />
             )}
             <div className="relative flex items-center justify-center">
               <ShoppingBag
@@ -302,10 +401,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
                 </span>
               )}
             </div>
-            <span className="text-[11px] leading-none">Mis Compras</span>
+            <span className="text-[10px] sm:text-[11px] leading-none whitespace-nowrap">
+              Mis Compras
+            </span>
           </button>
 
-          {/* 4. Carrito */}
+          {/* 5. Carrito */}
           <button
             type="button"
             onClick={() => {
@@ -314,14 +415,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
             }}
             aria-current={isCartActive ? 'page' : undefined}
             aria-label={`Carrito (${cartCount})`}
-            className={`glass-nav-tap relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-1 my-1 rounded-2xl cursor-pointer ${
+            className={`glass-nav-tap relative flex flex-col items-center justify-center gap-1 min-h-[56px] px-0.5 my-1 rounded-2xl cursor-pointer ${
               isCartActive
                 ? 'text-[#0284C7] dark:text-sky-300 font-bold bg-[#4BA2B6]/12 dark:bg-sky-400/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
             }`}
           >
             {isCartActive && (
-              <span className="absolute top-0 w-9 h-0.5 rounded-full bg-[#0EA5E9] shadow-[0_0_8px_rgba(14,165,233,0.75)]" />
+              <span className="absolute top-0 w-8 h-0.5 rounded-full bg-[#0EA5E9] shadow-[0_0_8px_rgba(14,165,233,0.75)]" />
             )}
             <div className="relative flex items-center justify-center">
               <span
@@ -347,7 +448,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
                 </span>
               )}
             </div>
-            <span className="text-[11px] leading-none">Carrito</span>
+            <span className="text-[10px] sm:text-[11px] leading-none whitespace-nowrap">
+              Carrito
+            </span>
           </button>
         </div>
       </nav>

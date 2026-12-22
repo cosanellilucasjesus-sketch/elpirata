@@ -3,12 +3,15 @@ import {
   Check,
   Clock,
   ExternalLink,
+  Globe,
   Instagram,
+  Link2,
   Mail,
   MapPin,
   MessageCircle,
   Phone,
   RotateCcw,
+  Share2,
   Store,
   Truck,
 } from 'lucide-react';
@@ -16,6 +19,7 @@ import {
   DEFAULT_PIRATA_BUSINESS_INFO,
   PirataBusinessInfo,
   mergePirataBusinessInfo,
+  sanitizeShareUrl,
 } from '../../data/adminMockData';
 
 interface AdminPirataInfoViewProps {
@@ -55,9 +59,34 @@ export const AdminPirataInfoView: React.FC<AdminPirataInfoViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const rawShareUrl = (form.shareUrl || '').trim();
+    if (rawShareUrl && !sanitizeShareUrl(rawShareUrl)) {
+      showToast('Ingresá una URL válida que comience con https:// o http://');
+      return;
+    }
     const cleaned = mergePirataBusinessInfo(form);
     onSaveBusinessInfo(cleaned);
     showToast('Datos de El Pirata guardados y publicados en la tienda');
+  };
+
+  const handleLoadCurrentWebData = () => {
+    if (typeof window === 'undefined') return;
+    const currentUrl = window.location.origin;
+    const currentTitle = (document.title || form.tradeName || 'El Pirata CBA').trim().slice(0, 120);
+    const metaDescEl = document.querySelector('meta[name="description"]');
+    const currentDesc = (
+      metaDescEl?.getAttribute('content') ||
+      'Mirá El Pirata CBA - Artículos Importados de China'
+    )
+      .trim()
+      .slice(0, 260);
+    setForm((prev) => ({
+      ...prev,
+      shareUrl: currentUrl,
+      shareTitle: currentTitle,
+      shareText: currentDesc,
+    }));
+    showToast('Datos de la página actual cargados. Guardá para aplicar.');
   };
 
   const handleReset = () => {
@@ -66,6 +95,7 @@ export const AdminPirataInfoView: React.FC<AdminPirataInfoViewProps> = ({
   };
 
   const whatsappPreviewHref = buildWhatsappHref(form.whatsapp);
+  const safeSharePreviewUrl = sanitizeShareUrl(form.shareUrl);
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
@@ -346,6 +376,91 @@ export const AdminPirataInfoView: React.FC<AdminPirataInfoViewProps> = ({
               </div>
             </div>
           </section>
+
+          {/* Share URL & Web Data */}
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Share2 className="w-4 h-4 text-[#0EA5E9]" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Página Web y URL para Compartir
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={handleLoadCurrentWebData}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-transparent border border-[#4BA2B6] hover:bg-[#4BA2B6]/10 text-[#4BA2B6] text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>Cargar datos de esta web</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5 sm:col-span-2">
+                <label
+                  htmlFor="pirata-share-url"
+                  className="font-semibold text-slate-700 dark:text-slate-300 block"
+                >
+                  URL para compartir (botón Compartir en móvil)
+                </label>
+                <input
+                  id="pirata-share-url"
+                  type="url"
+                  maxLength={300}
+                  value={form.shareUrl || ''}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, shareUrl: e.target.value }))
+                  }
+                  placeholder="Ej: https://elpiratacba.com"
+                  className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-[#0EA5E9]"
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Si lo dejás vacío, el botón Compartir usará automáticamente la dirección actual del navegador.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="pirata-share-title"
+                  className="font-semibold text-slate-700 dark:text-slate-300 block"
+                >
+                  Título al compartir (opcional)
+                </label>
+                <input
+                  id="pirata-share-title"
+                  type="text"
+                  maxLength={120}
+                  value={form.shareTitle || ''}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, shareTitle: e.target.value }))
+                  }
+                  placeholder="Ej: El Pirata CBA - Importaciones"
+                  className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-[#0EA5E9]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="pirata-share-text"
+                  className="font-semibold text-slate-700 dark:text-slate-300 block"
+                >
+                  Mensaje al compartir (opcional)
+                </label>
+                <input
+                  id="pirata-share-text"
+                  type="text"
+                  maxLength={260}
+                  value={form.shareText || ''}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, shareText: e.target.value }))
+                  }
+                  placeholder="Ej: Descubrí artículos importados con envío a todo el país"
+                  className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-[#0EA5E9]"
+                />
+              </div>
+            </div>
+          </section>
         </div>
 
         {/* Live Storefront Preview */}
@@ -441,6 +556,36 @@ export const AdminPirataInfoView: React.FC<AdminPirataInfoViewProps> = ({
                   {form.pickupNote}
                 </p>
               )}
+            </div>
+
+            {/* Share Preview */}
+            <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg p-4 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-[#0284C7] dark:text-sky-300">
+                  <Link2 className="w-4 h-4 shrink-0" />
+                  <span>Enlace al compartir (barra móvil)</span>
+                </div>
+                {safeSharePreviewUrl && (
+                  <a
+                    href={safeSharePreviewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7] dark:text-sky-400 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    <span>Abrir</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+              <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                {form.shareTitle || form.tradeName || DEFAULT_PIRATA_BUSINESS_INFO.tradeName}
+              </p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">
+                {form.shareText || 'Mirá El Pirata CBA - Artículos Importados de China'}
+              </p>
+              <p className="text-[11px] text-[#0284C7] dark:text-sky-400 truncate">
+                {safeSharePreviewUrl || 'Usará la URL actual del navegador'}
+              </p>
             </div>
 
             {/* Email Sync Summary */}

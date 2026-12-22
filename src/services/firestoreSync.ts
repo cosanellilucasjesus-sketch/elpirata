@@ -1897,6 +1897,9 @@ async function sanitizeStoreConfigData(
       pickupNote: clampString(mergedBusiness.pickupNote, 240),
       instagram: clampString(mergedBusiness.instagram, 120),
       cuit: clampString(mergedBusiness.cuit, 40),
+      shareUrl: clampString(mergedBusiness.shareUrl || '', 300),
+      shareTitle: clampString(mergedBusiness.shareTitle || '', 120),
+      shareText: clampString(mergedBusiness.shareText || '', 260),
     };
 
     const sanitizedZones = Array.isArray(settings.shippingZones)

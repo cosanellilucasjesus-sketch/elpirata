@@ -582,7 +582,7 @@ export default function App() {
     document.documentElement.style.colorScheme = applyStoreDark ? 'dark' : 'light';
     const metaThemeColor = document.querySelector('meta[name="theme-color"]');
     if (metaThemeColor) {
-      metaThemeColor.setAttribute('content', applyStoreDark ? '#0F172A' : '#0284C7');
+      metaThemeColor.setAttribute('content', applyStoreDark ? '#0F172A' : '#4BA2B6');
     }
   }, [theme, isAdminViewOpen]);
 
@@ -4522,6 +4522,9 @@ export default function App() {
         cartCount={cartCount}
         ordersCount={customerVisibleOrders.length}
         unreadAlertsCount={push.unreadCount}
+        shareUrl={storeSettings.businessInfo?.shareUrl}
+        shareTitle={storeSettings.businessInfo?.shareTitle}
+        shareText={storeSettings.businessInfo?.shareText}
         onGoHome={handleGoHomeFromNav}
         onOpenVisualCategories={handleOpenVisualCategories}
         onSelectCategory={handleSelectCategoryWithScroll}

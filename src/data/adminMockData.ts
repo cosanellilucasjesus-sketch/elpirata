@@ -30,6 +30,28 @@ export interface MonthlySalesPoint {
   orders: number;
 }
 
+export function sanitizeShareUrl(raw?: string | null): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return '';
+  } catch {
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(trimmed)) {
+      try {
+        const withProto = new URL(`https://${trimmed}`);
+        return withProto.protocol === 'https:' ? withProto.toString() : '';
+      } catch {
+        return '';
+      }
+    }
+    return '';
+  }
+}
+
 export interface PirataBusinessInfo {
   tradeName: string;
   address: string;
@@ -41,6 +63,9 @@ export interface PirataBusinessInfo {
   pickupNote: string;
   instagram: string;
   cuit: string;
+  shareUrl?: string;
+  shareTitle?: string;
+  shareText?: string;
 }
 
 export const DEFAULT_PIRATA_BUSINESS_INFO: PirataBusinessInfo = {
@@ -54,6 +79,9 @@ export const DEFAULT_PIRATA_BUSINESS_INFO: PirataBusinessInfo = {
   pickupNote: 'Retiro sin cargo en sucursal / depósito central Córdoba.',
   instagram: '@elpiratacba',
   cuit: '',
+  shareUrl: '',
+  shareTitle: '',
+  shareText: '',
 };
 
 export function mergePirataBusinessInfo(
@@ -97,6 +125,12 @@ export function mergePirataBusinessInfo(
         : DEFAULT_PIRATA_BUSINESS_INFO.instagram,
     cuit:
       typeof raw.cuit === 'string' ? raw.cuit.trim() : DEFAULT_PIRATA_BUSINESS_INFO.cuit,
+    shareUrl:
+      typeof raw.shareUrl === 'string' ? sanitizeShareUrl(raw.shareUrl) : '',
+    shareTitle:
+      typeof raw.shareTitle === 'string' ? raw.shareTitle.trim().slice(0, 120) : '',
+    shareText:
+      typeof raw.shareText === 'string' ? raw.shareText.trim().slice(0, 260) : '',
   };
 }
 

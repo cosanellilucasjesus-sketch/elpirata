@@ -197,8 +197,8 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
           ? 'bg-transparent border-b border-white/14'
           : 'bg-transparent border-b border-slate-900/10'
         : useDarkCardInk
-          ? 'bg-slate-950/32 backdrop-blur-[2px] border-b border-white/15'
-          : 'bg-white/58 backdrop-blur-[2px] border-b border-amber-200/45';
+          ? 'bg-slate-950/38 border-b border-white/15'
+          : 'bg-white/70 border-b border-amber-200/45';
 
   const articleFrameClass = hasCustomMedia
     ? useDarkCardInk

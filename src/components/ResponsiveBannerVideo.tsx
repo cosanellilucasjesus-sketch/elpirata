@@ -459,7 +459,7 @@ export const ResponsiveBannerVideo: React.FC<ResponsiveBannerVideoProps> = ({
         loop={loop}
         muted={muted}
         playsInline
-        preload={autoPlay && preload === 'metadata' ? 'auto' : preload}
+        preload={preload}
         onLoadedData={(e) => {
           tryPlayElement(e.currentTarget);
           onLoadedData?.(e);

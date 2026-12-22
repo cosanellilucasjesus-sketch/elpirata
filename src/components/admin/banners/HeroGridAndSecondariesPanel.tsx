@@ -57,6 +57,7 @@ import {
   SwitchToggle,
 } from './BannerStudioShared';
 import { BannerRedirectSelector } from './BannerRedirectSelector';
+import { SecondaryCarouselControls } from './SecondaryCarouselControls';
 
 interface HeroGridAndSecondariesPanelProps {
   embedded: boolean;
@@ -222,29 +223,104 @@ export const HeroGridAndSecondariesPanel: React.FC<HeroGridAndSecondariesPanelPr
           className="flex items-center gap-2 text-left cursor-pointer min-w-0"
         >
           <div className="relative w-11 h-9 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900 shrink-0">
-            {sec.image ? (
-              <img
-                src={sec.image}
-                alt={sec.title}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-slate-400">
-                {sec.mediaMode === 'video' ? (
-                  <Film className="w-3.5 h-3.5 text-violet-400" />
-                ) : (
-                  <ImageIcon className="w-3.5 h-3.5" />
-                )}
-              </div>
-            )}
-            <span className="absolute top-0.5 left-0.5 px-1 rounded bg-slate-950/75 text-white text-[8.5px] font-black tabular-nums">
+            {(() => {
+              const secImages = Array.from(
+                new Set(
+                  [
+                    ...(Array.isArray(sec.images) ? sec.images : []),
+                    ...(sec.image ? [sec.image] : []),
+                  ]
+                    .map((u) => (typeof u === 'string' ? u.trim() : ''))
+                    .filter(Boolean)
+                )
+              ).slice(0, 4);
+              const showSecCarousel =
+                sec.mediaMode !== 'video' &&
+                sec.carouselEnabled === true &&
+                secImages.length > 1;
+              if (showSecCarousel) {
+                const countClass =
+                  secImages.length >= 4
+                    ? 'css-grid-carousel-n4'
+                    : secImages.length === 3
+                      ? 'css-grid-carousel-n3'
+                      : 'css-grid-carousel-n2';
+                const stepSec =
+                  typeof sec.carouselIntervalSeconds === 'number' &&
+                  Number.isFinite(sec.carouselIntervalSeconds)
+                    ? Math.max(2, Math.min(10, Math.round(sec.carouselIntervalSeconds * 10) / 10))
+                    : 3.5;
+                const totalDur = Number((stepSec * secImages.length).toFixed(2));
+                return (
+                  <div className={`css-grid-carousel ${countClass} relative w-full h-full`}>
+                    <div
+                      className="css-grid-carousel-track"
+                      style={{ animationDuration: `${totalDur}s` }}
+                    >
+                      {secImages.map((src, sIdx) => (
+                        <div
+                          key={`slot-car-${idx}-${sIdx}-${src.slice(-10)}`}
+                          style={{
+                            animationDuration: `${totalDur}s`,
+                            animationDelay: `${sIdx === 0 ? 0 : Number((-(secImages.length - sIdx) * stepSec).toFixed(2))}s`,
+                          }}
+                          className="css-grid-carousel-slide"
+                        >
+                          <img
+                            src={src}
+                            alt={`${sec.title || `Secundario #${idx + 1}`} (${sIdx + 1})`}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      ))}
+                      <div
+                        key={`slot-car-${idx}-clone`}
+                        aria-hidden="true"
+                        className="css-grid-carousel-slide css-grid-carousel-clone"
+                      >
+                        <img
+                          src={secImages[0]}
+                          alt=""
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+              if (sec.image) {
+                return (
+                  <img
+                    src={sec.image}
+                    alt={sec.title}
+                    className="w-full h-full object-cover"
+                  />
+                );
+              }
+              return (
+                <div className="w-full h-full flex items-center justify-center text-slate-400">
+                  {sec.mediaMode === 'video' ? (
+                    <Film className="w-3.5 h-3.5 text-violet-400" />
+                  ) : (
+                    <ImageIcon className="w-3.5 h-3.5" />
+                  )}
+                </div>
+              );
+            })()}
+            <span className="absolute top-0.5 left-0.5 z-10 px-1 rounded bg-slate-950/75 text-white text-[8.5px] font-black tabular-nums">
               #{idx + 1}
             </span>
-            {sec.mediaMode === 'video' && sec.videoUrl?.trim() && (
-              <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-violet-600/90 text-white text-[7.5px] font-black">
+            {sec.mediaMode === 'video' && sec.videoUrl?.trim() ? (
+              <span className="absolute bottom-0.5 right-0.5 z-10 px-1 rounded bg-violet-600/90 text-white text-[7.5px] font-black">
                 VID
               </span>
-            )}
+            ) : sec.carouselEnabled &&
+              Array.isArray(sec.images) &&
+              sec.images.filter(Boolean).length > 1 ? (
+              <span className="absolute bottom-0.5 right-0.5 z-10 px-1 rounded bg-sky-600/90 text-white text-[7.5px] font-black tabular-nums">
+                {Math.min(4, sec.images.filter(Boolean).length)}F
+              </span>
+            ) : null}
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1">
@@ -307,33 +383,6 @@ export const HeroGridAndSecondariesPanel: React.FC<HeroGridAndSecondariesPanelPr
             >
               <Film className="w-2.5 h-2.5 shrink-0" />
               <span>Video</span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => onTriggerSecondaryImageUpload(idx)}
-              title="Subir imagen para este espacio"
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-[#3E8DA0] text-[9.5px] font-bold whitespace-nowrap cursor-pointer"
-            >
-              <Upload className="w-2.5 h-2.5 shrink-0" />
-              <span>Foto</span>
-            </button>
-            <button
-              type="button"
-              disabled={heroSecondaryVideoUploadProgress !== null}
-              onClick={() => onTriggerSecondaryVideoUpload(idx)}
-              title="Subir video independiente para este espacio"
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-600 hover:bg-violet-700 disabled:opacity-60 text-white text-[9.5px] font-bold whitespace-nowrap cursor-pointer"
-            >
-              <Film className="w-2.5 h-2.5 shrink-0" />
-              <span>
-                {heroSecondaryVideoUploadProgress !== null &&
-                selectedSecondaryIdx === idx
-                  ? `${Math.round(heroSecondaryVideoUploadProgress)}%`
-                  : 'Video'}
-              </span>
             </button>
           </div>
         </div>
@@ -1526,11 +1575,17 @@ export const HeroGridAndSecondariesPanel: React.FC<HeroGridAndSecondariesPanelPr
                         <input
                           type="text"
                           value={inspectedSec.image}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextUrl = e.target.value;
+                            const nextImages =
+                              inspectedSec.carouselEnabled && Array.isArray(inspectedSec.images)
+                                ? [nextUrl, ...inspectedSec.images.slice(1)]
+                                : inspectedSec.images;
                             updateHeroSecondary(inspectedSecIdx, {
-                              image: e.target.value,
-                            })
-                          }
+                              image: nextUrl,
+                              ...(nextImages ? { images: nextImages } : {}),
+                            });
+                          }}
                           placeholder="URL de imagen..."
                           className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-md border border-slate-700 bg-slate-950 text-[11px] text-slate-100 placeholder:text-slate-500"
                         />
@@ -1576,6 +1631,15 @@ export const HeroGridAndSecondariesPanel: React.FC<HeroGridAndSecondariesPanelPr
                       </button>
                     </div>
                   )}
+
+                  <SecondaryCarouselControls
+                    compact
+                    banner={inspectedSec}
+                    onUpdate={(patch) =>
+                      updateHeroSecondary(inspectedSecIdx, patch)
+                    }
+                    quickImagePool={quickImagePool}
+                  />
                 </div>
               </div>
             ) : (
@@ -1972,11 +2036,17 @@ export const HeroGridAndSecondariesPanel: React.FC<HeroGridAndSecondariesPanelPr
                       <span className="absolute top-0.5 left-0.5 px-1 rounded bg-black/70 text-white text-[9px] font-bold">
                         #{idx + 1}
                       </span>
-                      {sec.mediaMode === 'video' && sec.videoUrl?.trim() && (
+                      {sec.mediaMode === 'video' && sec.videoUrl?.trim() ? (
                         <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-violet-600/90 text-white text-[8px] font-black">
                           VID
                         </span>
-                      )}
+                      ) : sec.carouselEnabled &&
+                        Array.isArray(sec.images) &&
+                        sec.images.filter(Boolean).length > 1 ? (
+                        <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-sky-600/90 text-white text-[8px] font-black">
+                          {Math.min(4, sec.images.filter(Boolean).length)}F
+                        </span>
+                      ) : null}
                     </button>
 
                     <button
@@ -2007,42 +2077,6 @@ export const HeroGridAndSecondariesPanel: React.FC<HeroGridAndSecondariesPanelPr
                     </button>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      <div
-                        className="inline-flex rounded-md bg-slate-900 p-0.5 border border-slate-700 shrink-0"
-                        role="group"
-                        aria-label={`Modo multimedia Secundario #${idx + 1}`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedSecondaryIdx(idx);
-                            updateHeroSecondary(idx, { mediaMode: 'image' });
-                          }}
-                          title="Usar Imagen"
-                          className={`p-1 rounded cursor-pointer ${
-                            sec.mediaMode !== 'video'
-                              ? 'bg-transparent border border-[#4BA2B6] text-[#4BA2B6]'
-                              : 'text-slate-400 hover:text-[#4BA2B6]'
-                          }`}
-                        >
-                          <ImageIcon className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedSecondaryIdx(idx);
-                            updateHeroSecondary(idx, { mediaMode: 'video' });
-                          }}
-                          title="Usar Video"
-                          className={`p-1 rounded cursor-pointer ${
-                            sec.mediaMode === 'video'
-                              ? 'bg-violet-600 text-white'
-                              : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          <Film className="w-3 h-3" />
-                        </button>
-                      </div>
                       <button
                         type="button"
                         onClick={() => handleSwapPrimaryAndSecondary(idx)}
@@ -2318,11 +2352,18 @@ export const HeroGridAndSecondariesPanel: React.FC<HeroGridAndSecondariesPanelPr
                           <input
                             type="text"
                             value={activeSecondaryBanner.image}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const nextUrl = e.target.value;
+                              const nextImages =
+                                activeSecondaryBanner.carouselEnabled &&
+                                Array.isArray(activeSecondaryBanner.images)
+                                  ? [nextUrl, ...activeSecondaryBanner.images.slice(1)]
+                                  : activeSecondaryBanner.images;
                               updateHeroSecondary(selectedSecondaryIdx, {
-                                image: e.target.value,
-                              })
-                            }
+                                image: nextUrl,
+                                ...(nextImages ? { images: nextImages } : {}),
+                              });
+                            }}
                             placeholder="URL de imagen..."
                             className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-md border border-slate-700 bg-slate-950 text-xs text-slate-100 placeholder:text-slate-500"
                           />
@@ -2343,11 +2384,17 @@ export const HeroGridAndSecondariesPanel: React.FC<HeroGridAndSecondariesPanelPr
                               <button
                                 key={`sec-pool-${qIdx}`}
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
+                                  const nextImages =
+                                    activeSecondaryBanner.carouselEnabled &&
+                                    Array.isArray(activeSecondaryBanner.images)
+                                      ? [item.src, ...activeSecondaryBanner.images.slice(1)]
+                                      : activeSecondaryBanner.images;
                                   updateHeroSecondary(selectedSecondaryIdx, {
                                     image: item.src,
-                                  })
-                                }
+                                    ...(nextImages ? { images: nextImages } : {}),
+                                  });
+                                }}
                                 title={`Usar imagen "${item.label}"`}
                                 className="w-10 h-8 rounded border border-slate-700 overflow-hidden bg-white shrink-0 hover:border-[#3E8DA0] cursor-pointer"
                               >
@@ -2392,6 +2439,14 @@ export const HeroGridAndSecondariesPanel: React.FC<HeroGridAndSecondariesPanelPr
                       </button>
                     </div>
                   )}
+
+                  <SecondaryCarouselControls
+                    banner={activeSecondaryBanner}
+                    onUpdate={(patch) =>
+                      updateHeroSecondary(selectedSecondaryIdx, patch)
+                    }
+                    quickImagePool={quickImagePool}
+                  />
                 </div>
 
                 {/* Redirección al hacer clic */}

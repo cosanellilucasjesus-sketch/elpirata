@@ -439,44 +439,6 @@ export const PromoBlocksSectionPanel: React.FC<PromoBlocksSectionPanelProps> = (
                     ))}
                   </select>
                 )}
-                <button
-                  type="button"
-                  disabled={selectedBlockIdx === 0}
-                  onClick={() => handleMovePromoBlock(selectedBlockIdx, -1)}
-                  title="Mover bloque antes"
-                  aria-label="Mover bloque antes"
-                  className="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 disabled:opacity-40 cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={selectedBlockIdx === promoBlocks.length - 1}
-                  onClick={() => handleMovePromoBlock(selectedBlockIdx, 1)}
-                  title="Mover bloque después"
-                  aria-label="Mover bloque después"
-                  className="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 disabled:opacity-40 cursor-pointer"
-                >
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDuplicatePromoBlock(selectedBlockIdx)}
-                  title="Duplicar bloque"
-                  aria-label="Duplicar bloque"
-                  className="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeletePromoBlock(selectedBlockIdx)}
-                  title="Eliminar bloque"
-                  aria-label="Eliminar bloque"
-                  className="w-8 h-8 flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
               </div>
             </div>
 
@@ -2441,13 +2403,13 @@ export const PromoBlocksSectionPanel: React.FC<PromoBlocksSectionPanelProps> = (
                   />
                 </div>
 
-                {activePromo.variant === 'editorial-promo' &&
-                  (activePromo.mediaMode || 'images') === 'images' &&
-                  quickImagePool.length > 0 && (
+                {(activePromo.variant === 'editorial-promo' ||
+                  activePromo.variant === 'product-spotlight') &&
+                  (activePromo.mediaMode || 'images') !== 'video' && (
                     <div className="space-y-1.5 pt-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold text-slate-700 dark:text-slate-300">
-                          Ranura {activeEditorialSlot + 1} de 4 (carrusel editorial):
+                          Ranura {activeEditorialSlot + 1} de 4 (carrusel automático):
                         </span>
                         <div className="flex flex-wrap items-center gap-1">
                           {[0, 1, 2, 3].map((slotIdx) => (
@@ -2474,25 +2436,27 @@ export const PromoBlocksSectionPanel: React.FC<PromoBlocksSectionPanelProps> = (
                           </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                        {quickImagePool.map((img, i) => (
-                          <button
-                            key={`${img.label}-${i}`}
-                            type="button"
-                            onClick={() =>
-                              updateEditorialSlot(activeEditorialSlot, img.src)
-                            }
-                            className="w-9 h-9 rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden shrink-0 bg-white cursor-pointer hover:border-[#3E8DA0]"
-                          >
-                            <img
-                              src={img.src}
-                              alt={img.label}
-                              className="w-full h-full object-cover"
-                              referrerPolicy="no-referrer"
-                            />
-                          </button>
-                        ))}
-                      </div>
+                      {quickImagePool.length > 0 && (
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                          {quickImagePool.map((img, i) => (
+                            <button
+                              key={`${img.label}-${i}`}
+                              type="button"
+                              onClick={() =>
+                                updateEditorialSlot(activeEditorialSlot, img.src)
+                              }
+                              className="w-9 h-9 rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden shrink-0 bg-white cursor-pointer hover:border-[#3E8DA0]"
+                            >
+                              <img
+                                src={img.src}
+                                alt={img.label}
+                                className="w-full h-full object-cover"
+                                referrerPolicy="no-referrer"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 

@@ -217,6 +217,12 @@ export interface HeroSecondaryBannerConfig {
   subtitle?: string;
   ctaText?: string;
   image: string;
+  /** Lista opcional de hasta 4 imágenes para modo carrusel automático CSS */
+  images?: string[];
+  /** Activa rotación automática en carrusel CSS (sin flechas ni indicadores) */
+  carouselEnabled?: boolean;
+  /** Segundos por imagen en el carrusel automático (2 a 10s; por defecto 3.5s) */
+  carouselIntervalSeconds?: number;
   /** Modo multimedia independiente de este banner secundario ('image' por defecto o 'video') */
   mediaMode?: 'image' | 'video';
   /** URL o Data URL de video asignado a este banner secundario */
@@ -1084,6 +1090,26 @@ export const normalizeHeroBannerSettings = (
           ctaText:
             typeof b?.ctaText === 'string' ? b.ctaText.slice(0, 40) : '',
           image: typeof b?.image === 'string' ? b.image : '',
+          ...(Array.isArray(b?.images)
+            ? {
+                images: b.images
+                  .filter((img): img is string => typeof img === 'string' && Boolean(img.trim()))
+                  .map((img) => img.trim())
+                  .slice(0, 4),
+              }
+            : {}),
+          ...(typeof b?.carouselEnabled === 'boolean'
+            ? { carouselEnabled: b.carouselEnabled }
+            : {}),
+          ...(typeof b?.carouselIntervalSeconds === 'number' &&
+          Number.isFinite(b.carouselIntervalSeconds)
+            ? {
+                carouselIntervalSeconds: Math.max(
+                  2,
+                  Math.min(10, Math.round(b.carouselIntervalSeconds * 10) / 10)
+                ),
+              }
+            : {}),
           mediaMode:
             b?.mediaMode === 'video' ||
             (b?.mediaMode !== 'image' &&

@@ -166,6 +166,228 @@ html.dark .price-range-input::-moz-range-thumb {
   animation-fill-mode: forwards;
 }
 
+/* Pure CSS infinite slide-track carousel matching HeroBanner's GPU push transition */
+@keyframes gridCarouselTrack2 {
+  0%,
+  42.86% {
+    transform: translate3d(0%, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  50%,
+  92.86% {
+    transform: translate3d(-100%, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  100% {
+    transform: translate3d(-200%, 0, 0);
+  }
+}
+
+@keyframes gridCarouselTrack3 {
+  0%,
+  28.57% {
+    transform: translate3d(0%, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  33.333%,
+  61.9% {
+    transform: translate3d(-100%, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  66.667%,
+  95.24% {
+    transform: translate3d(-200%, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  100% {
+    transform: translate3d(-300%, 0, 0);
+  }
+}
+
+@keyframes gridCarouselTrack4 {
+  0%,
+  21.43% {
+    transform: translate3d(0%, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  25%,
+  46.43% {
+    transform: translate3d(-100%, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  50%,
+  71.43% {
+    transform: translate3d(-200%, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  75%,
+  96.43% {
+    transform: translate3d(-300%, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  100% {
+    transform: translate3d(-400%, 0, 0);
+  }
+}
+
+/* Opacity-only crossfade fallback for reduced-motion environments */
+@keyframes gridCarouselFade2 {
+  0%,
+  41% {
+    opacity: 1;
+  }
+  50%,
+  91% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes gridCarouselFade3 {
+  0%,
+  25% {
+    opacity: 1;
+  }
+  33.333%,
+  91.666% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes gridCarouselFade4 {
+  0%,
+  18% {
+    opacity: 1;
+  }
+  25%,
+  93% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@layer components {
+  .css-grid-carousel {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .css-grid-carousel-track {
+    display: flex;
+    flex-wrap: nowrap;
+    width: 100%;
+    height: 100%;
+    will-change: transform;
+    backface-visibility: hidden;
+    transform: translate3d(0%, 0, 0);
+    animation-iteration-count: infinite;
+    animation-timing-function: linear;
+  }
+
+  .css-grid-carousel-slide {
+    flex: 0 0 100%;
+    width: 100%;
+    height: 100%;
+    min-width: 100%;
+    opacity: 1;
+    backface-visibility: hidden;
+  }
+
+  .css-grid-carousel-n2 > .css-grid-carousel-track {
+    animation-name: gridCarouselTrack2;
+    animation-duration: 7s;
+  }
+
+  .css-grid-carousel-n3 > .css-grid-carousel-track {
+    animation-name: gridCarouselTrack3;
+    animation-duration: 10.5s;
+  }
+
+  .css-grid-carousel-n4 > .css-grid-carousel-track {
+    animation-name: gridCarouselTrack4;
+    animation-duration: 14s;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .group:hover .css-grid-carousel-track,
+    .group\/sec:hover .css-grid-carousel-track {
+      animation-play-state: paused;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .css-grid-carousel-track {
+    position: relative;
+    animation: none !important;
+    transform: none !important;
+    will-change: auto;
+  }
+  .css-grid-carousel-clone {
+    display: none !important;
+  }
+  .css-grid-carousel-slide {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    will-change: opacity;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+  .css-grid-carousel-n2 > .css-grid-carousel-track > .css-grid-carousel-slide:not(.css-grid-carousel-clone) {
+    animation-name: gridCarouselFade2;
+    animation-duration: 7s;
+  }
+  .css-grid-carousel-n2 > .css-grid-carousel-track > .css-grid-carousel-slide:nth-child(1) {
+    animation-delay: 0s;
+  }
+  .css-grid-carousel-n2 > .css-grid-carousel-track > .css-grid-carousel-slide:nth-child(2) {
+    animation-delay: -3.5s;
+  }
+  .css-grid-carousel-n3 > .css-grid-carousel-track > .css-grid-carousel-slide:not(.css-grid-carousel-clone) {
+    animation-name: gridCarouselFade3;
+    animation-duration: 10.5s;
+  }
+  .css-grid-carousel-n3 > .css-grid-carousel-track > .css-grid-carousel-slide:nth-child(1) {
+    animation-delay: 0s;
+  }
+  .css-grid-carousel-n3 > .css-grid-carousel-track > .css-grid-carousel-slide:nth-child(2) {
+    animation-delay: -7s;
+  }
+  .css-grid-carousel-n3 > .css-grid-carousel-track > .css-grid-carousel-slide:nth-child(3) {
+    animation-delay: -3.5s;
+  }
+  .css-grid-carousel-n4 > .css-grid-carousel-track > .css-grid-carousel-slide:not(.css-grid-carousel-clone) {
+    animation-name: gridCarouselFade4;
+    animation-duration: 14s;
+  }
+  .css-grid-carousel-n4 > .css-grid-carousel-track > .css-grid-carousel-slide:nth-child(1) {
+    animation-delay: 0s;
+  }
+  .css-grid-carousel-n4 > .css-grid-carousel-track > .css-grid-carousel-slide:nth-child(2) {
+    animation-delay: -10.5s;
+  }
+  .css-grid-carousel-n4 > .css-grid-carousel-track > .css-grid-carousel-slide:nth-child(3) {
+    animation-delay: -7s;
+  }
+  .css-grid-carousel-n4 > .css-grid-carousel-track > .css-grid-carousel-slide:nth-child(4) {
+    animation-delay: -3.5s;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .group:hover .css-grid-carousel-slide,
+    .group\/sec:hover .css-grid-carousel-slide {
+      animation-play-state: paused;
+    }
+  }
+}
+
 /* Accessible keyboard focus indicator */
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid #0ea5e9;
@@ -189,8 +411,6 @@ html.dark .price-range-input::-moz-range-thumb {
   .glass-btn-danger,
   .glass-btn-danger-outline,
   .glass-btn-emerald {
-    -webkit-backdrop-filter: blur(14px) saturate(165%);
-    backdrop-filter: blur(14px) saturate(165%);
     transition:
       transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
       background-color 160ms ease,
@@ -199,6 +419,13 @@ html.dark .price-range-input::-moz-range-thumb {
       box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
       color 150ms ease,
       opacity 150ms ease;
+  }
+
+  /* Keep frosted glass blur strictly on floating overlays over imagery/video */
+  .glass-btn-overlay,
+  .glass-btn-hero-light {
+    -webkit-backdrop-filter: blur(10px) saturate(150%);
+    backdrop-filter: blur(10px) saturate(150%);
   }
 
   .glass-btn-surface:hover:not(:disabled),
@@ -507,10 +734,10 @@ html.dark .price-range-input::-moz-range-thumb {
       inset 0 1px 0 rgba(255, 255, 255, 0.52);
   }
 
-  /* 11. Frosted glass card frames & promotional badges */
+  /* 11. Glass card frames & promotional badges (no redundant blur on small badges) */
   .glass-card-frame {
-    -webkit-backdrop-filter: blur(14px) saturate(145%);
-    backdrop-filter: blur(14px) saturate(145%);
+    -webkit-backdrop-filter: blur(8px) saturate(135%);
+    backdrop-filter: blur(8px) saturate(135%);
     box-shadow:
       0 8px 24px -10px rgba(15, 23, 42, 0.12),
       0 1px 3px 0 rgba(15, 23, 42, 0.05),
@@ -535,16 +762,6 @@ html.dark .price-range-input::-moz-range-thumb {
       0 16px 36px -10px rgba(2, 132, 199, 0.26),
       0 0 0 1px rgba(56, 189, 248, 0.24),
       inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  }
-
-  .glass-badge-amber,
-  .glass-badge-orange,
-  .glass-badge-sky,
-  .glass-badge-emerald,
-  .glass-badge-neutral,
-  .glass-badge-custom {
-    -webkit-backdrop-filter: blur(10px) saturate(160%);
-    backdrop-filter: blur(10px) saturate(160%);
   }
 
   .glass-badge-amber {
@@ -1098,8 +1315,8 @@ html.dark .price-range-input::-moz-range-thumb {
       rgba(255, 255, 255, 0.92) 56%,
       rgba(254, 249, 195, 0.48) 100%
     );
-    -webkit-backdrop-filter: blur(18px) saturate(175%);
-    backdrop-filter: blur(18px) saturate(175%);
+    -webkit-backdrop-filter: blur(8px) saturate(140%);
+    backdrop-filter: blur(8px) saturate(140%);
     border: 1.5px solid #fde68a;
     box-shadow:
       0 10px 26px -12px rgba(217, 119, 6, 0.16),
@@ -1201,8 +1418,8 @@ html.dark .price-range-input::-moz-range-thumb {
   }
 
   .glass-promo-block {
-    -webkit-backdrop-filter: blur(20px) saturate(175%);
-    backdrop-filter: blur(20px) saturate(175%);
+    -webkit-backdrop-filter: blur(8px) saturate(135%);
+    backdrop-filter: blur(8px) saturate(135%);
     box-shadow:
       0 14px 34px -14px rgba(15, 23, 42, 0.14),
       0 0 0 1px rgba(255, 255, 255, 0.55),
@@ -1313,11 +1530,9 @@ html.dark .price-range-input::-moz-range-thumb {
   .glass-footer-icon {
     background: linear-gradient(
       135deg,
-      rgba(224, 242, 254, 0.82) 0%,
-      rgba(255, 255, 255, 0.72) 100%
+      rgba(224, 242, 254, 0.88) 0%,
+      rgba(255, 255, 255, 0.82) 100%
     );
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
     border: 1px solid rgba(125, 211, 252, 0.52);
     box-shadow:
       0 4px 10px -6px rgba(2, 132, 199, 0.28),
@@ -1438,7 +1653,7 @@ html.dark .price-range-input::-moz-range-thumb {
     transform-origin: left center;
   }
 
-  /* Cap repetitive in-flow blur radius on mobile viewports for smooth 60fps scrolling */
+  /* Disable expensive in-flow card/block blur passes on mobile for smooth 60fps scrolling */
   @media (max-width: 767px) {
     .glass-product-card,
     .glass-card-frame,
@@ -1448,8 +1663,8 @@ html.dark .price-range-input::-moz-range-thumb {
     .glass-catalog-footer,
     .glass-footer-shell,
     .glass-footer-icon {
-      -webkit-backdrop-filter: blur(8px) saturate(145%);
-      backdrop-filter: blur(8px) saturate(145%);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
     }
   }
 }
@@ -1737,9 +1952,9 @@ html.dark .price-range-input::-moz-range-thumb {
   color: var(--app-btn-fg);
 }
 
-/* Respect user reduced-motion preference globally */
+/* Respect user reduced-motion preference globally (grid carousels use opacity-only crossfade above) */
 @media (prefers-reduced-motion: reduce) {
-  *,
+  *:not(.css-grid-carousel-slide):not(.css-grid-carousel-track),
   *::before,
   *::after {
     animation-duration: 0.01ms !important;

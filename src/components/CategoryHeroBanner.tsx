@@ -1548,7 +1548,7 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                   type="button"
                   onClick={() => goToFloatingSlide(currentFloatingIdx - 1)}
                   aria-label="Foto anterior del banner flotante"
-                  className="flex items-center justify-center absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full glass-btn-overlay sm:opacity-85 group-hover/floating:opacity-100 cursor-pointer"
+                  className="hidden items-center justify-center absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full glass-btn-overlay sm:opacity-85 group-hover/floating:opacity-100 cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
@@ -1556,13 +1556,13 @@ export const CategoryHeroBanner: React.FC<CategoryHeroBannerProps> = React.memo(
                   type="button"
                   onClick={() => goToFloatingSlide(currentFloatingIdx + 1)}
                   aria-label="Foto siguiente del banner flotante"
-                  className="flex items-center justify-center absolute right-2.5 sm:right-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full glass-btn-overlay sm:opacity-85 group-hover/floating:opacity-100 cursor-pointer"
+                  className="hidden items-center justify-center absolute right-2.5 sm:right-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full glass-btn-overlay sm:opacity-85 group-hover/floating:opacity-100 cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
 
                 <div
-                  className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full glass-carousel-dots"
+                  className="hidden absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 items-center gap-1.5 px-2.5 py-1 rounded-full glass-carousel-dots"
                   role="tablist"
                   aria-label="Diapositivas del banner flotante"
                 >

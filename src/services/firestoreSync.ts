@@ -1225,6 +1225,16 @@ export async function saveCategoryBannerToFirestore(
       const secImgRes = await sanitizeMediaForCloud(sec.image, 100_000);
       const secVidRes = await sanitizeMediaForCloud(sec.videoUrl, 120_000);
       if (secImgRes.skippedOversize || secVidRes.skippedOversize) skippedOversizeMedia = true;
+      let secCarouselImgs: string[] | undefined;
+      if (Array.isArray(sec.images)) {
+        secCarouselImgs = [];
+        for (const rawImg of sec.images.slice(0, 4)) {
+          if (typeof rawImg !== 'string' || !rawImg.trim()) continue;
+          const res = await sanitizeMediaForCloud(rawImg.trim(), 80_000);
+          if (res.skippedOversize) skippedOversizeMedia = true;
+          if (res.url) secCarouselImgs.push(res.url);
+        }
+      }
       safeSecList.push(
         stripUndefinedDeep({
           id: clampString(sec.id || 'cat-sec', 80),
@@ -1235,6 +1245,12 @@ export async function saveCategoryBannerToFirestore(
           subtitle: typeof sec.subtitle === 'string' ? clampString(sec.subtitle, 80) : '',
           ctaText: typeof sec.ctaText === 'string' ? clampString(sec.ctaText, 40) : '',
           image: secImgRes.url,
+          images: secCarouselImgs && secCarouselImgs.length > 0 ? secCarouselImgs : undefined,
+          carouselEnabled: typeof sec.carouselEnabled === 'boolean' ? sec.carouselEnabled : undefined,
+          carouselIntervalSeconds:
+            typeof sec.carouselIntervalSeconds === 'number' && Number.isFinite(sec.carouselIntervalSeconds)
+              ? Math.max(2, Math.min(10, Math.round(sec.carouselIntervalSeconds * 10) / 10))
+              : undefined,
           mediaMode: sec.mediaMode === 'video' ? 'video' : undefined,
           videoUrl: secVidRes.url || undefined,
           videoLayout:
@@ -1416,6 +1432,13 @@ export async function saveCategoryBannerToFirestore(
       secondaryBanners: (safeStyleConfig.secondaryBanners as Array<Record<string, unknown>>).map((b) => ({
         ...b,
         image: typeof b.image === 'string' && b.image.startsWith('data:') ? '' : b.image,
+        ...(Array.isArray(b.images)
+          ? {
+              images: (b.images as unknown[]).filter(
+                (u): u is string => typeof u === 'string' && !u.startsWith('data:')
+              ),
+            }
+          : {}),
         videoUrl: typeof b.videoUrl === 'string' && b.videoUrl.startsWith('data:') ? '' : b.videoUrl,
       })),
     };
@@ -1555,6 +1578,16 @@ async function sanitizeStoreConfigData(
         if (secImgRes.skippedOversize || secVidRes.skippedOversize) {
           skippedOversizeMedia = true;
         }
+        let secCarouselImgs: string[] | undefined;
+        if (Array.isArray(sec.images)) {
+          secCarouselImgs = [];
+          for (const rawImg of sec.images.slice(0, 4)) {
+            if (typeof rawImg !== 'string' || !rawImg.trim()) continue;
+            const res = await sanitizeMediaForCloud(rawImg.trim(), 80_000);
+            if (res.skippedOversize) skippedOversizeMedia = true;
+            if (res.url) secCarouselImgs.push(res.url);
+          }
+        }
         const secDesktopHeight =
           typeof sec.desktopHeightPx === 'number' && Number.isFinite(sec.desktopHeightPx)
             ? Math.max(72, Math.min(380, Math.round(sec.desktopHeightPx)))
@@ -1590,6 +1623,12 @@ async function sanitizeStoreConfigData(
             subtitle: typeof sec.subtitle === 'string' ? clampString(sec.subtitle, 80) : '',
             ctaText: typeof sec.ctaText === 'string' ? clampString(sec.ctaText, 40) : '',
             image: secImgRes.url,
+            images: secCarouselImgs && secCarouselImgs.length > 0 ? secCarouselImgs : undefined,
+            carouselEnabled: typeof sec.carouselEnabled === 'boolean' ? sec.carouselEnabled : undefined,
+            carouselIntervalSeconds:
+              typeof sec.carouselIntervalSeconds === 'number' && Number.isFinite(sec.carouselIntervalSeconds)
+                ? Math.max(2, Math.min(10, Math.round(sec.carouselIntervalSeconds * 10) / 10))
+                : undefined,
             mediaMode: sec.mediaMode === 'video' ? 'video' : undefined,
             videoUrl: secVidRes.url || undefined,
             videoLayout:

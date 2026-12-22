@@ -1171,8 +1171,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
             {/* Drawer Scroll Body */}
             <div className="flex-1 overflow-y-auto p-4 space-y-5">
-              {/* Quick Postal Code */}
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-sky-200/45 dark:border-white/10">
+              {/* Quick Postal Code (mobile only; md+ shows it directly in the header) */}
+              <div className="flex md:hidden items-center justify-between gap-2 pb-3 border-b border-sky-200/45 dark:border-white/10">
                 <button
                   type="button"
                   onClick={() => {

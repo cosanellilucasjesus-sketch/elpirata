@@ -6,6 +6,7 @@ import {
   ResponsiveBannerVideo,
   ResponsiveVideoAspectMap,
 } from './ResponsiveBannerVideo';
+import { HeroStyleGridCarousel } from './HeroStyleGridCarousel';
 import {
   BannerRedirectType,
   resolveBannerDestination,
@@ -25,6 +26,9 @@ export interface SecondaryBannerCardData {
   subtitle?: string;
   ctaText?: string;
   image: string;
+  images?: string[];
+  carouselEnabled?: boolean;
+  carouselIntervalSeconds?: number;
   mediaMode?: 'image' | 'video';
   videoUrl?: string;
   videoLayout?: 'background' | 'thumbnail';
@@ -125,6 +129,7 @@ export const SecondaryBannersStack: React.FC<SecondaryBannersStackProps> = React
   previewViewport,
 }) => {
   const [failedVideoUrls, setFailedVideoUrls] = useState<Record<string, string>>({});
+  const [failedCarouselUrls, setFailedCarouselUrls] = useState<Record<string, string[]>>({});
   const [mutedMap, setMutedMap] = useState<Record<string, boolean>>({});
 
   const visible = banners.filter((b) => b.isActive !== false).slice(0, maxItems);
@@ -180,8 +185,40 @@ export const SecondaryBannersStack: React.FC<SecondaryBannersStackProps> = React
               : isVideoMode
                 ? 'background'
                 : 'thumbnail';
+        const allCarouselImages = Array.from(
+          new Set(
+            [
+              ...(Array.isArray(item.images) ? item.images : []),
+              ...(item.image ? [item.image] : []),
+            ]
+              .map((src) => (typeof src === 'string' ? src.trim() : ''))
+              .filter(Boolean)
+          )
+        ).slice(0, 4);
+        const brokenForItem = failedCarouselUrls[itemKey] || [];
+        const resolvedCarouselImages = allCarouselImages.filter(
+          (src) => !brokenForItem.includes(src)
+        );
+        const primaryImage = resolvedCarouselImages[0] || allCarouselImages[0] || '';
+        const isCarouselMode =
+          !isVideoMode &&
+          item.carouselEnabled === true &&
+          resolvedCarouselImages.length > 1;
+        const carouselStepSec =
+          typeof item.carouselIntervalSeconds === 'number' &&
+          Number.isFinite(item.carouselIntervalSeconds)
+            ? Math.max(2, Math.min(10, Math.round(item.carouselIntervalSeconds * 10) / 10))
+            : 3.5;
+        const markCarouselImageFailed = (src: string) => {
+          setFailedCarouselUrls((prev) => {
+            const existing = prev[itemKey] || [];
+            if (existing.includes(src)) return prev;
+            return { ...prev, [itemKey]: [...existing, src] };
+          });
+        };
+
         const hasFullBgMedia =
-          mediaLayout === 'background' && (isVideoMode || Boolean(item.image));
+          mediaLayout === 'background' && (isVideoMode || Boolean(primaryImage));
         const isMuted = mutedMap[itemKey] !== false;
 
         const titleColor = rawTitleColor;
@@ -193,7 +230,7 @@ export const SecondaryBannersStack: React.FC<SecondaryBannersStackProps> = React
           productId: item.productId,
           linkUrl: item.linkUrl,
           categoryId: item.categoryId,
-          image: item.image,
+          image: primaryImage,
           title: item.title,
           matchByImage: false,
         });
@@ -334,7 +371,7 @@ export const SecondaryBannersStack: React.FC<SecondaryBannersStackProps> = React
             <div className={wrapperClassName}>
               <ResponsiveBannerVideo
                 src={cleanVideoUrl || parsedVideo.src}
-                poster={item.image || undefined}
+                poster={primaryImage || undefined}
                 title={item.title || `Promo video ${idx + 1}`}
                 aspectRatio={cardResponsiveAspectRatios.desktop}
                 responsiveAspectRatios={cardResponsiveAspectRatios}
@@ -387,10 +424,32 @@ export const SecondaryBannersStack: React.FC<SecondaryBannersStackProps> = React
                     'absolute inset-0 w-full h-full overflow-hidden bg-transparent pointer-events-none select-none z-0',
                     true
                   )
+                ) : isCarouselMode ? (
+                  <HeroStyleGridCarousel
+                    images={resolvedCarouselImages}
+                    intervalSeconds={carouselStepSec}
+                    interactive={!isPreviewMode}
+                    className="absolute inset-0 w-full h-full bg-transparent select-none z-0"
+                    renderImage={({ src: imgSrc, realIndex: imgIdx, isClone, loading, decoding, fetchPriority }) => (
+                      <OptimizedImage
+                        src={imgSrc}
+                        alt={isClone ? '' : item.title || `Promo ${idx + 1} (${imgIdx + 1})`}
+                        imageVariant="card"
+                        cloudinaryConfig={item.videoCloudinary}
+                        responsiveAspectRatios={cardResponsiveAspectRatios}
+                        previewViewport={previewViewport}
+                        loading={loading}
+                        decoding={decoding}
+                        fetchPriority={fetchPriority}
+                        onError={isClone ? undefined : () => markCarouselImageFailed(imgSrc)}
+                        className="w-full h-full object-cover pointer-events-none"
+                      />
+                    )}
+                  />
                 ) : (
                   <div className="absolute inset-0 w-full h-full overflow-hidden bg-transparent pointer-events-none select-none z-0 flex items-center justify-center">
                     <OptimizedImage
-                      src={item.image}
+                      src={primaryImage}
                       alt={item.title || `Promo ${idx + 1}`}
                       imageVariant="card"
                       cloudinaryConfig={item.videoCloudinary}
@@ -407,7 +466,9 @@ export const SecondaryBannersStack: React.FC<SecondaryBannersStackProps> = React
             <div
               className={`relative z-10 flex-1 min-w-0 flex flex-col justify-between ${
                 compact ? 'py-2 pl-3 pr-1.5' : 'py-2.5 pl-3.5 pr-1.5'
-              } ${hasFullBgMedia ? 'pr-8' : ''}`}
+              } ${hasFullBgMedia ? 'pr-8' : ''} ${
+                hasFullBgMedia && isCarouselMode ? 'pointer-events-none' : ''
+              }`}
             >
               <div className="space-y-0.5">
                 {Boolean(item.title?.trim()) && (
@@ -474,7 +535,7 @@ export const SecondaryBannersStack: React.FC<SecondaryBannersStackProps> = React
               </div>
             </div>
 
-            {!hasFullBgMedia && (isVideoMode || Boolean(item.image?.trim())) && (
+            {!hasFullBgMedia && (isVideoMode || Boolean(primaryImage)) && (
               <div
                 className={`relative z-10 ${
                   compact ? 'w-[76px]' : 'w-[86px] xl:w-[100px]'
@@ -486,9 +547,31 @@ export const SecondaryBannersStack: React.FC<SecondaryBannersStackProps> = React
                       'relative w-full h-full overflow-hidden bg-transparent select-none',
                       true
                     )
+                  ) : isCarouselMode ? (
+                    <HeroStyleGridCarousel
+                      images={resolvedCarouselImages}
+                      intervalSeconds={carouselStepSec}
+                      interactive={!isPreviewMode}
+                      className="relative w-full h-full"
+                      renderImage={({ src: imgSrc, realIndex: imgIdx, isClone, loading, decoding, fetchPriority }) => (
+                        <OptimizedImage
+                          src={imgSrc}
+                          alt={isClone ? '' : item.title || `Promo ${idx + 1} (${imgIdx + 1})`}
+                          imageVariant="thumb"
+                          cloudinaryConfig={item.videoCloudinary}
+                          responsiveAspectRatios={cardResponsiveAspectRatios}
+                          previewViewport={previewViewport}
+                          loading={loading}
+                          decoding={decoding}
+                          fetchPriority={fetchPriority}
+                          onError={isClone ? undefined : () => markCarouselImageFailed(imgSrc)}
+                          className="w-full h-full object-cover pointer-events-none"
+                        />
+                      )}
+                    />
                   ) : (
                     <OptimizedImage
-                      src={item.image}
+                      src={primaryImage}
                       alt={item.title || `Promo ${idx + 1}`}
                       imageVariant="thumb"
                       cloudinaryConfig={item.videoCloudinary}
@@ -512,6 +595,7 @@ export const SecondaryBannersStack: React.FC<SecondaryBannersStackProps> = React
             <a
               key={item.id || idx}
               href={dest.href}
+              data-swipe-slide={isCarouselMode ? 'true' : undefined}
               style={cardStyle}
               onClick={handleCardClick}
               {...(isExternal && !isPreviewMode

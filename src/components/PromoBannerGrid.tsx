@@ -18,7 +18,7 @@ import {
   usePrefersSaveData,
   useSharedNowMs,
 } from '../utils/usePerformanceTimers';
-import { useCarouselImagePreload } from '../hooks/useCarouselImagePreload';
+import { HeroStyleGridCarousel } from './HeroStyleGridCarousel';
 import {
   FlashTimerColorId,
   normalizeFlashTimerColor,
@@ -1052,8 +1052,8 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   standaloneCardPreview = false,
 }) => {
   const [imgError, setImgError] = useState(false);
+  const [failedCarouselSrcs, setFailedCarouselSrcs] = useState<string[]>([]);
   const [videoError, setVideoError] = useState(false);
-  const [activeSlideIdx, setActiveSlideIdx] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
   const [saveDataUnlocked, setSaveDataUnlocked] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -1096,15 +1096,23 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   );
 
   const editorialImages = useMemo(() => {
-    const list = (item.images && item.images.length > 0 ? item.images : [item.image])
-      .map((src) => (src || '').trim())
-      .filter(Boolean)
-      .slice(0, 4);
-    return list.length > 0 ? list : item.image ? [item.image] : [];
+    const rawList =
+      Array.isArray(item.images) && item.images.some((src) => (src || '').trim())
+        ? item.images
+        : [item.image];
+    const deduped = Array.from(
+      new Set(rawList.map((src) => (src || '').trim()).filter(Boolean))
+    ).slice(0, 4);
+    if (deduped.length > 0) return deduped;
+    return item.image && item.image.trim() ? [item.image.trim()] : [];
   }, [item.images, item.image]);
 
-  const activeEditorialImage =
-    editorialImages[activeSlideIdx % Math.max(1, editorialImages.length)] || item.image;
+  const visibleEditorialImages = useMemo(
+    () => editorialImages.filter((src) => !failedCarouselSrcs.includes(src)),
+    [editorialImages, failedCarouselSrcs]
+  );
+
+  const activeEditorialImage = visibleEditorialImages[0] || editorialImages[0] || item.image;
 
   const parsedVideo = useMemo(() => parseVideoSource(item.videoUrl), [item.videoUrl]);
 
@@ -1230,7 +1238,8 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
 
   useEffect(() => {
     setImgError(false);
-  }, [item.image, activeEditorialImage]);
+    setFailedCarouselSrcs([]);
+  }, [item.image, item.images]);
 
   useEffect(() => {
     setVideoError(false);
@@ -1248,49 +1257,6 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
       void el.play().catch(() => {});
     }
   }, [isVideoInViewport, isMuted, shouldDeferForSaveData]);
-
-  useEffect(() => {
-    if (activeSlideIdx >= editorialImages.length) {
-      setActiveSlideIdx(0);
-    }
-  }, [editorialImages.length, activeSlideIdx]);
-
-  useCarouselImagePreload({
-    imageUrls: editorialImages,
-    currentIndex: activeSlideIdx,
-    enabled:
-      item.variant === 'editorial-promo' &&
-      !(item.mediaMode === 'video' && Boolean(parsedVideo)) &&
-      editorialImages.length > 1 &&
-      isEditorialInViewport &&
-      !previewOnly,
-    prefersSaveData,
-  });
-
-  useEffect(() => {
-    const showVideoInEditorial = item.mediaMode === 'video' && Boolean(parsedVideo);
-    if (
-      item.variant !== 'editorial-promo' ||
-      showVideoInEditorial ||
-      editorialImages.length <= 1 ||
-      !isEditorialInViewport ||
-      previewOnly
-    ) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      setActiveSlideIdx((prev) => (prev + 1) % editorialImages.length);
-    }, 3500);
-    return () => window.clearInterval(timer);
-  }, [
-    item.variant,
-    item.mediaMode,
-    parsedVideo,
-    editorialImages.length,
-    isEditorialInViewport,
-    previewOnly,
-  ]);
 
   const handleToggleMute = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -1544,6 +1510,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
     return (
       <CardTag
         {...externalAnchorProps}
+        data-swipe-slide={visibleEditorialImages.length > 1 ? 'true' : undefined}
         style={customCardSurfaceStyle}
         className={`group glass-card-frame relative overflow-hidden rounded-2xl border hover:scale-[1.015] transition duration-300 ease-out flex flex-col justify-between text-center no-underline ${
           compactDensity ? 'p-2.5 sm:p-3' : 'p-3 sm:p-3.5'
@@ -1577,7 +1544,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                 className={`inline-flex items-baseline justify-center gap-1 rounded-full px-2.5 py-0.5 max-w-full border ${
                   editorialOfferStyle
                     ? 'glass-badge-custom'
-                    : `${pillPrimaryBg} border-white/35 backdrop-blur-md shadow-xs`
+                    : `${pillPrimaryBg} border-white/35 shadow-xs`
                 }`}
               >
                 {hasPrefixHasta && (
@@ -1810,6 +1777,37 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                     </>
                   )}
                 </div>
+              ) : visibleEditorialImages.length > 1 ? (
+                <HeroStyleGridCarousel
+                  images={visibleEditorialImages.slice(0, 4)}
+                  interactive={!previewOnly}
+                  className={`${
+                    customMediaHeight || presetAspectClass
+                      ? 'relative w-full h-full'
+                      : 'relative w-full h-full self-stretch flex-1 min-h-[115px]'
+                  } rounded-lg`}
+                  renderImage={({ src: imgSrc, isClone, loading, decoding, fetchPriority }) => (
+                    <OptimizedImage
+                      src={imgSrc}
+                      alt={isClone ? '' : item.imageAlt || item.title}
+                      imageVariant="card"
+                      cloudinaryConfig={item.videoCloudinary}
+                      responsiveAspectRatios={editorialResponsiveAspect}
+                      loading={loading}
+                      decoding={decoding}
+                      fetchPriority={fetchPriority}
+                      onError={
+                        isClone
+                          ? undefined
+                          : () =>
+                              setFailedCarouselSrcs((prev) =>
+                                prev.includes(imgSrc) ? prev : [...prev, imgSrc]
+                              )
+                      }
+                      className="w-full h-full object-cover pointer-events-none"
+                    />
+                  )}
+                />
               ) : !imgError && activeEditorialImage ? (
                 <OptimizedImage
                   src={activeEditorialImage}
@@ -1831,49 +1829,15 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
           );
         })()}
 
-        {/* Puntos indicadores inferiores del carrusel */}
-        <div
-          aria-label="Imágenes del banner"
-          className="relative z-10 flex items-center justify-center gap-1 pt-1.5"
-        >
-          {!showVideo ? (
-            editorialImages.map((_, idx) => {
-              const isCurrent = idx === activeSlideIdx % editorialImages.length;
-              return (
-                <span
-                  key={idx}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Ver imagen ${idx + 1} de ${editorialImages.length}`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setActiveSlideIdx(idx);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setActiveSlideIdx(idx);
-                    }
-                  }}
-                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                    isCurrent
-                      ? useCustomDesign
-                        ? 'w-3 bg-[#0EA5E9]'
-                        : 'w-3 bg-slate-800 dark:bg-slate-200'
-                      : 'w-1.5 bg-slate-400/50 hover:bg-slate-500/80'
-                  }`}
-                />
-              );
-            })
-          ) : (
+        {/* Indicadores de paginación ocultos: la rotación es automática solo con CSS */}
+        {showVideo && (
+          <div className="relative z-10 flex items-center justify-center gap-1 pt-1.5">
             <span className={`inline-flex items-center gap-1 text-[10px] font-semibold ${isDark ? 'text-slate-300' : 'text-slate-600 dark:text-slate-300'}`}>
               <Film className="w-3 h-3" />
               <span>Video</span>
             </span>
-          )}
-        </div>
+          </div>
+        )}
       </CardTag>
     );
   }
@@ -2243,7 +2207,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
               className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md border ${
                 customItemBadgeStyle
                   ? 'glass-badge-custom'
-                  : 'text-white bg-slate-950/55 backdrop-blur-md border-white/25'
+                  : 'text-white bg-slate-950/70 border-white/25'
               }`}
             >
               <Play className="w-2.5 h-2.5 shrink-0 fill-current" />
@@ -2531,7 +2495,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
         )}
 
         {/* Lista blanca interna con 3 ofertas (clic en fila abre la página de detalles del producto) */}
-        <div className="bg-white/82 dark:bg-slate-900/78 backdrop-blur-md border border-white/75 dark:border-white/14 rounded-xl overflow-hidden divide-y divide-sky-100/75 dark:divide-white/10 flex-1 flex flex-col justify-between shadow-2xs">
+        <div className="bg-white/92 dark:bg-slate-900/90 border border-white/75 dark:border-white/14 rounded-xl overflow-hidden divide-y divide-sky-100/75 dark:divide-white/10 flex-1 flex flex-col justify-between shadow-2xs">
           {flashProducts.length > 0 ? (
             flashProducts.slice(0, 3).map((prod) => {
               const disc = getDiscountPct(prod);
@@ -2648,6 +2612,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
   return (
     <SpotlightTag
       {...externalAnchorProps}
+      data-swipe-slide={visibleEditorialImages.length > 1 ? 'true' : undefined}
       style={customCardSurfaceStyle}
       className={`group no-underline ${
         hasCustomCardBg
@@ -2697,6 +2662,41 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
                 }
               : undefined
           )
+        ) : visibleEditorialImages.length > 1 ? (
+          <HeroStyleGridCarousel
+            images={visibleEditorialImages.slice(0, 4)}
+            interactive={!previewOnly}
+            className="absolute inset-0 w-full h-full"
+            renderImage={({ src: imgSrc, isClone, loading, decoding, fetchPriority }) => (
+              <OptimizedImage
+                src={imgSrc}
+                alt={isClone ? '' : displayTitle}
+                imageVariant="card"
+                cloudinaryConfig={item.videoCloudinary}
+                responsiveAspectRatios={
+                  cardAspectPreset && cardAspectPreset !== 'auto'
+                    ? {
+                        mobile: cardAspectPreset,
+                        tablet: cardAspectPreset,
+                        desktop: cardAspectPreset,
+                      }
+                    : undefined
+                }
+                loading={loading}
+                decoding={decoding}
+                fetchPriority={fetchPriority}
+                onError={
+                  isClone
+                    ? undefined
+                    : () =>
+                        setFailedCarouselSrcs((prev) =>
+                          prev.includes(imgSrc) ? prev : [...prev, imgSrc]
+                        )
+                }
+                className="w-full h-full object-cover pointer-events-none"
+              />
+            )}
+          />
         ) : !imgError && displayImage ? (
           <OptimizedImage
             src={displayImage}
@@ -2750,7 +2750,7 @@ export const PromoBannerCard: React.FC<PromoBannerCardProps> = React.memo(({
           {timerEnabled ? (
             <div
               style={cardTimerOpacityStyle}
-              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md shadow-xs text-[9px] font-extrabold tabular-nums border backdrop-blur-md ${cardTimerTheme.badgeClass}`}
+              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md shadow-xs text-[9px] font-extrabold tabular-nums border ${cardTimerTheme.badgeClass}`}
             >
               <Zap className={`w-2.5 h-2.5 shrink-0 ${cardTimerTheme.iconClass}`} />
               <span>{pad2(hours)}</span>

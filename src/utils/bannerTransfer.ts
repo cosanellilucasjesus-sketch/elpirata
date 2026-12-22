@@ -26,6 +26,9 @@ export interface TransferableBannerData {
   extra?: string;
   ctaText?: string;
   image: string;
+  images?: string[];
+  carouselEnabled?: boolean;
+  carouselIntervalSeconds?: number;
   mobileImage?: string;
   videoUrl?: string;
   mobileVideoUrl?: string;
@@ -94,6 +97,9 @@ export function fromHeroSecondary(sec: HeroSecondaryBannerConfig): TransferableB
     extra: sec.eyebrow || '',
     ctaText: sec.ctaText || '',
     image: sec.image || '',
+    images: sec.images,
+    carouselEnabled: sec.carouselEnabled,
+    carouselIntervalSeconds: sec.carouselIntervalSeconds,
     videoUrl: sec.videoUrl,
     mediaMode: sec.mediaMode,
     videoLayout: sec.videoLayout,
@@ -273,6 +279,9 @@ export function toHeroSecondary(src: TransferableBannerData): HeroSecondaryBanne
     subtitle: (src.subtitle || '').slice(0, 80),
     ctaText: (src.ctaText || '').slice(0, 40),
     image: src.image || '',
+    images: src.images,
+    carouselEnabled: src.carouselEnabled,
+    carouselIntervalSeconds: src.carouselIntervalSeconds,
     mediaMode: src.mediaMode === 'video' ? 'video' : 'image',
     videoUrl: src.videoUrl,
     videoLayout: src.videoLayout,
@@ -336,6 +345,9 @@ export function toCategorySecondary(
     subtitle: (src.subtitle || '').slice(0, 80),
     ctaText: (src.ctaText || '').slice(0, 40),
     image: src.image || '',
+    images: src.images,
+    carouselEnabled: src.carouselEnabled,
+    carouselIntervalSeconds: src.carouselIntervalSeconds,
     mediaMode: src.mediaMode === 'video' ? 'video' : 'image',
     videoUrl: src.videoUrl,
     videoLayout: src.videoLayout,

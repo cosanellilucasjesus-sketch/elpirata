@@ -236,6 +236,9 @@ export interface CategorySecondaryBannerConfig {
   subtitle?: string;
   ctaText?: string;
   image: string;
+  images?: string[];
+  carouselEnabled?: boolean;
+  carouselIntervalSeconds?: number;
   mediaMode?: 'image' | 'video';
   videoUrl?: string;
   videoLayout?: 'background' | 'thumbnail';
@@ -1504,6 +1507,26 @@ function sanitizeStyleConfig(
             subtitle: typeof b?.subtitle === 'string' ? b.subtitle.slice(0, 80) : '',
             ctaText: typeof b?.ctaText === 'string' ? b.ctaText.slice(0, 40) : '',
             image: typeof b?.image === 'string' ? b.image : '',
+            ...(Array.isArray(b?.images)
+              ? {
+                  images: b.images
+                    .filter((img): img is string => typeof img === 'string' && Boolean(img.trim()))
+                    .map((img) => img.trim())
+                    .slice(0, 4),
+                }
+              : {}),
+            ...(typeof b?.carouselEnabled === 'boolean'
+              ? { carouselEnabled: b.carouselEnabled }
+              : {}),
+            ...(typeof b?.carouselIntervalSeconds === 'number' &&
+            Number.isFinite(b.carouselIntervalSeconds)
+              ? {
+                  carouselIntervalSeconds: Math.max(
+                    2,
+                    Math.min(10, Math.round(b.carouselIntervalSeconds * 10) / 10)
+                  ),
+                }
+              : {}),
             mediaMode:
               b?.mediaMode === 'video' ||
               (b?.mediaMode !== 'image' &&
@@ -2266,6 +2289,9 @@ export function categorySecondaryToHeroSecondary(
     subtitle: sec.subtitle,
     ctaText: sec.ctaText,
     image: sec.image,
+    images: sec.images,
+    carouselEnabled: sec.carouselEnabled,
+    carouselIntervalSeconds: sec.carouselIntervalSeconds,
     mediaMode: sec.mediaMode,
     videoUrl: sec.videoUrl,
     videoLayout: sec.videoLayout,
@@ -2299,6 +2325,9 @@ export function heroSecondaryToCategorySecondary(
     subtitle: sec.subtitle,
     ctaText: sec.ctaText,
     image: sec.image,
+    images: sec.images,
+    carouselEnabled: sec.carouselEnabled,
+    carouselIntervalSeconds: sec.carouselIntervalSeconds,
     mediaMode: sec.mediaMode,
     videoUrl: sec.videoUrl,
     videoLayout: sec.videoLayout,
@@ -2549,10 +2578,15 @@ export function mergeCategoryBannersPreservingLocalMedia(
           if (!lb) return cb;
           const keepImg = !cb.image?.trim() && isLocalStoredMedia(lb.image);
           const keepVideo = !cb.videoUrl?.trim() && isLocalStoredMedia(lb.videoUrl);
-          if (!keepImg && !keepVideo) return cb;
+          const keepImages =
+            (!Array.isArray(cb.images) || cb.images.length === 0) &&
+            Array.isArray(lb.images) &&
+            lb.images.some((u) => isLocalStoredMedia(u));
+          if (!keepImg && !keepVideo && !keepImages) return cb;
           return {
             ...cb,
             image: keepImg ? lb.image : cb.image,
+            ...(keepImages ? { images: lb.images } : {}),
             videoUrl: keepVideo ? lb.videoUrl : cb.videoUrl,
             mediaMode: keepVideo && lb.mediaMode === 'video' ? 'video' : cb.mediaMode,
           };

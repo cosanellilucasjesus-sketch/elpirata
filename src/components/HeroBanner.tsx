@@ -2691,7 +2691,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => goToSlide(currentSlide - 1)}
-                  className={`flex items-center justify-center absolute left-2 sm:left-3.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full cursor-pointer sm:opacity-80 group-hover/hero:opacity-100 ${
+                  className={`hidden items-center justify-center absolute left-2 sm:left-3.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full cursor-pointer sm:opacity-80 group-hover/hero:opacity-100 ${
                     isActiveNoBg
                       ? 'glass-btn-icon text-slate-800 dark:text-white'
                       : 'glass-btn-overlay'
@@ -2705,7 +2705,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => goToSlide(currentSlide + 1)}
-                  className={`flex items-center justify-center absolute right-2 sm:right-3.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full cursor-pointer sm:opacity-80 group-hover/hero:opacity-100 ${
+                  className={`hidden items-center justify-center absolute right-2 sm:right-3.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full cursor-pointer sm:opacity-80 group-hover/hero:opacity-100 ${
                     isActiveNoBg
                       ? 'glass-btn-icon text-slate-800 dark:text-white'
                       : 'glass-btn-overlay'
@@ -2719,7 +2719,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                 <div
                   role="tablist"
                   aria-label="Selector de diapositivas"
-                  className={`absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full ${
+                  className={`hidden absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 items-center gap-1.5 px-2.5 py-1 rounded-full ${
                     isActiveNoBg
                       ? 'bg-white/78 dark:bg-slate-900/78 backdrop-blur-md border border-white/85 dark:border-white/15'
                       : 'glass-carousel-dots'

@@ -1393,7 +1393,15 @@ export const AdminCategoryBannersEditor: React.FC<
     try {
       const res = await compressCategoryImageFileDetailed(file, 720);
       if (res.dataUrl) {
-        updateHeroSecondary(index, { image: res.dataUrl });
+        const currentSec = heroSecondaryList[index];
+        const nextImages =
+          currentSec?.carouselEnabled && Array.isArray(currentSec.images)
+            ? [res.dataUrl, ...currentSec.images.slice(1)]
+            : undefined;
+        updateHeroSecondary(index, {
+          image: res.dataUrl,
+          ...(nextImages ? { images: nextImages } : {}),
+        });
         showToast(
           res.format === 'svg'
             ? 'SVG cargado en banner secundario'

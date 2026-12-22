@@ -14,45 +14,13 @@ export default defineConfig(() => {
         includeAssets: [
           'apple-touch-icon.png',
           'favicon.ico',
+          'manifest.json',
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
           'push-handlers.js',
         ],
-        manifest: {
-          id: '/',
-          name: 'El Pirata CBA - Importaciones',
-          short_name: 'El Pirata',
-          description:
-            'El Pirata CBA - Tienda importadora y exportadora de artículos de China: electrónica, herramientas, hogar, iluminación LED, moda y más.',
-          start_url: '/',
-          scope: '/',
-          display: 'standalone',
-          orientation: 'portrait-primary',
-          theme_color: '#0284C7',
-          background_color: '#F4F8FB',
-          lang: 'es-AR',
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
+        manifest: false,
         workbox: {
           importScripts: ['/push-handlers.js'],
           globPatterns: ['**/*.{js,css,html,ico,svg,woff2}', 'pwa-*.png', 'apple-touch-icon.png'],
